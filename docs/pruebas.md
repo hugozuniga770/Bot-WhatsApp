@@ -1,7 +1,7 @@
 # Pruebas y trazabilidad
 
 - Proyecto: Bots de WhatsApp con Claude · Responsable: Hugo Zúñiga
-- Fecha: 09/11/2026 · Versión: v3.4.3
+- Fecha: 27/11/2026 · Versión: v3.4.4
 - Requisitos: [README, sección 1](../README.md#1-qué-hace) · Arquitectura: [arquitectura.md](arquitectura.md)
 
 ## 1. Cómo se ejecutan
@@ -242,6 +242,17 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | BOT-RF-30 | `test_RF30_aprobar_confirma_la_cita_anota_el_adelanto_y_le_avisa_al_paciente`, `test_RF30_rechazar_vuelve_a_pedir_el_comprobante_con_un_plazo_nuevo`, `test_RF30_la_pestana_pagos_cuenta_los_comprobantes_y_otra_empresa_no_ve_los_archivos`, `test_RF30_la_duena_configura_los_cobros_y_la_asistente_no`, `test_RF30_el_qr_de_cobro_es_publico_y_solo_si_es_un_qr` |
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
+
+## v3.4.4: registro de Meta v5 (27/11/2026)
+
+| Entorno | Resultado |
+|---|---|
+| v3.4.3 en `main` · entorno de armado, con PostgreSQL 16 real | 1 falla: `test_RF11_el_estado_sobrevive_a_un_reinicio` (fecha fija contra el borrado de 7 días del arranque; también fallaría en el CI) |
+| v3.4.4 · entorno de armado, con PostgreSQL 16 real | **197 passed**, 0 saltadas (2 nuevas: `test_RF36_el_registro_usa_la_version_5_de_meta_y_lee_messaging_account_ids`, `test_RF36_la_pantalla_explica_que_desconectar_antes_en_el_celular`) |
+| v3.4.4 · entorno de armado, sin base (memoria) | 180 passed, 17 saltadas (las de Postgres) |
+| v3.4.4 · GitHub Actions | **Pendiente:** confirmar al subir |
+
+**Prueba real (27/11/2026):** con la v4, Meta solo ofrecía verificar un número nuevo por SMS o llamada; con la v5 y el 75013150 mostró el error #3441073 (bandeja de Meta Business Suite). No se verificó ni se registró el número.
 
 ## v3.4.3: el número tiene que estar en la API (09/11/2026)
 

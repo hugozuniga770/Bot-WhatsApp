@@ -671,11 +671,11 @@ def coexistencia_finalizar(eid):
         ok, wabas = c.registro.wabas_del_token(app_id, secretos["meta_app_secret"], token)
         if not ok or not wabas:
             if ok and not eventos:
-                # Pasó el 09/11/2026: la ventana se cerró sola, sin pantallas ni QR (C-23)
-                return fallo("waba", "Cuenta de WhatsApp", "La ventana de Meta se cerró sin mostrar el registro de WhatsApp (no hubo QR). "
+                # Pasó el 09/11/2026: la ventana se cerró sola, sin pantallas ni código (C-23)
+                return fallo("waba", "Cuenta de WhatsApp", "La ventana de Meta se cerró sin mostrar el registro de WhatsApp (no hubo paso del código). "
                              "Revisa que la configuración del inicio de sesión tenga el producto WhatsApp Cloud API.")
             return fallo("waba", "Cuenta de WhatsApp", wabas if not ok else
-                         "El registro no dio acceso a ninguna cuenta de WhatsApp. ¿Se terminó el paso del QR?")
+                         "El registro no dio acceso a ninguna cuenta de WhatsApp. ¿Se confirmó el código en el celular?")
         if len(wabas) > 1:
             con_app = []
             for candidata in wabas:
@@ -699,8 +699,8 @@ def coexistencia_finalizar(eid):
         return fallo("numero", "Número de WhatsApp", "Ese número no está en la app WhatsApp Business del celular.")
     if info.get("platform_type") != "CLOUD_API":
         # Meta: tras la coexistencia, is_on_biz_app = true y platform_type = CLOUD_API. Si no, el
-        # registro con QR no se completó y el bot no podría usar el número (v3.4.3, C-24).
-        return fallo("numero", "Número de WhatsApp", "El número sigue solo en la app del celular: el paso del QR no se completó "
+        # paso del código en el celular no se completó y el bot no podría usar el número (v3.4.3, C-24).
+        return fallo("numero", "Número de WhatsApp", "El número sigue solo en la app del celular: el paso del código en el celular no se completó "
                      f"(Meta dice platform_type = {info.get('platform_type') or 'vacío'}).")
     pasos.append({"clave": "numero", "titulo": "Número de WhatsApp", "estado": "ok",
                   "detalle": f"{info.get('display_phone_number') or numero.get('display_phone_number', '')} "

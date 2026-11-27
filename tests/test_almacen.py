@@ -2,7 +2,7 @@
 
 Cada test corre dos veces: con AlmacenMemoria y con AlmacenPostgres.
 El de Postgres se salta si no hay TEST_DATABASE_URL (en el CI siempre hay)."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -105,7 +105,9 @@ def test_RF11_el_estado_sobrevive_a_un_reinicio(url_postgres, ahora):
     e = antes.crear_empresa("Tienda", "tienda", ahora, {"verify_token": "v"})
     antes.agregar(e["id"], CLIENTE, "user", "Hola", ahora)
     antes.pausar(e["id"], CLIENTE, ahora + timedelta(hours=12))
-    antes.es_nuevo(e["id"], "wamid.viejo", ahora)
+    # el id se anota con la hora real: al arrancar se borran los de hace más de DIAS_ATENDIDOS (C-25)
+    recien = datetime.now(timezone.utc)
+    antes.es_nuevo(e["id"], "wamid.viejo", recien)
     antes.cerrar()
     # Cuando el bot "se reinicia" (un almacén nuevo sobre la misma base)
     despues = AlmacenPostgres(url_postgres)
@@ -113,7 +115,7 @@ def test_RF11_el_estado_sobrevive_a_un_reinicio(url_postgres, ahora):
     assert despues.empresa_por_slug("tienda")["verify_token"] == "v"
     assert despues.historial(e["id"], CLIENTE) == [{"role": "user", "content": "Hola"}]
     assert despues.pausado_hasta(e["id"], CLIENTE) == ahora + timedelta(hours=12)
-    assert despues.es_nuevo(e["id"], "wamid.viejo", ahora) is False
+    assert despues.es_nuevo(e["id"], "wamid.viejo", recien) is False
     despues.cerrar()
 
 

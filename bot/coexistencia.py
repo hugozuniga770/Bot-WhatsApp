@@ -1,11 +1,13 @@
 """Coexistencia (v3.4): el bot responde en el número del WhatsApp Business del negocio,
 sin sacarlo de la app del celular. Requisitos BOT-RF-36 a BOT-RF-39.
 
-Cómo funciona (documentación de Meta, «Onboarding WhatsApp Business app users», 09/11/2026):
+Cómo funciona (documentación de Meta, «Onboarding WhatsApp Business app users» y
+«Embedded Signup — Version 5», 27/11/2026):
 
-1. En el panel, el botón abre el registro de Meta (Embedded Signup) con
-   `featureType: "whatsapp_business_app_onboarding"`. La dueña escanea un QR con su
-   WhatsApp Business. Meta devuelve un código y el id de la cuenta de WhatsApp (WABA).
+1. En el panel, el botón abre el registro de Meta (Embedded Signup v5, `extras: {version: "v5"}`,
+   que trae activada la conexión de números de la app). Se escribe el número, Meta muestra un
+   código y la dueña lo confirma desde su WhatsApp Business. Meta devuelve un código de canje y
+   el id de la cuenta (`messaging_account_ids`, antes `waba_id`; D-45).
 2. `Registro` cambia el código por un token del negocio, comprueba que el número sigue en la
    app del celular (`is_on_biz_app`), suscribe la app a la WABA y los campos del webhook.
    **Nunca llama a `/register`:** registrar el número en la API lo sacaría de la app del celular.

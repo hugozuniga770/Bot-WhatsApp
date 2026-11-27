@@ -301,7 +301,7 @@ def test_RF36_sin_cuenta_en_el_token_no_cambia_nada_y_la_actividad_dice_lo_que_a
     web, csrf = admin
     datos = web.post(f"/panel/empresas/{con_llaves['id']}/coexistencia/finalizar",
                      json={"code": "CODIGO", "eventos": ["CANCEL (QR_CODE)"]}, headers={"X-CSRF": csrf}).get_json()
-    assert not datos["ok"] and "QR" in datos["mensaje"]
+    assert not datos["ok"] and "código en el celular" in datos["mensaje"]
     assert almacen.empresa(con_llaves["id"])["phone_number_id"] == NUMERO_PRUEBA
     assert "Meta avisó: CANCEL (QR_CODE)" in almacen.eventos(con_llaves["id"], 1)[0]["detalle"]
 
@@ -345,7 +345,7 @@ def test_RF36_si_la_ventana_se_cierra_sin_registro_el_panel_lo_explica(app, admi
 
 # ------------------------------------------------------------------ v3.4.3 (C-24)
 def test_RF36_sin_el_paso_del_qr_el_numero_no_esta_en_la_api_y_no_se_toca_nada(app, admin, almacen, con_llaves):
-    """Si la ventana se cerró sin el QR, el número sigue solo en la app (platform_type distinto de CLOUD_API)."""
+    """Si la ventana se cerró sin el paso del código, el número sigue solo en la app (platform_type distinto de CLOUD_API)."""
     class SinQR(RegistroFalso):
         def numero(self, pnid, token):
             self.llamadas.append(("numero", pnid))
@@ -356,6 +356,26 @@ def test_RF36_sin_el_paso_del_qr_el_numero_no_esta_en_la_api_y_no_se_toca_nada(a
     web, csrf = admin
     datos = web.post(f"/panel/empresas/{con_llaves['id']}/coexistencia/finalizar", json={"code": "C", "waba_id": WABA},
                      headers={"X-CSRF": csrf}).get_json()
-    assert not datos["ok"] and "QR no se completó" in datos["mensaje"]
+    assert not datos["ok"] and "código en el celular no se completó" in datos["mensaje"]
     assert not any(c[0] in ("waba", "sync") for c in registro.llamadas)
     assert almacen.empresa(con_llaves["id"])["phone_number_id"] == NUMERO_PRUEBA
+
+
+# ------------------------------------------------------------------ v3.4.4 (C-25, D-45)
+def test_RF36_el_registro_usa_la_version_5_de_meta_y_lee_messaging_account_ids():
+    """Sin `version`, Meta sirve la v4 y no ofrece conectar el número de la app (27/11/2026).
+    En v5 el aviso final trae `messaging_account_ids` en vez de `waba_id`."""
+    from bot.config import RAIZ
+    js = (RAIZ / "bot" / "static" / "coexistencia.js").read_text(encoding="utf-8")
+    assert 'extras: { version: "v5" }' in js
+    assert "sessionInfoVersion" not in js and "featureType" not in js
+    assert "messaging_account_ids" in js and "s.waba_id" in js
+    for codigo in ("3441073", "3441079", "3441060", "3441061", "3441075"):
+        assert codigo in js  # errores de Meta con lo que hay que hacer en el celular
+
+
+def test_RF36_la_pantalla_explica_que_desconectar_antes_en_el_celular(web, admin, con_llaves):
+    cliente, _ = admin
+    html = cliente.get(f"/panel/empresas/{con_llaves['id']}/coexistencia").get_data(as_text=True)
+    assert "Plataforma empresarial" in html and "Listas automáticas" in html
+    assert "Conectar a la plataforma empresarial" in html

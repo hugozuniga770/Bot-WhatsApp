@@ -1,6 +1,8 @@
-// Coexistencia (v3.4.2): abre el registro de Meta para el WhatsApp Business del negocio.
-// Documentación de Meta, «Onboarding WhatsApp Business app users» (09/11/2026):
-// FB.login con featureType "whatsapp_business_app_onboarding" y sessionInfoVersion "3".
+// Coexistencia (v3.4.4): abre el registro de Meta para el WhatsApp Business del negocio.
+// Documentación de Meta, «Embedded Signup — Version 5» (20/10/2026): FB.login con
+// extras { version: "v5" }. En v5 la conexión de números de la app WhatsApp Business viene
+// activada sola, y el aviso final trae `messaging_account_ids` en vez de `waba_id`. Sin
+// `version`, Meta sirve la v4, donde ya no aparecía la opción de la app (C-25, D-45).
 //
 // El código que devuelve FB.login vence en segundos, así que se manda al bot apenas llega
 // (esperando como mucho 3 s el aviso de Meta con el id de la cuenta de WhatsApp). Si ese aviso
@@ -21,6 +23,24 @@
 
   const decir = (texto) => { estado.textContent = texto; };
 
+  // Qué hacer con los errores de Meta que más salen al conectar un número de la app
+  // (documentación de Meta, «Embedded Signup Flow Errors», 27/11/2026).
+  const QUE_HACER = {
+    "3441073": "En el celular: WhatsApp Business → Ajustes → Cuenta → Plataforma empresarial → toca la bandeja de Meta Business Suite → Desconectar. Después vuelve a tocar Conectar.",
+    "3441079": "En el celular: WhatsApp Business → Ajustes → Cuenta → Plataforma empresarial (o «Apps y servicios empresariales») → toca la app conectada → Desconectar. Después vuelve a tocar Conectar.",
+    "3441060": "En el celular: abre el asistente de IA de Meta (Meta Business Agent) → configuración de respuestas → Desconectar IA. Después vuelve a tocar Conectar.",
+    "3441061": "En el celular: WhatsApp Business → Herramientas para la empresa → Listas → apaga «Listas automáticas». Después vuelve a tocar Conectar.",
+    "3441075": "En el celular: WhatsApp Business → Ajustes → Cuenta → Verificación en dos pasos → Desactivar. Después vuelve a tocar Conectar (se puede volver a activar al terminar).",
+    "3441077": "Meta todavía no deja conectar ese número: hay que seguir usándolo en la app unos días y volver a intentar.",
+    "3441069": "Ese número está en WhatsApp normal, no en WhatsApp Business: hay que pasarlo a la app WhatsApp Business y volver a intentar.",
+    "3441067": "El número está en un portafolio de Meta que no administra esta cuenta: pide acceso de administrador o que lo quiten de ahí.",
+    "3441071": "Activa la autenticación en dos pasos de la cuenta de Facebook y vuelve a intentar.",
+  };
+  function queHacer(texto) {
+    const m = String(texto || "").match(/34410\d\d/);
+    return m && QUE_HACER[m[0]] ? " " + QUE_HACER[m[0]] : "";
+  }
+
   function mostrarPasos(pasos) {
     lista.replaceChildren(...(pasos || []).map((p) => {
       const li = document.createElement("li");
@@ -40,6 +60,15 @@
     }));
   }
 
+  // v5 manda `messaging_account_ids` (los mismos ids que antes eran `waba_id`); se acepta
+  // también `waba_id` por si Meta vuelve a mandar la forma vieja.
+  function idCuenta(s) {
+    if (!s) return "";
+    if (s.waba_id) return String(s.waba_id);
+    const ids = Array.isArray(s.messaging_account_ids) ? s.messaging_account_ids : [];
+    return ids.length ? String(ids[0]) : "";
+  }
+
   async function enviar() {
     if (enviado || !codigo) return;
     enviado = true;
@@ -49,7 +78,7 @@
       const r = await fetch(finalizar, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF": csrf, Accept: "application/json" },
-        body: JSON.stringify({ code: codigo, waba_id: (sesion && sesion.waba_id) || "",
+        body: JSON.stringify({ code: codigo, waba_id: idCuenta(sesion),
                                phone_number_id: (sesion && sesion.phone_number_id) || "", eventos }),
       });
       const datos = await r.json();
@@ -79,11 +108,11 @@
       sesion = d;
       if (codigo) enviar();
     } else if (nombre === "CANCEL" && d.error_message) {
-      decir("Meta mostró un error: " + d.error_message + ". No se cambió nada.");
+      decir("Meta mostró un error: " + detalle + ". No se cambió nada." + queHacer(detalle));
     } else if (nombre === "CANCEL") {
       decir("Se cerró el registro de Meta antes de terminar" + (d.current_step ? ` (paso: ${d.current_step})` : "") + ". No se cambió nada.");
     } else if (nombre === "ERROR") {
-      decir("Meta mostró un error: " + (datos.data?.error_message || "sin detalle") + ". No se cambió nada.");
+      decir("Meta mostró un error: " + (detalle || "sin detalle") + ". No se cambió nada." + queHacer(detalle));
     }
   });
 
@@ -130,14 +159,15 @@
           espera = setTimeout(enviar, 3000);  // no se espera más: el código vence a los 30 s
         }
       } else {
-        decir("Se cerró el registro de Meta sin terminar" + (eventos.length ? ` (Meta avisó: ${eventos.join(", ")})` : "") + ". No se cambió nada.");
+        decir("Se cerró el registro de Meta sin terminar" + (eventos.length ? ` (Meta avisó: ${eventos.join(", ")})` : "") + ". No se cambió nada." + queHacer(eventos.join(" ")));
         boton.disabled = false;
       }
     }, {
       config_id: configId,
       response_type: "code",
       override_default_response_type: true,
-      extras: { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" },
+      // v5: la conexión de números de la app WhatsApp Business viene activada (D-45)
+      extras: { version: "v5" },
     });
   });
 })();

@@ -144,10 +144,22 @@ El bot responde en el número del WhatsApp Business del negocio y la dueña sigu
 **En el panel:** la empresa → **WhatsApp Business del negocio**:
 
 1. Pega el ID de la configuración y toca **Guardar**.
-2. Con el celular de la dueña a mano (WhatsApp Business 2.24.17 o más nuevo), toca **Conectar el WhatsApp Business**. Meta abre su ventana; ahí se elige el portafolio y se escanea un QR desde la app WhatsApp Business.
-3. Al terminar, el panel cambia el código por el token del negocio, comprueba que el número **siga en la app del celular** (si no, no cambia nada), suscribe la app a la cuenta de WhatsApp y a los campos `smb_message_echoes`, `history`, `smb_app_state_sync` y `account_update`, guarda el número de prueba para poder volver, y pide la sincronización de contactos y después la del historial. **Nunca llama a `/register`.**
-4. Las sincronizaciones se pueden pedir **una sola vez** y **dentro de las 24 h**. Si una falla, el botón **Sincronizar lo que falta** la reintenta mientras se pueda.
-5. La empresa **sigue en prueba**: el bot solo le responde al número del dueño. Los clientes siguen atendidos a mano hasta que actives el bot para todos.
+2. **Antes, en el celular de la dueña** (WhatsApp Business 2.24.17 o más nuevo): Ajustes → Cuenta → **Plataforma empresarial** (o «Apps y servicios empresariales») → toca la bandeja de Meta Business Suite u otra app conectada → **Desconectar**. Si están activadas, apaga también las **Listas automáticas** (Herramientas para la empresa → Listas) y la IA de Meta que responde por el negocio (Meta Business Agent → Desconectar IA). Si no, Meta corta el registro con un error (ver la tabla de abajo).
+3. Toca **Conectar el WhatsApp Business**. Meta abre su ventana (registro v5, D-45): se elige el país y se escribe el número del negocio. Meta reconoce que está en la app y muestra un **código**. En la app le llega un mensaje de Facebook Business: **Conectar** → **Conectar a la plataforma empresarial** → **Confirmar** (compartir los chats) → pegar el código. Si en vez de eso Meta solo ofrece verificar por **SMS o llamada**, **no sigas**: eso no es coexistencia.
+4. Al terminar, el panel cambia el código por el token del negocio, comprueba que el número **siga en la app del celular** (si no, no cambia nada), suscribe la app a la cuenta de WhatsApp y a los campos `smb_message_echoes`, `history`, `smb_app_state_sync` y `account_update`, guarda el número de prueba para poder volver, y pide la sincronización de contactos y después la del historial. **Nunca llama a `/register`.**
+5. Las sincronizaciones se pueden pedir **una sola vez** y **dentro de las 24 h**. Si una falla, el botón **Sincronizar lo que falta** la reintenta mientras se pueda.
+6. La empresa **sigue en prueba**: el bot solo le responde al número del dueño. Los clientes siguen atendidos a mano hasta que actives el bot para todos.
+
+**Errores de Meta al conectar (los muestra el panel con lo que hay que hacer):**
+
+| Código | Qué pasa | Qué hacer |
+|---|---|---|
+| 3441073 | El número está conectado a la bandeja de Meta Business Suite | En la app: Ajustes → Cuenta → Plataforma empresarial → Desconectar. (El 27/11/2026 también se quitó el WhatsApp de la página de Facebook: eso pausa los anuncios de clic a WhatsApp; se puede volver a vincular después) |
+| 3441079 | Otra app o servicio ya usa el número | En la app: Ajustes → Cuenta → Plataforma empresarial → la app conectada → Desconectar |
+| 3441060 | La IA de Meta responde por el negocio | En la app: Meta Business Agent → configuración de respuestas → Desconectar IA |
+| 3441061 | Listas automáticas activadas | En la app: Herramientas para la empresa → Listas → apagar «Listas automáticas» |
+| 3441075 | Verificación en dos pasos activada | En la app: Ajustes → Cuenta → Verificación en dos pasos → Desactivar (se puede reactivar al terminar) |
+| 3441077 | Meta todavía no deja conectar el número | Seguir usándolo en la app unos días y volver a intentar |
 
 **Qué cambia en el celular:** se apagan los mensajes temporales, los de «ver una vez», la ubicación en tiempo real y las listas de difusión; los grupos no pasan al bot; se desconectan los dispositivos vinculados y **WhatsApp para Windows no funciona**; hay que abrir la app del celular al menos cada 14 días. Si Meta desconecta el número, la Actividad lo dice con el motivo y la pantalla lo muestra como desconectado.
 

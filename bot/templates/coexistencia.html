@@ -65,7 +65,8 @@
   <ol class="suave chico">
     <li>En Meta, la app tiene que ser de un <strong>Tech Provider</strong> y tener una configuración de «Inicio de sesión con Facebook para empresas» para WhatsApp (registro integrado). Su ID va abajo.</li>
     <li>En esa configuración, en «Dominios permitidos para el SDK de JavaScript», agrega <code>{{ dominio }}</code>.</li>
-    <li>Ten a mano el celular con el WhatsApp Business del negocio: Meta muestra un código QR para escanear desde la app.</li>
+    <li>Antes, en el celular (WhatsApp Business → Ajustes → Cuenta → <strong>Plataforma empresarial</strong>): desconecta la bandeja de Meta Business Suite u otra app conectada. Si están activadas, apaga también las <strong>Listas automáticas</strong> (Herramientas para la empresa → Listas) y la IA de Meta que responde por el negocio.</li>
+    <li>Ten a mano el celular con el WhatsApp Business del negocio. En la ventana de Meta se escribe el número; Meta muestra un código y a la app le llega un mensaje de Facebook Business: <strong>Conectar</strong> → <strong>Conectar a la plataforma empresarial</strong> → <strong>Confirmar</strong> (compartir los chats) → pegar el código.</li>
   </ol>
   <form method="post" action="{{ url_for('panel.coexistencia_configuracion', eid=e.id) }}" class="en-linea">
     <input type="hidden" name="csrf" value="{{ csrf() }}">
