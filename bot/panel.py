@@ -629,6 +629,11 @@ def _sincronizar(empresa: dict, config: dict, token: str, pasos: list) -> dict:
             config["sincronizacion"] = {**config["sincronizacion"], tipo: {"request_id": dato, "fecha": c.ahora().isoformat()}}
             pasos.append({"clave": tipo, "titulo": titulo, "estado": "ok", "detalle": "Pedida. Meta la manda por partes en los próximos minutos."})
         else:
+            if "only available to WhatsApp Business App phone numbers onboarded" in str(dato):
+                # Pasó el 28/11/2026 al conectar por el mismo portafolio (C-26): Meta no da esta API
+                dato = ("Meta no deja pedir los contactos ni el historial cuando el número se conectó con el token del sistema "
+                        "(mismo portafolio, sin terminar su registro). El bot funciona igual; las tarjetas de clientes "
+                        "se arman con los mensajes que lleguen desde ahora.")
             pasos.append({"clave": tipo, "titulo": titulo, "estado": "falla", "detalle": dato})
             break
     return config
