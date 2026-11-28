@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.5
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.6
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 28/11/2026 (madrugada): conectado y en verde con el número del negocio. En la primera prueba el bot respondió en 3 s pero «pasó a la dueña» un pedido de cita y se calló 12 h. La **v3.6** agenda sin callarse (pide la cita y avisa), lleva a agendar, manda botones y la imagen de precios, y responde más rápido (BOT-RF-44 a 47, C-28, D-48, D-49). 229 pruebas.
 - Estado al 28/11/2026: la dueña desconectó la bandeja de Business Suite y las listas automáticas, escaneó el QR y Meta dejó el WhatsApp Business del negocio en la coexistencia; la ventana cortó al final con el error 3441128 (la app y el número son del mismo portafolio). La **v3.5** conecta en ese caso con el token del sistema (C-26, D-46) y suma las **tarjetas de clientes** (BOT-RF-40 a 43, C-27, D-47). 218 pruebas.
 - Estado al 27/11/2026: Meta **aprobó la revisión de la app** y está publicada. La **v3.4.4** abre el registro de Meta en la versión 5 (la que conecta números de la app WhatsApp Business) y explica los errores de Meta con lo que hay que hacer en el celular (C-25, D-45). Se quitó el WhatsApp de la página de Facebook. **Pendiente:** que la dueña desconecte la bandeja de Meta Business Suite en su app (error #3441073) y conectar el 75013150 desde el panel. 197 pruebas.
 - Estado al 09/11/2026 (cierre): v3.4 en línea (CI #14, 189 pruebas). App registrada como **Tech Provider**; configuración del registro de WhatsApp creada (`29513253088365817`, token de 60 días) y dominio del bot permitido para el SDK. El primer intento de conectar el 75013150 no llegó al bot: Meta devolvió el código pero no el aviso con la cuenta de WhatsApp. La **v3.4.1** manda el código apenas llega, busca la cuenta con el token y muestra lo que avisó Meta (C-22). 192 pruebas.
@@ -66,6 +67,10 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-41 | La IA ordena las tarjetas con mensajes nuevos (de a pocas, cada 5 minutos): etapa (cliente potencial, cliente, frecuente, no interesado), servicio de interés y una frase de resumen. Quien tiene citas atendidas en la agenda es cliente (3 o más: frecuente). Lo que la dueña elige a mano no lo cambia nadie |
 | BOT-RF-42 | A quien la dueña marca como **familia y amigos** o **proveedor u otro**, el bot no le responde y no se guardan sus mensajes. La IA solo lo sugiere |
 | BOT-RF-43 | En el panel del negocio, la pestaña **Clientes** muestra las tarjetas con filtros por etapa y buscador; en cada una se cambia la etapa, el nombre, el interés y las notas, se abre el chat y se agenda una cita |
+| BOT-RF-44 | **Pedir cita sin callar al bot**: en WhatsApp el bot anota el pedido de cita (nombre, motivo, sede y día u horario preferido) en la tarjeta del cliente, lo deja en la Actividad y avisa al dueño; sigue atendiendo. Ya no «pasa a la dueña» para agendar (eso lo callaba 12 h) |
+| BOT-RF-45 | El bot puede mandar mensajes con hasta 3 botones (sedes, «Quiero agendar»…); lo que toca el cliente llega como texto |
+| BOT-RF-46 | El bot arma y manda una **imagen de servicios y precios** (como una carta, con el nombre del negocio) con los datos del manual; se sirve en una dirección firmada y se borra a los 7 días |
+| BOT-RF-47 | Velocidad: el cliente ve «escribiendo…» apenas el bot empieza; el manual va a la caché de Anthropic; en el plan gratis de Render el bot se mantiene despierto. En la tarjeta, la dueña ve los pedidos de cita y si el bot está callado, y puede reactivarlo |
 
 ## 2. Cómo funciona
 

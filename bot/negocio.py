@@ -261,17 +261,22 @@ def clientes():
     c = ctx()
     eid = g.empresa["id"]
     etapa = request.args.get("etapa", "")
-    etapa = etapa if etapa in K.ETAPAS else ""
+    etapa = etapa if etapa in K.ETAPAS or etapa == "pedidos" else ""
     buscar = request.args.get("q", "").strip()[:60]
     citas = c.almacen.citas_por_telefono(eid, c.ahora())
-    tarjetas = K.para_mostrar(c.almacen.contactos(eid, buscar=buscar), citas)
+    pausas = c.almacen.pausas_activas(eid, c.ahora())
+    tarjetas = [{**t, "pausado_hasta": pausas.get(t["numero"])}
+                for t in K.para_mostrar(c.almacen.contactos(eid, buscar=buscar), citas)]
     cuenta: dict = {}
     for t in tarjetas:
         cuenta[t["etapa_visible"]] = cuenta.get(t["etapa_visible"], 0) + 1
-    if etapa:
+    pedidos = sum(1 for t in tarjetas if t.get("pedido"))
+    if etapa == "pedidos":
+        tarjetas = sorted([t for t in tarjetas if t.get("pedido")], key=lambda t: t["pedido_fecha"] or t["creado"], reverse=True)
+    elif etapa:
         tarjetas = [t for t in tarjetas if t["etapa_visible"] == etapa]
     return render_template("negocio/clientes.html", tarjetas=tarjetas, etapas=K.contar(cuenta), etapa=etapa, buscar=buscar,
-                           total=sum(cuenta.values()))
+                           total=sum(cuenta.values()), pedidos=pedidos)
 
 
 @negocio.route("/clientes/<int:cid>", methods=["GET", "POST"])
@@ -294,8 +299,32 @@ def cliente(cid):
         return redirect(url_for(".cliente", cid=cid))
     citas = c.almacen.citas_por_telefono(eid, c.ahora())
     tarjeta = K.para_mostrar([actual], citas)[0]
+    pausa = c.almacen.pausado_hasta(eid, actual["numero"])
+    tarjeta["pausado_hasta"] = pausa if reglas.esta_pausado(pausa, c.ahora()) else None
     paciente = c.almacen.paciente_por_telefono(eid, actual["numero"])
     return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS)
+
+
+@negocio.post("/clientes/<int:cid>/reactivar")
+@requiere_usuario
+def reactivar_bot(cid):
+    """El bot vuelve a responder en ese chat (estaba callado porque respondiste tú o porque pidió una persona)."""
+    c = ctx()
+    actual = _contacto_o_404(cid)
+    c.almacen.pausar(g.empresa["id"], actual["numero"], c.ahora())
+    flash("Listo: el bot vuelve a responder en este chat desde el próximo mensaje.", "ok")
+    return redirect(url_for(".cliente", cid=cid))
+
+
+@negocio.post("/clientes/<int:cid>/pedido-listo")
+@requiere_usuario
+def pedido_listo(cid):
+    """La dueña ya confirmó (o descartó) el pedido de cita: deja de salir como pendiente."""
+    actual = _contacto_o_404(cid)
+    ctx().almacen.actualizar_contacto(g.empresa["id"], cid, {"pedido": ""})
+    flash(f"Pedido de {K.nombre_de(actual) or telefono(actual['numero'])} marcado como atendido.", "ok")
+    destino = request.form.get("volver") or ""
+    return redirect(destino if destino.startswith("/negocio/clientes") else url_for(".clientes", etapa="pedidos"))
 
 
 @negocio.post("/clientes/<int:cid>/etapa")

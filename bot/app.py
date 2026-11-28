@@ -5,6 +5,7 @@ pueden reemplazar al crear la app: asi los tests no tocan la red.
 """
 import hmac
 import logging
+import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -164,6 +165,29 @@ def salud():
     return "ok", 200
 
 
+def firma_de(secreto: str, texto: str) -> str:
+    """Firma corta de las direcciones de imágenes del bot (no se pueden adivinar ni recorrer)."""
+    import hashlib
+    import hmac
+    return hmac.new(secreto.encode(), texto.encode(), hashlib.sha256).hexdigest()[:24]
+
+
+@webhook.get("/img/<slug>/<int:aid>")
+def imagen_del_bot(slug, aid):
+    """Las imágenes que arma el bot (carta de precios, v3.6). Públicas con firma: Meta las baja para mandarlas."""
+    import hmac
+    c = ctx()
+    empresa = c.almacen.empresa_por_slug(slug) or abort(404)
+    if not hmac.compare_digest(request.args.get("f", ""), firma_de(c.config.secret_key, f"{empresa['id']}:{aid}")):
+        abort(404)
+    archivo = c.almacen.archivo(empresa["id"], aid)
+    if not archivo or archivo["tipo"] != "imagen_bot":
+        abort(404)
+    respuesta = respuesta_de_archivo(archivo["datos"], f"servicios-{slug}")
+    respuesta.headers["Cache-Control"] = "public, max-age=86400"
+    return respuesta
+
+
 @webhook.get("/pago/<slug>/qr")
 def qr_de_pago(slug):
     """El QR de cobro del negocio. Es público a propósito: WhatsApp lo baja para mandárselo al paciente."""
@@ -241,6 +265,21 @@ def raiz():
 
 
 # ------------------------------------------------------------------ armado
+def _mantener_despierto(url_publica: str, cada_segundos: int = 600):
+    """En el plan gratis, Render duerme el bot a los 15 min sin visitas y el primer mensaje tarda
+    ~50 s. Cada 10 min el bot se visita a sí mismo por la dirección pública (v3.6). Se apaga con
+    MANTENER_DESPIERTO=0 (por ejemplo, en un plan pago, donde no hace falta)."""
+    import time
+
+    import requests
+    while True:
+        time.sleep(cada_segundos)
+        try:
+            requests.get(f"{url_publica}/salud", timeout=20)
+        except requests.RequestException as e:
+            log.warning("No se pudo visitar /salud para mantener despierto el bot: %s", e.__class__.__name__)
+
+
 def _vigilar_reservas(contexto, cada_segundos: int = 300):
     """Cada 5 minutos libera las reservas sin comprobante a tiempo (v3.1) y ordena con la IA
     unas pocas tarjetas de clientes con mensajes nuevos (v3.5).
@@ -312,7 +351,8 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
                              CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")), max_tokens=300)
 
         servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica,
-                              fabrica_clasificador=fabrica_clasificador)
+                              fabrica_clasificador=fabrica_clasificador,
+                              firmar=lambda texto: firma_de(config.secret_key, texto))
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
@@ -371,5 +411,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
 
     if tareas if tareas is not None else (config_venia_del_entorno):
         threading.Thread(target=_vigilar_reservas, args=(app.extensions["bot"],), daemon=True).start()
+        if config.url_publica and os.environ.get("MANTENER_DESPIERTO", "1") != "0":
+            threading.Thread(target=_mantener_despierto, args=(config.url_publica,), daemon=True).start()
 
     return app

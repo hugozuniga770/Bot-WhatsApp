@@ -93,6 +93,12 @@ def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntran
                 texto, media_id = "", ""
                 if tipo == "text":
                     texto = ((m.get("text") or {}).get("body") or "").strip()
+                elif tipo in ("interactive", "button"):
+                    # v3.6: tocó un botón o una opción de lista: se atiende como si lo hubiera escrito
+                    inter = m.get("interactive") or {}
+                    respuesta = inter.get("button_reply") or inter.get("list_reply") or {}
+                    texto = str(respuesta.get("title") or (m.get("button") or {}).get("text") or "").strip()
+                    tipo = "text" if texto else tipo
                 elif tipo in ("image", "document"):
                     media = m.get(tipo) or {}
                     media_id, texto = str(media.get("id") or ""), (media.get("caption") or "").strip()

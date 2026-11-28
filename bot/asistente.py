@@ -37,8 +37,12 @@ class Asistente:
     def responder(self, historial: list[dict], extra_sistema: str = "", herramientas=None, ejecutar=None) -> Respuesta:
         mensajes = [dict(m) for m in historial]
         entrada = salida = 0
-        pedido = {"model": self._modelo, "max_tokens": self._max_tokens,
-                  "system": self._instrucciones + (extra_sistema or ""), **opciones_de_modelo(self._modelo)}
+        # v3.6: el manual va primero y marcado para la caché de Anthropic: en los mensajes siguientes
+        # (5 min) Claude no lo vuelve a leer entero, así responde más rápido y cuesta menos.
+        sistema = [{"type": "text", "text": self._instrucciones, "cache_control": {"type": "ephemeral"}}]
+        if extra_sistema:
+            sistema.append({"type": "text", "text": extra_sistema})
+        pedido = {"model": self._modelo, "max_tokens": self._max_tokens, "system": sistema, **opciones_de_modelo(self._modelo)}
         if herramientas and ejecutar:
             pedido["tools"] = herramientas
         for _ in range(MAX_VUELTAS):

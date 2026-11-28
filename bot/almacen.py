@@ -173,6 +173,9 @@ CREATE TABLE IF NOT EXISTS contactos (
     UNIQUE (empresa_id, numero)
 );
 CREATE INDEX IF NOT EXISTS contactos_por_fecha ON contactos (empresa_id, ultimo_contacto DESC NULLS LAST);
+-- v3.6: el pedido de cita que anotó el bot (lo confirma la dueña)
+ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido TEXT NOT NULL DEFAULT '';
+ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido_fecha TIMESTAMPTZ;
 """
 
 CAMPOS_USUARIO = ("id", "empresa_id", "usuario", "nombre", "rol", "clave_hash", "debe_cambiar", "activo",
@@ -185,9 +188,10 @@ EDITABLES_USUARIO = ("nombre", "rol", "clave_hash", "debe_cambiar", "activo", "u
 EDITABLES_PACIENTE = ("nombre", "telefono")
 CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nombre_perfil", "en_agenda", "etapa",
                    "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto", "primer_contacto",
-                   "ultimo_contacto", "ultimo_de", "mensajes", "por_clasificar", "clasificado", "creado")
+                   "ultimo_contacto", "ultimo_de", "mensajes", "por_clasificar", "clasificado", "creado",
+                   "pedido", "pedido_fecha")
 EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto",
-                      "por_clasificar", "clasificado")
+                      "por_clasificar", "clasificado", "pedido", "pedido_fecha")
 LINEAS_EXTRACTO = 12
 ESTADOS_PROXIMOS = ("pendiente_pago", "por_revisar", "confirmada")
 EDITABLES_CITA = ("paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto", "cobrado", "metodo_pago",
@@ -394,6 +398,11 @@ class AlmacenMemoria:
         with self._lock:
             return self._pausas.get((empresa_id, numero))
 
+    def pausas_activas(self, empresa_id: int, ahora: datetime) -> dict:
+        """{número: hasta} de los chats donde el bot está callado ahora (v3.6)."""
+        with self._lock:
+            return {n: h for (e, n), h in self._pausas.items() if e == empresa_id and h > ahora}
+
     def pausar(self, empresa_id: int, numero: str, hasta: datetime) -> None:
         with self._lock:
             self._pausas[(empresa_id, numero)] = hasta
@@ -593,7 +602,8 @@ class AlmacenMemoria:
             c = {k: None for k in CAMPOS_CONTACTO}
             c.update(id=id_, empresa_id=empresa_id, numero=numero, nombre="", nombre_agenda="", nombre_perfil="",
                      en_agenda=False, etapa="potencial", etapa_manual=False, interes="", notas="", resumen="",
-                     sugerencia="", extracto=[], ultimo_de="", mensajes=0, por_clasificar=False, creado=ahora)
+                     sugerencia="", extracto=[], ultimo_de="", mensajes=0, por_clasificar=False, creado=ahora,
+                     pedido="", pedido_fecha=None)
             self._contactos[id_] = c
         return c
 
@@ -717,6 +727,8 @@ class AlmacenPostgres:
             con.execute(ESQUEMA)
             con.execute("DELETE FROM mensajes_atendidos WHERE creado < now() - make_interval(days => %s)", (DIAS_ATENDIDOS,))
             con.execute("DELETE FROM eventos WHERE fecha < now() - make_interval(days => %s)", (DIAS_EVENTOS,))
+            # v3.6: las imágenes que arma el bot ya las bajó Meta al mandarlas; no hace falta guardarlas siempre
+            con.execute("DELETE FROM archivos WHERE tipo = 'imagen_bot' AND creado < now() - interval '7 days'")
 
     def cerrar(self) -> None:
         self._pool.close()
@@ -839,6 +851,10 @@ class AlmacenPostgres:
     def pausado_hasta(self, empresa_id: int, numero: str) -> datetime | None:
         fila = self._uno("SELECT hasta FROM pausas WHERE empresa_id = %s AND numero = %s", (empresa_id, numero))
         return fila[0] if fila else None
+
+    def pausas_activas(self, empresa_id: int, ahora: datetime) -> dict:
+        filas = self._todos("SELECT numero, hasta FROM pausas WHERE empresa_id = %s AND hasta > %s", (empresa_id, ahora))
+        return {n: h for n, h in filas}
 
     def pausar(self, empresa_id: int, numero: str, hasta: datetime) -> None:
         self._ejecutar(

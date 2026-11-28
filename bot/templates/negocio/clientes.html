@@ -6,6 +6,7 @@
 
 <nav class="filtros-etapa" aria-label="Filtrar por etapa">
   <a href="{{ url_for('negocio.clientes', q=buscar or None) }}" {% if not etapa %}aria-current="page"{% endif %}>Todos <span class="contador">{{ total }}</span></a>
+  <a class="etapa-pedidos" href="{{ url_for('negocio.clientes', etapa='pedidos', q=buscar or None) }}" {% if etapa == 'pedidos' %}aria-current="page"{% endif %}>📅 Pidieron cita <span class="contador">{{ pedidos }}</span></a>
   {% for clave, nombre, n in etapas %}
   <a class="etapa-{{ clave }}" href="{{ url_for('negocio.clientes', etapa=clave, q=buscar or None) }}" {% if etapa == clave %}aria-current="page"{% endif %}>{{ nombre }} <span class="contador">{{ n }}</span></a>
   {% endfor %}
@@ -32,6 +33,8 @@
       {% if t.nombre_visible %}<span class="suave chico">{{ t.numero | telefono }}</span>{% endif %}
       {% if t.interes %}<span class="tarjeta-interes">{{ t.interes }}</span>{% endif %}
       {% if t.resumen %}<span class="chico">{{ t.resumen }}</span>{% endif %}
+      {% if t.pedido %}<span class="pedido-cita chico">📅 Pidió cita {{ hace(t.pedido_fecha) }}: {{ t.pedido }}</span>{% endif %}
+      {% if t.pausado_hasta %}<span class="chico suave">⏸ El bot no le responde hasta las {{ t.pausado_hasta | hora }}</span>{% endif %}
       <span class="tarjeta-pie suave chico">
         {{ hace(t.ultimo_contacto) | capitalize }}{% if t.ultimo_texto %} · {{ t.ultimo_texto }}{% endif %}
         {% if t.en_agenda %} · 📇 en tu agenda{% endif %}
@@ -40,6 +43,14 @@
         {% if t.etapa_manual %} · ✋ elegido por ti{% endif %}
       </span>
     </a>
+    {% if t.pedido %}
+    <form method="post" action="{{ url_for('negocio.pedido_listo', cid=t.id) }}" class="sugerencia">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="volver" value="{{ request.full_path }}">
+      <a class="boton texto chico" href="https://wa.me/{{ t.numero }}" target="_blank" rel="noopener noreferrer">Abrir chat</a>
+      <button class="boton texto chico" type="submit">Ya le confirmé</button>
+    </form>
+    {% endif %}
     {% if t.sugerencia and not t.etapa_manual %}
     <form method="post" action="{{ url_for('negocio.etapa_cliente', cid=t.id) }}" class="sugerencia">
       <input type="hidden" name="csrf" value="{{ csrf() }}">

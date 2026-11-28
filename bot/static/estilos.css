@@ -304,3 +304,5 @@ img.comprobante.qr { max-width: 220px; }
 .extracto { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .4rem; }
 .extracto li { padding: .5rem .7rem; border-radius: var(--radio-chico); background: var(--hundido); max-width: 85%; overflow-wrap: anywhere; }
 .extracto li.de-negocio, .extracto li.de-bot { justify-self: end; background: color-mix(in srgb, var(--ok) 14%, var(--superficie)); }
+.pedido-cita { color: var(--tinta); background: color-mix(in srgb, var(--atencion) 14%, var(--superficie)); border-radius: var(--radio-chico); padding: .3rem .5rem; }
+.etapa-pedidos .contador { background: var(--atencion); }

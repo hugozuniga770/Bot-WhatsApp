@@ -1,7 +1,7 @@
 # Pruebas y trazabilidad
 
 - Proyecto: Bots de WhatsApp con Claude · Responsable: Hugo Zúñiga
-- Fecha: 28/11/2026 · Versión: v3.5
+- Fecha: 28/11/2026 · Versión: v3.6
 - Requisitos: [README, sección 1](../README.md#1-qué-hace) · Arquitectura: [arquitectura.md](arquitectura.md)
 
 ## 1. Cómo se ejecutan
@@ -242,6 +242,23 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | BOT-RF-30 | `test_RF30_aprobar_confirma_la_cita_anota_el_adelanto_y_le_avisa_al_paciente`, `test_RF30_rechazar_vuelve_a_pedir_el_comprobante_con_un_plazo_nuevo`, `test_RF30_la_pestana_pagos_cuenta_los_comprobantes_y_otra_empresa_no_ve_los_archivos`, `test_RF30_la_duena_configura_los_cobros_y_la_asistente_no`, `test_RF30_el_qr_de_cobro_es_publico_y_solo_si_es_un_qr` |
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
+
+## v3.6: ventas y velocidad (28/11/2026)
+
+| Entorno | Resultado |
+|---|---|
+| v3.5.1 · GitHub Actions (commit `9cd51d1`) | En verde (Render la desplegó) |
+| v3.6 · entorno de armado, con PostgreSQL 16 real | **229 passed**, 0 saltadas (nuevas: `tests/test_ventas.py` y `test_RF44_pedido_de_cita_y_pausas_activas`) |
+| v3.6 · GitHub Actions | **Pendiente:** confirmar al subir |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-44 | `test_RF44_el_bot_anota_el_pedido_de_cita_avisa_al_dueno_y_sigue_atendiendo`, `test_RF44_sin_nombre_o_sin_horario_no_se_anota`, `test_RF44_el_manual_ya_no_manda_a_pasar_la_conversacion_para_agendar`, `test_RF44_pedido_de_cita_y_pausas_activas` [memoria, postgres] |
+| BOT-RF-45 | `test_RF45_botones_y_lo_que_toca_el_cliente_vuelve_como_texto` |
+| BOT-RF-46 | `test_RF46_arma_la_imagen_de_precios_la_guarda_y_la_manda_firmada`, `test_RF46_la_imagen_se_ve_solo_con_la_firma_correcta`, `test_RF46_la_imagen_no_lleva_emojis_ni_textos_largos` |
+| BOT-RF-47 | `test_RF47_el_manual_se_marca_para_la_cache_de_anthropic`, `test_RF47_la_duena_reactiva_el_bot_y_marca_el_pedido_como_atendido`, `test_RF27_el_asistente_ejecuta_las_herramientas_que_pide_claude_y_suma_los_tokens` |
+
+**Prueba real (28/11/2026, 00:41):** el bot respondió en 3 s, pero derivó el pedido de cita y se calló 12 h (de ahí los «pausado» en el log de Render). Se borró ese chat de prueba para reactivarlo.
 
 ## v3.5: tarjetas de clientes y conexión por mismo portafolio (28/11/2026)
 

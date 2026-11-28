@@ -322,5 +322,6 @@ def test_RF27_el_asistente_ejecuta_las_herramientas_que_pide_claude_y_suma_los_t
     assert (r.texto, r.entrada, r.salida) == ("Tengo el lunes a las 10:30.", 250, 22)
     assert llamadas == [("ver_turnos_libres", {"sede": "INCOR"})]
     segundo = cliente.pedidos[1]
-    assert segundo["system"] == "manual\n# Hoy" and segundo["tools"] == R.HERRAMIENTAS
+    assert [b["text"] for b in segundo["system"]] == ["manual", "\n# Hoy"] and segundo["tools"] == R.HERRAMIENTAS
+    assert segundo["system"][0]["cache_control"] == {"type": "ephemeral"}  # v3.6: el manual va a la caché
     assert segundo["messages"][-1]["content"][0]["tool_use_id"] == "t1" and LUNES_1030 in segundo["messages"][-1]["content"][0]["content"]

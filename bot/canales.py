@@ -140,6 +140,21 @@ class Mensajeria:
             return Envio(False, None, "Messenger e Instagram no están conectados en Canales.")
         return canal.enviar_imagen(destino, enlace, texto)
 
+    def enviar_botones(self, destino: str, texto: str, opciones: list[str]) -> Envio:
+        """En WhatsApp van botones; en Messenger e Instagram, el texto con las opciones (v3.6)."""
+        canal = self._canal(destino)
+        if canal is None:
+            return Envio(False, None, "Messenger e Instagram no están conectados en Canales.")
+        if canal is self._whatsapp and hasattr(canal, "enviar_botones"):
+            return canal.enviar_botones(destino, texto, opciones)
+        return canal.enviar_texto(destino, texto + "\n" + "\n".join(f"• {o}" for o in opciones))
+
+    def marcar_escribiendo(self, destino: str, mensaje_id: str) -> bool:
+        canal = self._canal(destino)
+        if canal is self._whatsapp and hasattr(canal, "marcar_escribiendo"):
+            return canal.marcar_escribiendo(mensaje_id)
+        return False
+
     def descargar_media(self, media_id: str):
         if media_id.startswith("https://"):
             if self._messenger is None:

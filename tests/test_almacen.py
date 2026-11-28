@@ -381,3 +381,15 @@ def test_RF41_citas_por_telefono_cuenta_atendidas_y_proximas(almacen_contrato, d
         almacen_contrato.crear_cita(a["id"], {"paciente_id": p["id"], "inicio": inicio, "fin": inicio + timedelta(minutes=30),
                                               "estado": estado}, ahora)
     assert almacen_contrato.citas_por_telefono(a["id"], ahora) == {CLIENTE: {"atendidas": 2, "proximas": 1}}
+
+
+def test_RF44_pedido_de_cita_y_pausas_activas(almacen_contrato, dos, ahora):
+    a, b = dos
+    t = almacen_contrato.anotar_contacto(a["id"], CLIENTE, ahora, fecha=ahora)
+    assert (t["pedido"], t["pedido_fecha"]) == ("", None)
+    t = almacen_contrato.actualizar_contacto(a["id"], t["id"], {"pedido": "Ana: Botox · martes", "pedido_fecha": ahora})
+    assert (t["pedido"], t["pedido_fecha"]) == ("Ana: Botox · martes", ahora)
+    almacen_contrato.pausar(a["id"], CLIENTE, ahora + timedelta(hours=12))
+    almacen_contrato.pausar(a["id"], "59170000050", ahora - timedelta(hours=1))  # ya venció
+    almacen_contrato.pausar(b["id"], CLIENTE, ahora + timedelta(hours=1))
+    assert almacen_contrato.pausas_activas(a["id"], ahora) == {CLIENTE: ahora + timedelta(hours=12)}

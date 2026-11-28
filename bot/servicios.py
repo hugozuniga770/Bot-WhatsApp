@@ -7,7 +7,7 @@ import logging
 import threading
 from datetime import datetime
 
-from . import canales, clientes, coexistencia, reglas, reservas
+from . import canales, clientes, coexistencia, reglas, reservas, ventas
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 
 log = logging.getLogger(__name__)
@@ -71,13 +71,16 @@ class Servicios:
     de esa empresa (con sus llaves ya descifradas). En los tests son dobles."""
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
-                 fabrica_clasificador=None):
+                 fabrica_clasificador=None, firmar=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
         self._asistente = fabrica_asistente
         # v3.5: la IA que ordena las tarjetas de clientes (un asistente con instrucciones cortas)
         self._clasificador = fabrica_clasificador or fabrica_asistente
+        # v3.6: firma las direcciones de las imágenes que arma el bot (/img/<slug>/<id>?f=…)
+        self._firmar = firmar
+        self._imagenes: dict[tuple, int] = {}  # misma imagen en el mismo día: se reusa
         self._zona = zona_horaria
         self._locks: dict[tuple, threading.Lock] = {}
         self._guardia = threading.Lock()
@@ -127,29 +130,40 @@ class Servicios:
             if msg.tipo != "text" or not msg.texto:
                 whatsapp.enviar_texto(msg.numero, RESPUESTA_NO_TEXTO)
                 return NO_TEXTO
+            if canal == "whatsapp" and hasattr(whatsapp, "marcar_escribiendo"):
+                # v3.6: el cliente ve «escribiendo…» mientras Claude piensa la respuesta
+                try:
+                    whatsapp.marcar_escribiendo(msg.numero, msg.id)
+                except Exception:
+                    log.warning("No se pudo mostrar «escribiendo…» a %s", ocultar_numero(msg.numero))
 
             self._almacen.agregar(eid, msg.numero, "user", msg.texto, ahora)
             limite = int(empresa.get("historial_limite") or 20)
             historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
 
-            enviar_qr = []
+            enviar_qr, notas = [], []
 
             def ejecutar(nombre, entrada):
+                if nombre in ventas.NOMBRES:
+                    return self._herramienta_de_venta(empresa, msg.numero, nombre, entrada, whatsapp, ahora, notas)
                 r = reservas.ejecutar_herramienta(nombre, entrada, self._almacen, empresa, msg.numero, ahora, self._zona)
                 if nombre == "reservar_turno" and r.get("ok") and r.get("se_envia_qr"):
                     enviar_qr.append(True)
                 return r
 
             try:
-                if usa_agenda:
-                    respuesta = self._asistente(empresa).responder(
-                        historial, extra_sistema=reservas.instrucciones(empresa, ahora, self._zona),
-                        herramientas=reservas.HERRAMIENTAS, ejecutar=ejecutar)
-                elif canal != "whatsapp":
+                if canal != "whatsapp":
                     extra = EXTRA_SOCIAL[reglas.trato(empresa)].format(canal=reglas.NOMBRES_CANAL[canal])
                     respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra)
                 else:
-                    respuesta = self._asistente(empresa).responder(historial)
+                    # v3.6: en WhatsApp siempre hay herramientas de venta (pedir cita, botones, imagen de
+                    # precios). Con la agenda activa, la cita se reserva con las de la agenda.
+                    dueno = empresa.get("dueno_nombre") or "la dueña"
+                    extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else "") \
+                        + ventas.instrucciones(dueno, con_pedido=not usa_agenda)
+                    herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda)
+                    respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
+                                                                   ejecutar=ejecutar)
             except Exception as e:
                 log.exception("Fallo el asistente de %s para %s", empresa.get("slug"), ocultar_numero(msg.numero))
                 self._almacen.registrar_evento(eid, "error", f"Claude no respondió: {e.__class__.__name__}", ahora)
@@ -158,10 +172,14 @@ class Servicios:
 
             self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)
             texto, pide_humano = reglas.separar_marca(respuesta.texto)
+            if notas and not texto:
+                # Solo mandó botones o una imagen: queda anotado para que Claude sepa qué mostró
+                self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas), ahora)
+                self._almacen.marcar_actividad(eid, "respuesta", ahora)
             if texto:
                 envio = whatsapp.enviar_texto(msg.numero, texto)
                 if envio:
-                    self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)
+                    self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas + [texto]), ahora)
                     self._almacen.marcar_actividad(eid, "respuesta", ahora)
                     self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
                                         lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
@@ -187,7 +205,69 @@ class Servicios:
                     whatsapp.enviar_texto(dueno, AVISO_DUENO.format(cliente=reglas.etiqueta_contacto(msg.numero), horas=horas))
                 return DERIVADO
 
-            return RESPONDIDO if texto else VACIO
+            return RESPONDIDO if texto or notas else VACIO
+
+    # ------------------------------------------------------------ herramientas de venta (v3.6)
+    def _herramienta_de_venta(self, empresa: dict, numero: str, nombre: str, entrada: dict, whatsapp, ahora: datetime,
+                              notas: list) -> dict:
+        eid = empresa["id"]
+        if nombre == "pedir_cita":
+            p = ventas.resumen_pedido(entrada or {})
+            faltan = [c for c in ("nombre", "motivo", "preferencia") if not p[c]]
+            if faltan:
+                return {"ok": False, "motivo": "faltan_datos", "faltan": faltan}
+            tarjeta = self._almacen.anotar_contacto(eid, numero, ahora)
+            texto = " · ".join(x for x in (p["motivo"], p["sede"], p["preferencia"], p["notas"]) if x)
+            cambios = {"pedido": f"{p['nombre']}: {texto}", "pedido_fecha": ahora}
+            if not tarjeta.get("nombre"):
+                cambios["nombre"] = p["nombre"]
+            if not tarjeta.get("interes"):
+                cambios["interes"] = p["motivo"][:80]
+            self._almacen.actualizar_contacto(eid, tarjeta["id"], cambios)
+            self._almacen.registrar_evento(eid, "pedido", f"📅 Pedido de cita de {p['nombre']} (...{numero[-4:]}): {texto}.", ahora)
+            dueno = empresa.get("dueno_numero")
+            if dueno and dueno != numero:
+                whatsapp.enviar_texto(dueno, ventas.AVISO_PEDIDO.format(
+                    nombre=p["nombre"], telefono=reglas.etiqueta_contacto(numero), motivo=p["motivo"],
+                    sede=f"Sede: {p['sede']}. " if p["sede"] else "", preferencia=p["preferencia"],
+                    notas=f" Nota: {p['notas']}." if p["notas"] else ""))
+            notas.append(f"[Anotaste el pedido de cita: {texto}]")
+            quien = empresa.get("dueno_nombre") or "la dueña"
+            return {"ok": True, "registrado": True,
+                    "que_decir": f"Su pedido quedó registrado; {quien} le confirma el día y la hora por este chat. No confirmes tú la cita."}
+        if nombre == "enviar_botones":
+            opciones = ventas.botones_validos((entrada or {}).get("opciones"))
+            texto = ventas._limpio((entrada or {}).get("texto"), 1000)
+            if not texto or not opciones:
+                return {"ok": False, "motivo": "faltan_texto_u_opciones"}
+            if hasattr(whatsapp, "enviar_botones"):
+                envio = whatsapp.enviar_botones(numero, texto, opciones)
+            else:
+                envio = whatsapp.enviar_texto(numero, texto + "\n" + "\n".join(f"• {o}" for o in opciones))
+            if not envio:
+                return {"ok": False, "motivo": "meta_no_lo_acepto"}
+            notas.append(f"{texto} [Botones: {' / '.join(opciones)}]")
+            return {"ok": True, "enviado": True, "nota": "Ya se mandó el mensaje con los botones: no escribas nada más."}
+        if nombre == "enviar_imagen_servicios":
+            if not (self._url_base and self._firmar):
+                return {"ok": False, "motivo": "imagenes_no_disponibles"}
+            e = entrada or {}
+            items = [i for i in (e.get("items") or []) if isinstance(i, dict)]
+            if not items:
+                return {"ok": False, "motivo": "sin_servicios"}
+            clave = (eid, reglas.dia_local(ahora, self._zona), repr((e.get("titulo"), items, e.get("pie"))))
+            aid = self._imagenes.get(clave)
+            if aid is None:
+                png = ventas.imagen_servicios(empresa.get("nombre", ""), e.get("titulo") or "Servicios", items, e.get("pie") or "")
+                aid = self._almacen.guardar_archivo(eid, "imagen_bot", "image/png", png, ahora)
+                self._imagenes[clave] = aid
+            enlace = f"{self._url_base}/img/{empresa['slug']}/{aid}?f={self._firmar(f'{eid}:{aid}')}"
+            envio = whatsapp.enviar_imagen(numero, enlace, "")
+            if not envio:
+                return {"ok": False, "motivo": "meta_no_lo_acepto"}
+            notas.append(ventas.descripcion_imagen(e.get("titulo") or "Servicios", items))
+            return {"ok": True, "enviada": True}
+        return {"ok": False, "motivo": "herramienta_desconocida"}
 
     def _anotar_candidato(self, empresa: dict, destino: str, ahora: datetime) -> None:
         """En prueba, una cuenta de Messenger o Instagram que no está marcada como de prueba.

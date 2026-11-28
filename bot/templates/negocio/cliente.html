@@ -18,6 +18,25 @@
   {% endif %}
   {% if t.interes %}<p><strong>Le interesa:</strong> {{ t.interes }}</p>{% endif %}
   {% if t.resumen %}<p><strong>Lo último:</strong> {{ t.resumen }}{% if t.clasificado %} <span class="suave chico">(IA, {{ hace(t.clasificado) }})</span>{% endif %}</p>{% endif %}
+  {% if t.pedido %}
+  <div class="caja pedido-cita">
+    <p><strong>📅 Pidió cita {{ hace(t.pedido_fecha) }}:</strong> {{ t.pedido }}</p>
+    <form method="post" action="{{ url_for('negocio.pedido_listo', cid=t.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="volver" value="{{ url_for('negocio.cliente', cid=t.id) }}">
+      <button class="boton chico" type="submit">Ya le confirmé (quitar de pendientes)</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if t.pausado_hasta %}
+  <div class="caja">
+    <p class="chico">⏸ El bot no le responde hasta las {{ t.pausado_hasta | hora }} (respondiste tú o pidió hablar con una persona).</p>
+    <form method="post" action="{{ url_for('negocio.reactivar_bot', cid=t.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <button class="boton chico" type="submit">Que el bot vuelva a responder</button>
+    </form>
+  </div>
+  {% endif %}
   {% if t.sugerencia and not t.etapa_manual %}
   <form method="post" action="{{ url_for('negocio.etapa_cliente', cid=t.id) }}" class="sugerencia">
     <input type="hidden" name="csrf" value="{{ csrf() }}">

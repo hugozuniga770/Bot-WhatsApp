@@ -114,6 +114,29 @@ class WhatsApp:
         codigo, mensaje = error_de_meta(r)
         return Envio(False, codigo, mensaje)
 
+    def enviar_botones(self, numero: str, texto: str, opciones: list[str]) -> Envio:
+        """Un mensaje con hasta 3 botones de respuesta (v3.6). Lo que toca el cliente vuelve como texto."""
+        cuerpo = {"messaging_product": "whatsapp", "recipient_type": "individual", "to": numero, "type": "interactive",
+                  "interactive": {"type": "button", "body": {"text": texto[:1024]}, "action": {"buttons": [
+                      {"type": "reply", "reply": {"id": f"op{i}", "title": o[:20]}} for i, o in enumerate(opciones[:3], 1)]}}}
+        try:
+            r = self._sesion.post(self._url(f"{self._phone_id}/messages"), json=cuerpo, headers=self._headers, timeout=self._timeout)
+        except requests.RequestException as e:
+            return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
+        if r.ok:
+            return Envio(True)
+        codigo, mensaje = error_de_meta(r)
+        return Envio(False, codigo, mensaje)
+
+    def marcar_escribiendo(self, mensaje_id: str) -> bool:
+        """Marca el mensaje como leído y muestra «escribiendo…» al cliente (hasta 25 s o hasta la respuesta)."""
+        cuerpo = {"messaging_product": "whatsapp", "status": "read", "message_id": mensaje_id, "typing_indicator": {"type": "text"}}
+        try:
+            r = self._sesion.post(self._url(f"{self._phone_id}/messages"), json=cuerpo, headers=self._headers, timeout=8)
+            return bool(r.ok)
+        except requests.RequestException:
+            return False
+
     def info_numero(self):
         """(ok, datos o (codigo, mensaje)). Sirve para validar el token y el Phone number ID."""
         r = self._sesion.get(self._url(self._phone_id), headers=self._headers, timeout=self._timeout,
