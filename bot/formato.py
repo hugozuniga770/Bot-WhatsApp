@@ -89,4 +89,7 @@ def registrar_filtros(app):
     @app.context_processor
     def comunes():
         ahora = ctx().ahora()
-        return {"ahora": ahora, "csrf": token_csrf, "hace": lambda dt: reglas.hace(dt, ahora)}
+        return {"ahora": ahora, "csrf": token_csrf, "hace": lambda dt: reglas.hace(dt, ahora),
+                # v3.8: elección del modelo de IA en el formulario de la empresa
+                "modelos": reglas.MODELOS, "costo_cada_100": reglas.costo_cada_100,
+                "modelo_por_defecto": reglas.MODELO_POR_DEFECTO}

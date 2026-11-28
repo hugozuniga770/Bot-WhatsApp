@@ -32,6 +32,20 @@
         <label><input type="radio" name="trato" value="tu" {% if trato == 'tu' %}checked{% endif %}> De tú</label>
       </div>
     </fieldset>
+    {% set modelo_actual = (valores.get('modelo') if valores else empresa.get('modelo')) or modelo_por_defecto %}
+    <fieldset class="campo {% if errores.get('modelo') %}con-error{% endif %}">
+      <label>¿Qué inteligencia artificial usa el bot?<span class="ayuda">Se paga con tu llave de Claude. El costo es aproximado: la caché de Anthropic lo baja cuando hay varios mensajes seguidos.</span></label>
+      <div class="opciones opciones-modelo">
+        {% for clave, nombre, detalle in modelos %}
+        <label><input type="radio" name="modelo" value="{{ clave }}" {% if modelo_actual == clave %}checked{% endif %}>
+          <strong>{{ nombre }}</strong> · {{ detalle }} <span class="suave chico">(≈ US$ {{ costo_cada_100(clave) }} cada 100 respuestas)</span></label>
+        {% endfor %}
+        {% if modelo_actual not in modelos | map(attribute=0) | list %}
+        <label><input type="radio" name="modelo" value="{{ modelo_actual }}" checked> {{ modelo_actual }}</label>
+        {% endif %}
+      </div>
+      {% if errores.get('modelo') %}<p class="error-campo">{{ errores['modelo'] }}</p>{% endif %}
+    </fieldset>
   </section>
 
   <section class="paso" aria-labelledby="p2">
@@ -126,9 +140,8 @@
   <section class="paso" aria-labelledby="p6">
     <p class="numero-paso">Paso 6 de {{ total }}</p>
     <h2 id="p6">Ajustes</h2>
-    {{ campo('modelo', 'Modelo de Claude', 'claude-sonnet-5-5 entiende mejor el contexto (recomendado); claude-haiku-5-5 es más económico.', valores=valores, empresa=empresa, errores=errores) }}
-    {{ campo('precio_entrada', 'Precio de entrada (USD por millón de tokens)', 'Para estimar el gasto. Haiku 5.5: 0.10.', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.001 inputmode=decimal') }}
-    {{ campo('precio_salida', 'Precio de salida (USD por millón de tokens)', 'Haiku 5.5: 0.50.', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.001 inputmode=decimal') }}
+    {{ campo('precio_entrada', 'Precio de entrada (USD por millón de tokens)', 'Para estimar el gasto. Se pone solo al cambiar el modelo (Sonnet 5.5: 2, Haiku 5.5: 0.10, Opus 5.5: 4).', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.001 inputmode=decimal') }}
+    {{ campo('precio_salida', 'Precio de salida (USD por millón de tokens)', 'Sonnet 5.5: 10, Haiku 5.5: 0.50, Opus 5.5: 20.', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.001 inputmode=decimal') }}
     {{ campo('numeros_ignorados', 'Números que el bot no responde', 'Familia, proveedores, tú mismo. Separados por comas.', tipo='textarea', valores=valores, empresa=empresa, errores=errores) }}
     {{ campo('pausa_horas', 'Horas de pausa al pasarle un chat al dueño', '', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.5') }}
     {{ campo('historial_limite', 'Mensajes de la conversación que recibe Claude', 'Más mensajes = más contexto y más gasto.', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=2 step=1') }}

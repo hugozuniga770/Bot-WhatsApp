@@ -19,7 +19,24 @@ MARCA_HUMANO = "[PASAR_A_HUMANO]"
 PRECIOS = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
 }
+# v3.8: los modelos que cada empresa puede elegir en su formulario (precios por millón de tokens,
+# platform.claude.com/docs/en/about-claude/models/overview, consultada el 28/11/2026). El costo por
+# 100 respuestas es una estimación con un manual de unos 8.000 tokens sin caché y 150 de respuesta.
+MODELOS = (
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5", "Recomendado: entiende bien el contexto y responde rápido."),
+    ("claude-haiku-5-5", "Claude Haiku 5.5", "El más económico; entiende menos el contexto."),
+    ("claude-opus-5-5", "Claude Opus 5.5", "El más inteligente; cuesta el doble que Sonnet y tarda un poco más."),
+)
+
+
+def costo_cada_100(modelo: str, entrada: int = 8000, salida: int = 150) -> float | None:
+    """USD aproximados por cada 100 respuestas (sin contar la caché, que lo baja)."""
+    if modelo not in PRECIOS:
+        return None
+    pe, ps = PRECIOS[modelo]
+    return round(100 * (entrada * pe + salida * ps) / 1_000_000, 2)
 # v3.8: Sonnet por defecto (entiende mejor el contexto que Haiku: pacientes, anuncios, fotos).
 MODELO_POR_DEFECTO = "claude-sonnet-5-5"
 MODELO_ECONOMICO = "claude-haiku-5-5"  # para ordenar tarjetas y aprender (tareas cortas de fondo)
@@ -34,6 +51,8 @@ MODELOS_SIN_RAZONAMIENTO = ("claude-haiku-5-5",)
 # responder (solo entre herramientas) y con esfuerzo "low" responde rápido, como pide un chat.
 # Fuente: platform.claude.com/docs/en/build-with-claude/effort (consultada el 28/11/2026).
 MODELOS_RAZONAMIENTO_ENTRE_HERRAMIENTAS = ("claude-sonnet-5-5",)
+# Opus 5.5 razona siempre (no acepta apagarlo); con esfuerzo bajo responde más rápido.
+MODELOS_SOLO_ESFUERZO = ("claude-opus-5-5",)
 TOKENS_MINIMOS_CON_RAZONAMIENTO = 2000  # el razonamiento cuenta dentro de max_tokens
 
 
@@ -43,6 +62,8 @@ def opciones_de_modelo(modelo: str) -> dict:
         return {"thinking": {"type": "disabled"}}
     if modelo in MODELOS_RAZONAMIENTO_ENTRE_HERRAMIENTAS:
         return {"thinking": {"type": "between_tools"}, "output_config": {"effort": "low"}}
+    if modelo in MODELOS_SOLO_ESFUERZO:
+        return {"output_config": {"effort": "low"}}
     return {}
 
 
@@ -546,6 +567,9 @@ def errores_de_formato(campos: dict) -> dict[str, str]:
     token = campos.get("whatsapp_token", "")
     if token and (len(token) < 50 or " " in token):
         errores["whatsapp_token"] = "El token es un texto largo, sin espacios (suele empezar con EAA). Revisa que lo copiaste completo."
+    modelo = campos.get("modelo", "")
+    if modelo and not re.fullmatch(r"claude-[a-z0-9.-]{3,60}", modelo):
+        errores["modelo"] = "Elige un modelo de la lista (por ejemplo, claude-sonnet-5-5)."
     numero = campos.get("dueno_numero", "")
     if numero and not re.fullmatch(r"\d{8,15}", numero):
         errores["dueno_numero"] = "Escribe el número con código de país, por ejemplo 591 70000000."

@@ -307,3 +307,34 @@ def test_RF31_el_alta_trae_las_direcciones_para_publicar_la_app(admin, empresa):
     html = web.get(f"/panel/empresas/{empresa['id']}/editar").get_data(as_text=True)
     assert f"https://bot.test/privacidad/{empresa['slug']}" in html and f"https://bot.test/eliminar-datos/{empresa['slug']}" in html
     assert "publicar la app en Meta" in html
+
+
+# ------------------------------------------------------------------ v3.8: cada empresa elige su modelo de IA
+def test_RF54_en_el_enlace_la_empresa_elige_el_modelo_y_los_precios_se_ponen_solos(admin, almacen):
+    web, csrf = admin
+    ruta = _enlace(web, csrf)
+    formulario = web.get(ruta)
+    html = formulario.get_data(as_text=True)
+    assert 'name="modelo" value="claude-sonnet-5-5" checked' in html  # el recomendado viene marcado
+    assert "Claude Haiku 5.5" in html and "Claude Opus 5.5" in html and "cada 100 respuestas" in html
+    web.post(ruta, data={**ALTA_COMPLETA, "modelo": "claude-haiku-5-5", "csrf": csrf_de(formulario)})
+    e = almacen.empresa(1)
+    assert (e["modelo"], e["precio_entrada"], e["precio_salida"]) == ("claude-haiku-5-5", 0.10, 0.50)
+
+
+def test_RF54_el_admin_cambia_el_modelo_y_los_precios_siguen_al_modelo(admin, empresa, almacen):
+    from bot import empresas
+    e = almacen.empresa(empresa["id"])
+    assert empresas.precios_por_modelo(e, {"modelo": "claude-opus-5-5"}) == {"precio_entrada": 4.0, "precio_salida": 20.0}
+    # Si el admin escribió otros precios en el mismo formulario, se respetan
+    assert empresas.precios_por_modelo(e, {"modelo": "claude-opus-5-5", "precio_entrada": 9, "precio_salida": 9}) == {}
+    # Si el modelo no cambia, nada
+    assert empresas.precios_por_modelo(e, {"modelo": e["modelo"]}) == {}
+
+
+def test_RF54_un_modelo_con_forma_rara_no_se_guarda():
+    from bot import reglas
+    assert "modelo" in reglas.errores_de_formato({"modelo": "gpt-4; DROP TABLE"})
+    assert "modelo" not in reglas.errores_de_formato({"modelo": "claude-sonnet-5-5"})
+    assert reglas.costo_cada_100("claude-haiku-5-5") < reglas.costo_cada_100("claude-sonnet-5-5") < reglas.costo_cada_100("claude-opus-5-5")
+    assert reglas.opciones_de_modelo("claude-opus-5-5") == {"output_config": {"effort": "low"}}

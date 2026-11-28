@@ -10,10 +10,11 @@ SECRETOS = ("anthropic_key", "meta_app_secret", "whatsapp_token")
 DIAS_ENLACE = 7
 
 # Campos que puede llenar quien recibe el enlace de alta (y el admin).
-CAMPOS_PUBLICOS = ("nombre", "dueno_nombre", "dueno_numero", "trato", "saldo_usd",
+# v3.8: cada empresa elige el modelo de IA (paga con su propia llave de Claude).
+CAMPOS_PUBLICOS = ("nombre", "dueno_nombre", "dueno_numero", "trato", "modelo", "saldo_usd",
                    "meta_app_id", "phone_number_id")
 # Campos que solo ve y cambia el admin.
-CAMPOS_ADMIN = ("modelo", "precio_entrada", "precio_salida", "numeros_ignorados",
+CAMPOS_ADMIN = ("precio_entrada", "precio_salida", "numeros_ignorados",
                 "pausa_horas", "historial_limite", "instrucciones_extra")
 
 
@@ -72,6 +73,8 @@ def leer_formulario(form, es_admin: bool) -> tuple[dict, dict, dict]:
             cambios[campo] = form.get(campo, "").strip()
     cambios["dueno_numero"] = reglas.normalizar_numero(cambios.get("dueno_numero", ""))
     cambios["trato"] = "tu" if cambios.get("trato") == "tu" else "usted"
+    if "modelo" in cambios and not cambios["modelo"]:
+        del cambios["modelo"]  # sin elegir: queda el que tenía
     cambios["info"] = {campo: form.get(f"info_{campo}", "").strip() for campo, _, _ in CAMPOS_NEGOCIO}
     secretos = {campo: "".join(form.get(campo, "").split()) for campo in SECRETOS if form.get(campo, "").strip()}
 
@@ -92,8 +95,23 @@ def leer_formulario(form, es_admin: bool) -> tuple[dict, dict, dict]:
     return cambios, secretos, errores
 
 
+def precios_por_modelo(empresa: dict, cambios: dict) -> dict:
+    """v3.8: si cambia el modelo, los precios para estimar el gasto pasan a los de ese modelo
+    (salvo que el admin haya escrito otros precios en el mismo formulario)."""
+    nuevo = cambios.get("modelo")
+    if not nuevo or nuevo == empresa.get("modelo") or nuevo not in reglas.PRECIOS:
+        return {}
+    viejos = (float(empresa.get("precio_entrada") or 0), float(empresa.get("precio_salida") or 0))
+    pedidos = (cambios.get("precio_entrada"), cambios.get("precio_salida"))
+    if None not in pedidos and (float(pedidos[0]), float(pedidos[1])) != viejos:
+        return {}
+    entrada, salida = reglas.PRECIOS[nuevo]
+    return {"precio_entrada": entrada, "precio_salida": salida}
+
+
 def guardar(almacen, cifrador, empresa: dict, cambios: dict, secretos: dict, hoy: date, ahora: datetime) -> dict:
     cambios = dict(cambios)
+    cambios.update(precios_por_modelo(empresa, cambios))
     saldo = cambios.pop("saldo_usd", "")
     if saldo != "" and saldo is not None and float(saldo) != float(empresa.get("saldo_usd") or -1):
         cambios["saldo_usd"] = float(saldo)
