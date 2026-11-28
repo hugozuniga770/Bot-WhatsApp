@@ -38,7 +38,7 @@ def test_RF49_si_llega_desde_un_anuncio_claude_sabe_cual(servicios, almacen, emp
 def test_RF49_el_manual_explica_anuncios_info_y_molestias_sin_diagnosticar(config, empresa):
     manual = componer(config.plantilla_manual, empresa)
     for frase in ("Si escriben por un anuncio o solo dicen «info»", "Cuando cuentan una molestia o un dolor",
-                  "Nunca diagnostiques", "servicio de urgencias"):
+                  "Nunca diagnostiques", "llame ya mismo a Rosa a este mismo número", "emergencia grave"):
         assert frase in manual
 
 

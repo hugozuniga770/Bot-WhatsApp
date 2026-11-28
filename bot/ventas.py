@@ -23,8 +23,8 @@ HERRAMIENTAS = [
     {
         "name": "pedir_cita",
         "description": (
-            "Registra el pedido de cita o valoración del cliente para que la dueña lo confirme por este chat. "
-            "Úsala apenas tengas su nombre, el motivo y el día u horario que prefiere (y la sede, si hay varias). "
+            "Registra el pedido de cita, valoración o llamada del cliente para que la dueña lo confirme o lo llame. "
+            "Úsala apenas tengas su nombre, el motivo y el día u horario que prefiere para la cita o para que lo llamen (y la sede, si hay varias). "
             "Para agendar NO pases la conversación a la dueña: usa esta herramienta y sigue atendiendo."),
         "input_schema": {
             "type": "object",
@@ -32,7 +32,7 @@ HERRAMIENTAS = [
                 "nombre": {"type": "string", "description": "Nombre del cliente"},
                 "motivo": {"type": "string", "description": "Motivo de consulta o servicio que quiere"},
                 "sede": {"type": "string", "description": "Sede o lugar elegido (vacío si hay uno solo)"},
-                "preferencia": {"type": "string", "description": "Día y hora que prefiere, en sus palabras (por ejemplo: martes en la tarde)"},
+                "preferencia": {"type": "string", "description": "Día y hora que prefiere para la cita o para que lo llamen, en sus palabras (por ejemplo: «que me llamen hoy a las 15:00»)"},
                 "notas": {"type": "string", "description": "Algo más que la dueña deba saber (opcional)"},
             },
             "required": ["nombre", "motivo", "preferencia"],
