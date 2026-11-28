@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.7
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.8
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 28/11/2026 (15:30): la **v3.8** responde UNA vez a cada ráfaga de mensajes (antes, 11 fotos recibían 11 veces «solo puedo leer texto»), deja que Claude vea las fotos, nunca repite el mismo mensaje, no dice «no tenemos» (pide llamar a la dueña), reconoce a las pacientes y pasa a Claude Sonnet 5.5 (BOT-RF-51 a 53, C-32, D-51 y D-52). 250 pruebas.
 - Estado al 28/11/2026 (01:45): **el bot pasa a responder a todos** (pedido de Hugo). La **v3.7** suma la privacidad de familia y amigos, los anuncios de clic a WhatsApp, la empatía ante molestias con una guía de tratamientos, y el aprendizaje de las respuestas de la dueña (BOT-RF-48 a 50, C-30, D-50). 236 pruebas.
 - Estado al 28/11/2026 (madrugada): conectado y en verde con el número del negocio. En la primera prueba el bot respondió en 3 s pero «pasó a la dueña» un pedido de cita y se calló 12 h. La **v3.6** agenda sin callarse (pide la cita y avisa), lleva a agendar, manda botones y la imagen de precios, y responde más rápido (BOT-RF-44 a 47, C-28, D-48, D-49). 229 pruebas.
 - Estado al 28/11/2026: la dueña desconectó la bandeja de Business Suite y las listas automáticas, escaneó el QR y Meta dejó el WhatsApp Business del negocio en la coexistencia; la ventana cortó al final con el error 3441128 (la app y el número son del mismo portafolio). La **v3.5** conecta en ese caso con el token del sistema (C-26, D-46) y suma las **tarjetas de clientes** (BOT-RF-40 a 43, C-27, D-47). 218 pruebas.
@@ -75,6 +76,9 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-48 | **Familia, amigos y trabajadores** (lista de números ignorados o tarjeta marcada a mano): el bot no les responde, no guarda lo que escriben ni lo que la dueña les contesta, y no aprende de esos chats; en Clientes salen como «Familia y amigos» |
 | BOT-RF-49 | Si alguien llega desde un **anuncio de clic a WhatsApp**, Claude ve el título y el texto del anuncio; si solo escribe «info», el bot pregunta qué le interesa. Ante una molestia o un dolor responde con empatía, explica en general qué servicios se usan, nunca diagnostica y deriva lo urgente |
 | BOT-RF-50 | **Aprende de la dueña**: guarda las preguntas que ella responde a mano y, con 3 o más, Claude saca datos generales (sin nada personal) que se suman al manual. En el panel se ven y se borran |
+| BOT-RF-51 | **Ráfagas**: si alguien manda varios mensajes seguidos (textos, fotos, videos), el bot espera un momento (3 s; 9 s si hay fotos o videos) y responde una sola vez a todo. Claude ve las últimas 3 fotos (achicadas); sabe que no puede ver videos ni escuchar audios y lo dice una sola vez. Una reacción o un sticker solo no se responden. Nunca manda dos veces seguidas el mismo mensaje, ni la disculpa por error |
+| BOT-RF-52 | **Pacientes**: Claude sabe por la tarjeta si quien escribe ya es paciente y lo reconoce por cómo escribe («soy su paciente», «hola doc»); la invita a llamar a la dueña a este mismo número y, si escribe por su tratamiento o una cita, le pasa la conversación. Si no sabe algo, nunca dice «no tenemos»: se disculpa y la invita a llamar |
+| BOT-RF-53 | El modelo por defecto es **Claude Sonnet 5.5**, sin razonamiento antes de responder (`between_tools`) y con esfuerzo bajo, para que siga rápido; si Anthropic no acepta esas opciones, el bot sigue sin ellas. Ordenar tarjetas va con Haiku 5.5 |
 
 ## 2. Cómo funciona
 

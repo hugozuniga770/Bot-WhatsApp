@@ -3,12 +3,16 @@
 Si se le pasan herramientas (la agenda, v3.1), Claude puede pedir usarlas: el bot las
 ejecuta y le devuelve el resultado, hasta que Claude escribe la respuesta final.
 """
+import base64
 import json
+import logging
 from dataclasses import dataclass
 
-from anthropic import Anthropic
+from anthropic import Anthropic, BadRequestError
 
-from .reglas import opciones_de_modelo
+from .reglas import opciones_de_modelo, tokens_maximos
+
+log = logging.getLogger(__name__)
 
 MAX_VUELTAS = 6  # llamadas a herramientas por mensaje, como mucho
 
@@ -20,11 +24,18 @@ class Respuesta:
     salida: int = 0   # tokens que escribio
 
 
-def _bloque(b) -> dict:
-    """Un bloque de la respuesta de Claude, como dict para volver a mandarlo."""
-    if getattr(b, "type", "") == "tool_use":
+def _bloque(b) -> dict | None:
+    """Un bloque de la respuesta de Claude, como dict para volver a mandarlo (None si va vacío).
+
+    v3.8: con Sonnet, Claude puede razonar entre herramientas; esos bloques («thinking») vuelven
+    tal cual, con su firma, porque la API los exige así en la siguiente vuelta."""
+    tipo = getattr(b, "type", "")
+    if tipo == "tool_use":
         return {"type": "tool_use", "id": b.id, "name": b.name, "input": b.input}
-    return {"type": "text", "text": getattr(b, "text", "")}
+    if tipo in ("thinking", "redacted_thinking"):
+        return b.model_dump(exclude_none=True) if hasattr(b, "model_dump") else dict(b)
+    texto = getattr(b, "text", "")
+    return {"type": "text", "text": texto} if texto else None
 
 
 class Asistente:
@@ -32,21 +43,41 @@ class Asistente:
         self._cliente = cliente or Anthropic(api_key=api_key, timeout=30.0, max_retries=2)
         self._modelo = modelo
         self._instrucciones = instrucciones
-        self._max_tokens = max_tokens
+        self._max_tokens = tokens_maximos(modelo, max_tokens)
+        self._opciones = opciones_de_modelo(modelo)
 
-    def responder(self, historial: list[dict], extra_sistema: str = "", herramientas=None, ejecutar=None) -> Respuesta:
+    def _crear(self, mensajes: list[dict], pedido: dict):
+        """Llama a la API. Si el modelo no acepta las opciones de razonamiento o de esfuerzo (error 400),
+        vuelve a intentar sin ellas y las deja de usar: un cambio de Anthropic no deja al bot mudo."""
+        try:
+            return self._cliente.messages.create(messages=mensajes, **pedido, **self._opciones)
+        except BadRequestError as e:
+            texto = str(e).lower()
+            if not self._opciones or not any(p in texto for p in ("thinking", "effort", "output_config")):
+                raise
+            log.warning("El modelo %s no aceptó %s; se sigue sin esas opciones", self._modelo, list(self._opciones))
+            self._opciones = {}
+            return self._cliente.messages.create(messages=mensajes, **pedido)
+
+    def responder(self, historial: list[dict], extra_sistema: str = "", herramientas=None, ejecutar=None,
+                  imagenes=None) -> Respuesta:
         mensajes = [dict(m) for m in historial]
+        if imagenes and mensajes and mensajes[-1].get("role") == "user":
+            # v3.8: las fotos que mandó el cliente van con su último mensaje, para que Claude las vea
+            bloques = [{"type": "image", "source": {"type": "base64", "media_type": tipo,
+                                                    "data": base64.b64encode(datos).decode()}} for datos, tipo in imagenes]
+            mensajes[-1] = {"role": "user", "content": bloques + [{"type": "text", "text": str(mensajes[-1].get("content") or "")}]}
         entrada = salida = 0
         # v3.6: el manual va primero y marcado para la caché de Anthropic: en los mensajes siguientes
         # (5 min) Claude no lo vuelve a leer entero, así responde más rápido y cuesta menos.
         sistema = [{"type": "text", "text": self._instrucciones, "cache_control": {"type": "ephemeral"}}]
         if extra_sistema:
             sistema.append({"type": "text", "text": extra_sistema})
-        pedido = {"model": self._modelo, "max_tokens": self._max_tokens, "system": sistema, **opciones_de_modelo(self._modelo)}
+        pedido = {"model": self._modelo, "max_tokens": self._max_tokens, "system": sistema}
         if herramientas and ejecutar:
             pedido["tools"] = herramientas
         for _ in range(MAX_VUELTAS):
-            r = self._cliente.messages.create(messages=mensajes, **pedido)
+            r = self._crear(mensajes, pedido)
             uso = getattr(r, "usage", None)
             entrada += int(getattr(uso, "input_tokens", 0) or 0)
             salida += int(getattr(uso, "output_tokens", 0) or 0)
@@ -54,7 +85,7 @@ class Asistente:
             if not usos or not ejecutar:
                 texto = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
                 return Respuesta(texto, entrada, salida)
-            mensajes.append({"role": "assistant", "content": [_bloque(b) for b in r.content]})
+            mensajes.append({"role": "assistant", "content": [x for x in (_bloque(b) for b in r.content) if x]})
             resultados = []
             for b in usos:
                 try:

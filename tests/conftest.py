@@ -62,9 +62,12 @@ class AsistenteFalso:
     # v3.1: herramientas que el doble "decide" usar, en orden, antes de responder
     herramientas_a_usar = ()
 
-    def responder(self, historial, extra_sistema="", herramientas=None, ejecutar=None):
+    imagenes = None
+
+    def responder(self, historial, extra_sistema="", herramientas=None, ejecutar=None, imagenes=None):
         self.historiales.append([dict(m) for m in historial])
         self.extra_sistema = extra_sistema
+        self.imagenes = imagenes
         if self.error:
             raise self.error
         self.resultados = []

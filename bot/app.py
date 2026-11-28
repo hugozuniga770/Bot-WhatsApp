@@ -321,7 +321,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
     from .canales import Conector, Mensajeria, Messenger, config_de
     from .coexistencia import Registro
     from .manual import componer
-    from .servicios import Servicios
+    from .servicios import ESPERA_RAFAGA, Servicios
     from .verificaciones import Verificador
     from .whatsapp import WhatsApp
     from .empresas import secretos_de
@@ -348,12 +348,14 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
         def fabrica_clasificador(empresa):
             from .clientes import CLASIFICADOR_SISTEMA
             s = secretos_de(empresa, cifrador)
-            return Asistente(s["anthropic_key"], empresa.get("modelo") or reglas.MODELO_POR_DEFECTO,
+            # v3.8: ordenar tarjetas y aprender son tareas cortas de fondo: van con el modelo económico
+            return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO,
                              CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")), max_tokens=300)
 
         servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica,
                               fabrica_clasificador=fabrica_clasificador,
-                              firmar=lambda texto: firma_de(config.secret_key, texto))
+                              firmar=lambda texto: firma_de(config.secret_key, texto),
+                              espera_rafaga=ESPERA_RAFAGA)
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)

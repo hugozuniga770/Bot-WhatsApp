@@ -203,6 +203,7 @@ def test_RF13_el_detalle_nunca_muestra_las_llaves_completas(admin, empresa, alma
 
 def test_RF17_el_detalle_muestra_cuantos_dias_de_credito_quedan(admin, empresa, almacen, ahora):
     web, csrf = admin
+    almacen.actualizar_empresa(empresa["id"], {"precio_entrada": 0.10, "precio_salida": 0.50}, ahora)  # precios de Haiku
     web.post(f"/panel/empresas/{empresa['id']}/saldo", data={"csrf": csrf, "saldo_usd": "5"})
     almacen.sumar_uso(empresa["id"], ahora.date(), 1_000_000, 0)  # USD 0.10 hoy
     html = web.get(f"/panel/empresas/{empresa['id']}").get_data(as_text=True)

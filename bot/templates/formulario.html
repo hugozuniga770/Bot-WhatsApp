@@ -126,7 +126,7 @@
   <section class="paso" aria-labelledby="p6">
     <p class="numero-paso">Paso 6 de {{ total }}</p>
     <h2 id="p6">Ajustes</h2>
-    {{ campo('modelo', 'Modelo de Claude', 'claude-haiku-5-5 es rápido y económico.', valores=valores, empresa=empresa, errores=errores) }}
+    {{ campo('modelo', 'Modelo de Claude', 'claude-sonnet-5-5 entiende mejor el contexto (recomendado); claude-haiku-5-5 es más económico.', valores=valores, empresa=empresa, errores=errores) }}
     {{ campo('precio_entrada', 'Precio de entrada (USD por millón de tokens)', 'Para estimar el gasto. Haiku 5.5: 0.10.', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.001 inputmode=decimal') }}
     {{ campo('precio_salida', 'Precio de salida (USD por millón de tokens)', 'Haiku 5.5: 0.50.', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.001 inputmode=decimal') }}
     {{ campo('numeros_ignorados', 'Números que el bot no responde', 'Familia, proveedores, tú mismo. Separados por comas.', tipo='textarea', valores=valores, empresa=empresa, errores=errores) }}

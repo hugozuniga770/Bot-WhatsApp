@@ -29,12 +29,13 @@ def test_RF02_el_asistente_recibe_la_conversacion_anterior(servicios, empresa, a
     assert [m["content"] for m in asistente.historiales[-1]] == ["Hola", "Hola, ¿en qué le puedo ayudar?", "¿Y el precio?"]
 
 
-def test_RF03_audio_recibe_aviso_de_solo_texto_sin_llamar_al_asistente(servicios, empresa, asistente, whatsapp, mensaje, ahora):
-    # Dado un cliente que manda un audio
+def test_RF03_un_audio_lo_responde_claude_sabiendo_que_no_lo_puede_escuchar(servicios, empresa, asistente, whatsapp, mensaje, ahora):
+    # Dado un cliente que manda un audio (v3.8: ya no sale «solo puedo leer texto»)
     resultado = servicios.atender(empresa, mensaje(tipo="audio"), ahora)
-    # Entonces le pide que escriba, y no gasta una llamada a Claude
-    assert resultado == s.NO_TEXTO
-    assert whatsapp.enviados == [(CLIENTE, s.RESPUESTA_NO_TEXTO)] and asistente.historiales == []
+    # Entonces Claude responde una vez, sabiendo que llegó un audio que no puede escuchar
+    assert resultado == s.RESPONDIDO and len(whatsapp.enviados) == 1
+    assert asistente.historiales[-1][-1]["content"] == "[Mandó un audio de voz; no puedes escucharlo]"
+    assert not any("solo puedo leer" in t for _, t in whatsapp.enviados)
 
 
 def test_RF04_la_marca_deriva_al_dueno_pausa_el_chat_y_no_se_envia_la_marca(servicios, almacen, empresa, asistente, whatsapp, mensaje, ahora):
@@ -126,7 +127,7 @@ def test_RF19_los_numeros_ignorados_no_reciben_respuesta(servicios, almacen, emp
     assert whatsapp.enviados == []
 
 
-def test_RF01_el_bot_le_pide_a_haiku_sin_razonamiento_y_a_otros_modelos_sin_cambios():
+def test_RF01_haiku_va_sin_razonamiento_y_sonnet_responde_sin_pensar_antes_y_con_esfuerzo_bajo():
     # Dado el asistente real con un cliente de Claude falso que anota el pedido
     from bot.asistente import Asistente
 
@@ -143,8 +144,11 @@ def test_RF01_el_bot_le_pide_a_haiku_sin_razonamiento_y_a_otros_modelos_sin_camb
     # Cuando responde con Haiku 5.5 y con Sonnet 5.5
     r = Asistente("k", "claude-haiku-5-5", "manual", cliente=cliente).responder([{"role": "user", "content": "Hola"}])
     Asistente("k", "claude-sonnet-5-5", "manual", cliente=cliente).responder([{"role": "user", "content": "Hola"}])
-    # Entonces Haiku va sin razonamiento, Sonnet no recibe ese parámetro (le daría error 400) y se cuentan los tokens
-    assert cliente.pedidos[0]["thinking"] == {"type": "disabled"} and "thinking" not in cliente.pedidos[1]
+    # Entonces Haiku va sin razonamiento; Sonnet (que no deja apagarlo) piensa solo entre herramientas, con
+    # esfuerzo bajo y margen de tokens para el razonamiento; y se cuentan los tokens (v3.8)
+    assert cliente.pedidos[0]["thinking"] == {"type": "disabled"} and cliente.pedidos[0]["max_tokens"] == 600
+    assert cliente.pedidos[1]["thinking"] == {"type": "between_tools"} and cliente.pedidos[1]["output_config"] == {"effort": "low"}
+    assert cliente.pedidos[1]["max_tokens"] >= 2000
     assert (r.texto, r.entrada, r.salida) == ("Hola", 10, 2)
 
 

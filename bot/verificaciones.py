@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import anthropic
 import requests
 
-from .reglas import hace, opciones_de_modelo
+from .reglas import hace, opciones_de_modelo, tokens_maximos
 from .whatsapp import WhatsApp
 
 CALIDAD = {"GREEN": "alta", "YELLOW": "media", "RED": "baja"}
@@ -35,7 +35,7 @@ def verificar_claude(api_key: str, modelo: str, cliente=None) -> Chequeo:
     try:
         cliente = cliente or anthropic.Anthropic(api_key=api_key, timeout=20.0, max_retries=0)
         # Una respuesta cortisima: prueba la llave, el modelo y que haya saldo (cuesta casi nada).
-        cliente.messages.create(model=modelo, max_tokens=16, messages=[{"role": "user", "content": "Responde: ok"}],
+        cliente.messages.create(model=modelo, max_tokens=tokens_maximos(modelo, 16), messages=[{"role": "user", "content": "Responde: ok"}],
                                 **opciones_de_modelo(modelo))
         return c("ok", f"La llave funciona, la cuenta tiene créditos y el modelo {modelo} responde.")
     except anthropic.AuthenticationError:

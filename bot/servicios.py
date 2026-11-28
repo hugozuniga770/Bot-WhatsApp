@@ -3,8 +3,10 @@
 Lee y guarda con el almacen, decide con `reglas` y habla con WhatsApp y con
 el asistente de esa empresa. No decide reglas por su cuenta.
 """
+import io
 import logging
 import threading
+import time
 from datetime import datetime
 
 from . import aprendizaje, canales, clientes, coexistencia, reglas, reservas, ventas
@@ -12,7 +14,11 @@ from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_nume
 
 log = logging.getLogger(__name__)
 
-RESPUESTA_NO_TEXTO = "Por ahora solo puedo leer mensajes de texto. ¿Me lo podría escribir, por favor? 🙏"
+# v3.8: ya no se manda «solo puedo leer texto» (salía una vez por cada foto de una ráfaga). Las fotos,
+# videos y audios quedan en el historial y Claude responde una sola vez a toda la ráfaga.
+ESPERA_RAFAGA = (3.0, 9.0)  # segundos que espera el bot por más mensajes: solo texto / con fotos o videos
+MAX_FOTOS_CLAUDE = 3        # fotos de la ráfaga que ve Claude (las últimas)
+LADO_FOTO = 1280            # las fotos se achican a este lado máximo antes de mandarlas a Claude
 RESPUESTA_ERROR = "Disculpe, tuve un problema para responder. En un momento le contestamos."
 AVISO_DUENO = "🔔 El cliente {cliente} necesita atención personal. El bot no le va a responder durante {horas:g} horas."
 
@@ -22,7 +28,9 @@ INACTIVA = "inactiva"
 IGNORADO = "ignorado"
 EN_REVISION = "en_revision"
 PAUSADO = "pausado"
-NO_TEXTO = "no_texto"
+AGRUPADO = "agrupado"            # v3.8: llegó otro mensaje enseguida; responde el último por todos
+SIN_RESPUESTA = "sin_respuesta"  # v3.8: una reacción o solo stickers: no hace falta responder
+REPETIDO = "repetido"            # v3.8: la respuesta era igual a la anterior: no se manda dos veces
 RESPONDIDO = "respondido"
 DERIVADO = "derivado"
 ERROR = "error"
@@ -66,12 +74,38 @@ AVISO_VENCIDA = {
 }
 
 
+def achicar_foto(contenido: bytes) -> tuple[bytes, str]:
+    """(JPEG, "image/jpeg") con el lado más largo en LADO_FOTO como mucho: menos tokens y más rápido."""
+    from PIL import Image, ImageOps
+    with Image.open(io.BytesIO(contenido)) as img:
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        img.thumbnail((LADO_FOTO, LADO_FOTO))
+        salida = io.BytesIO()
+        img.save(salida, format="JPEG", quality=80)
+    return salida.getvalue(), "image/jpeg"
+
+
+def quien_escribe(tarjeta: dict | None, dueno: str) -> str:
+    """v3.8: lo que el bot sabe de quien escribe, según su tarjeta (si ya es paciente y cómo se llama)."""
+    if not tarjeta:
+        return ""
+    etapa = clientes.etapa_efectiva(tarjeta)
+    nombre = (tarjeta.get("nombre") or tarjeta.get("nombre_agenda") or "").strip()
+    partes = []
+    if nombre:
+        partes.append(f"Se llama {nombre}.")
+    if etapa in ("cliente", "frecuente"):
+        partes.append(f"Según las tarjetas de clientes, ya es paciente de {dueno}"
+                      + (" y viene seguido." if etapa == "frecuente" else "."))
+    return ("\n\n# Quién te escribe\n" + " ".join(partes) + "\n") if partes else ""
+
+
 class Servicios:
     """`fabrica_whatsapp(empresa)` y `fabrica_asistente(empresa)` devuelven los clientes
     de esa empresa (con sus llaves ya descifradas). En los tests son dobles."""
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
-                 fabrica_clasificador=None, firmar=None):
+                 fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
@@ -84,6 +118,11 @@ class Servicios:
         self._zona = zona_horaria
         self._locks: dict[tuple, threading.Lock] = {}
         self._guardia = threading.Lock()
+        # v3.8: ráfagas. Si alguien manda varios mensajes seguidos (por ejemplo, 11 fotos), el bot espera
+        # un momento y responde UNA vez, con el último, a todo lo que llegó. La app usa ESPERA_RAFAGA.
+        self._espera_texto, self._espera_media = espera_rafaga
+        self._dormir = dormir or time.sleep
+        self._rafagas: dict[tuple, dict] = {}
 
     def _lock_de(self, empresa_id: int, numero: str) -> threading.Lock:
         with self._guardia:
@@ -121,6 +160,7 @@ class Servicios:
         if reservas.activo(empresa):
             self.vencer_reservas(empresa, ahora)
 
+        clave = (eid, msg.numero)
         with self._lock_de(eid, msg.numero):
             if reglas.esta_pausado(self._almacen.pausado_hasta(eid, msg.numero), ahora):
                 return PAUSADO
@@ -131,21 +171,46 @@ class Servicios:
                 resultado = self._recibir_comprobante(empresa, msg, whatsapp, ahora)
                 if resultado:
                     return resultado
-            if msg.tipo != "text" or not msg.texto:
-                whatsapp.enviar_texto(msg.numero, RESPUESTA_NO_TEXTO)
-                return NO_TEXTO
-            if canal == "whatsapp" and hasattr(whatsapp, "marcar_escribiendo"):
-                # v3.6: el cliente ve «escribiendo…» mientras Claude piensa la respuesta
-                try:
-                    whatsapp.marcar_escribiendo(msg.numero, msg.id)
-                except Exception:
-                    log.warning("No se pudo mostrar «escribiendo…» a %s", ocultar_numero(msg.numero))
-
+            entrada = reglas.entrada_de(msg.tipo, msg.texto)
+            if entrada is None:
+                return SIN_RESPUESTA  # una reacción (👍) o un mensaje vacío
             # v3.7: si llegó desde un anuncio de clic a WhatsApp, Claude sabe de qué anuncio
-            entrada = (f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n" if msg.anuncio else "") + msg.texto
+            if msg.anuncio:
+                entrada = f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n{entrada}"
             self._almacen.agregar(eid, msg.numero, "user", entrada, ahora)
+            with self._guardia:
+                rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": []})
+                rafaga["ultimo"] = msg.id
+                rafaga["tipos"].append(msg.tipo)
+                if msg.tipo == "image" and msg.media_id and canal == "whatsapp":
+                    rafaga["fotos"] = (rafaga["fotos"] + [msg.media_id])[-MAX_FOTOS_CLAUDE:]
+                con_media = any(t not in ("text", "sticker") for t in rafaga["tipos"])
+            if msg.tipo != "sticker":
+                self._mostrar_escribiendo(whatsapp, canal, msg)
+
+        # v3.8: espera por si llegan más mensajes; si llega otro, ese responde por todos
+        espera = self._espera_media if con_media else self._espera_texto
+        if espera:
+            self._dormir(espera)
+        with self._guardia:
+            if self._rafagas.get(clave, {}).get("ultimo") != msg.id:
+                return AGRUPADO
+
+        with self._lock_de(eid, msg.numero):
+            with self._guardia:
+                rafaga = self._rafagas.get(clave)
+                if not rafaga or rafaga["ultimo"] != msg.id:
+                    return AGRUPADO
+                del self._rafagas[clave]
+            # Si la dueña respondió a mano mientras tanto, el chat ya quedó en pausa
+            if reglas.esta_pausado(self._almacen.pausado_hasta(eid, msg.numero), ahora):
+                return PAUSADO
+            if all(t == "sticker" for t in rafaga["tipos"]):
+                return SIN_RESPUESTA
             limite = int(empresa.get("historial_limite") or 20)
             historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
+            anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
+            imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"], ahora) if rafaga["fotos"] else []
 
             enviar_qr, notas = [], []
 
@@ -158,6 +223,7 @@ class Servicios:
                 return r
 
             try:
+                fotos = {"imagenes": imagenes} if imagenes else {}
                 if canal != "whatsapp":
                     extra = EXTRA_SOCIAL[reglas.trato(empresa)].format(canal=reglas.NOMBRES_CANAL[canal])
                     respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra)
@@ -166,18 +232,24 @@ class Servicios:
                     # precios). Con la agenda activa, la cita se reserva con las de la agenda.
                     dueno = empresa.get("dueno_nombre") or "la dueña"
                     extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else "") \
-                        + ventas.instrucciones(dueno, con_pedido=not usa_agenda)
+                        + ventas.instrucciones(dueno, con_pedido=not usa_agenda) + quien_escribe(tarjeta, dueno)
                     herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda)
                     respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
-                                                                   ejecutar=ejecutar)
+                                                                   ejecutar=ejecutar, **fotos)
             except Exception as e:
                 log.exception("Fallo el asistente de %s para %s", empresa.get("slug"), ocultar_numero(msg.numero))
                 self._almacen.registrar_evento(eid, "error", f"Claude no respondió: {e.__class__.__name__}", ahora)
-                whatsapp.enviar_texto(msg.numero, RESPUESTA_ERROR)
+                if reglas.normalizar_texto(anterior) != reglas.normalizar_texto(RESPUESTA_ERROR):
+                    whatsapp.enviar_texto(msg.numero, RESPUESTA_ERROR)
+                    self._almacen.agregar(eid, msg.numero, "assistant", RESPUESTA_ERROR, ahora)
                 return ERROR
 
             self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)
             texto, pide_humano = reglas.separar_marca(respuesta.texto)
+            if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
+                # v3.8: nunca el mismo mensaje dos veces seguidas
+                log.warning("[%s] respuesta igual a la anterior para %s: no se manda", empresa.get("slug"), ocultar_numero(msg.numero))
+                return REPETIDO
             if notas and not texto:
                 # Solo mandó botones o una imagen: queda anotado para que Claude sepa qué mostró
                 self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas), ahora)
@@ -212,6 +284,35 @@ class Servicios:
                 return DERIVADO
 
             return RESPONDIDO if texto or notas else VACIO
+
+    def _mostrar_escribiendo(self, whatsapp, canal: str, msg: MensajeEntrante) -> None:
+        """v3.6: el cliente ve «escribiendo…» mientras el bot prepara la respuesta."""
+        if canal == "whatsapp" and hasattr(whatsapp, "marcar_escribiendo"):
+            try:
+                whatsapp.marcar_escribiendo(msg.numero, msg.id)
+            except Exception:
+                log.warning("No se pudo mostrar «escribiendo…» a %s", ocultar_numero(msg.numero))
+
+    def _fotos_para_claude(self, empresa: dict, whatsapp, numero: str, media_ids: list[str], ahora: datetime) -> list[tuple]:
+        """v3.8: baja las últimas fotos de la ráfaga y las achica, para que Claude las vea.
+
+        Si una no se puede bajar o no es una foto, se salta: Claude igual sabe que mandó una foto."""
+        if not hasattr(whatsapp, "descargar_media"):
+            return []
+        fotos = []
+        for media_id in media_ids[-MAX_FOTOS_CLAUDE:]:
+            try:
+                ok, datos = whatsapp.descargar_media(media_id)
+                if not ok:
+                    log.warning("No se pudo bajar una foto de %s: %s", ocultar_numero(numero), datos[1])
+                    continue
+                contenido = datos[0]
+                if reglas.tipo_de_archivo(contenido) not in ("image/jpeg", "image/png", "image/webp"):
+                    continue
+                fotos.append(achicar_foto(contenido))
+            except Exception:
+                log.exception("Falló una foto de %s", ocultar_numero(numero))
+        return fotos
 
     # ------------------------------------------------------------ herramientas de venta (v3.6)
     def _herramienta_de_venta(self, empresa: dict, numero: str, nombre: str, entrada: dict, whatsapp, ahora: datetime,

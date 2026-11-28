@@ -20,7 +20,9 @@ PRECIOS = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-5-5": (2.00, 10.00),
 }
-MODELO_POR_DEFECTO = "claude-haiku-5-5"
+# v3.8: Sonnet por defecto (entiende mejor el contexto que Haiku: pacientes, anuncios, fotos).
+MODELO_POR_DEFECTO = "claude-sonnet-5-5"
+MODELO_ECONOMICO = "claude-haiku-5-5"  # para ordenar tarjetas y aprender (tareas cortas de fondo)
 
 # Haiku 5.5 trae el razonamiento (thinking) encendido por defecto. Para responder
 # WhatsApp no hace falta: apagarlo da respuestas mas rapidas y mas baratas, y evita
@@ -28,13 +30,55 @@ MODELO_POR_DEFECTO = "claude-haiku-5-5"
 # build-with-claude/thinking (consultada el 08/11/2026). En Sonnet 5.5 "disabled" da
 # error 400, por eso solo se aplica a los modelos de esta lista.
 MODELOS_SIN_RAZONAMIENTO = ("claude-haiku-5-5",)
+# Sonnet 5.5 no deja apagar el razonamiento, pero con "between_tools" no piensa antes de
+# responder (solo entre herramientas) y con esfuerzo "low" responde rápido, como pide un chat.
+# Fuente: platform.claude.com/docs/en/build-with-claude/effort (consultada el 28/11/2026).
+MODELOS_RAZONAMIENTO_ENTRE_HERRAMIENTAS = ("claude-sonnet-5-5",)
+TOKENS_MINIMOS_CON_RAZONAMIENTO = 2000  # el razonamiento cuenta dentro de max_tokens
 
 
 def opciones_de_modelo(modelo: str) -> dict:
     """Parametros extra para la API segun el modelo."""
     if modelo in MODELOS_SIN_RAZONAMIENTO:
         return {"thinking": {"type": "disabled"}}
+    if modelo in MODELOS_RAZONAMIENTO_ENTRE_HERRAMIENTAS:
+        return {"thinking": {"type": "between_tools"}, "output_config": {"effort": "low"}}
     return {}
+
+
+def tokens_maximos(modelo: str, pedidos: int) -> int:
+    """max_tokens para la API: con razonamiento hace falta más margen, aunque la respuesta sea corta."""
+    return pedidos if modelo in MODELOS_SIN_RAZONAMIENTO else max(pedidos, TOKENS_MINIMOS_CON_RAZONAMIENTO)
+
+
+# v3.8: lo que queda en el historial cuando el cliente manda algo que no es texto. Claude lo lee
+# y responde UNA sola vez a toda la ráfaga (antes salía «solo puedo leer texto» por cada foto).
+ENTRADAS_NO_TEXTO = {
+    "image": "[Mandó una foto]",
+    "video": "[Mandó un video; no puedes verlo]",
+    "audio": "[Mandó un audio de voz; no puedes escucharlo]",
+    "document": "[Mandó un archivo]",
+    "sticker": "[Mandó un sticker]",
+    "location": "[Mandó una ubicación]",
+    "contacts": "[Mandó un contacto]",
+}
+TIPOS_SIN_RESPUESTA = ("reaction",)  # una reacción a un mensaje no se responde ni se guarda
+
+
+def normalizar_texto(texto: str) -> str:
+    """Para comparar dos mensajes: sin mayúsculas, espacios de más ni signos al final."""
+    return re.sub(r"\s+", " ", str(texto or "")).strip().strip(".!¡?¿ ").casefold()
+
+
+def entrada_de(tipo: str, texto: str) -> str | None:
+    """Lo que se guarda en el historial por este mensaje, o None si no se responde (una reacción)."""
+    if tipo in TIPOS_SIN_RESPUESTA:
+        return None
+    texto = (texto or "").strip()
+    if tipo == "text":
+        return texto or None
+    base = ENTRADAS_NO_TEXTO.get(tipo, "[Mandó un mensaje que no se puede mostrar]")
+    return f"{base[:-1]}, con este texto: «{texto}»]" if texto else base
 
 
 # ---------------------------------------------------------------- mensajes de Meta
@@ -112,9 +156,12 @@ def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntran
                     respuesta = inter.get("button_reply") or inter.get("list_reply") or {}
                     texto = str(respuesta.get("title") or (m.get("button") or {}).get("text") or "").strip()
                     tipo = "text" if texto else tipo
-                elif tipo in ("image", "document"):
+                elif tipo in ("image", "document", "video", "audio", "sticker"):
                     media = m.get(tipo) or {}
                     media_id, texto = str(media.get("id") or ""), (media.get("caption") or "").strip()
+                elif tipo == "reaction":
+                    # v3.8: una reacción (👍 a un mensaje) no se responde
+                    texto = str((m.get("reaction") or {}).get("emoji") or "")
                 mensajes.append(MensajeEntrante(m["id"], m["from"], tipo, texto, media_id, perfiles.get(str(m["from"]), "")[:80],
                                                 texto_de_anuncio(m.get("referral"))))
     return mensajes
@@ -182,7 +229,7 @@ def _extraer_sociales(payload: dict, cuentas: dict | None = None) -> list[Mensaj
                 adjuntos = m.get("attachments") or []
                 tipo_meta = (adjuntos[0].get("type") if adjuntos and isinstance(adjuntos[0], dict) else "") or ""
                 url = str(((adjuntos[0].get("payload") or {}) if adjuntos else {}).get("url") or "")
-                tipo = {"image": "image", "file": "document"}.get(tipo_meta, tipo_meta or "desconocido")
+                tipo = {"image": "image", "file": "document", "video": "video", "audio": "audio"}.get(tipo_meta, tipo_meta or "desconocido")
                 if (m.get("sticker_id") or (adjuntos and (adjuntos[0].get("payload") or {}).get("sticker_id"))):
                     tipo, url = "sticker", ""
                 mensajes.append(MensajeEntrante(m["mid"], prefijo + remitente, tipo, "", url if tipo in ("image", "document") else ""))

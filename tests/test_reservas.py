@@ -141,11 +141,11 @@ def test_RF28_la_foto_del_comprobante_pasa_la_cita_a_por_revisar_y_avisa_a_la_as
     assert servicios.vencer_reservas(negocio, ahora + timedelta(hours=5)) == 0
 
 
-def test_RF28_una_foto_sin_reserva_recibe_la_respuesta_de_siempre(servicios, negocio, whatsapp, mensaje, ahora):
+def test_RF28_una_foto_sin_reserva_la_responde_claude_y_no_es_comprobante(servicios, negocio, asistente, mensaje, ahora):
     foto = mensaje(tipo="image")
     foto = foto.__class__(foto.id, foto.numero, "image", "", "MEDIA-9")
-    assert servicios.atender(negocio, foto, ahora) == s.NO_TEXTO
-    assert not getattr(whatsapp, "descargados", [])
+    assert servicios.atender(negocio, foto, ahora) == s.RESPONDIDO
+    assert asistente.historiales[-1][-1]["content"] == "[Mandó una foto]"
 
 
 def test_RF28_meta_avisa_el_id_de_la_foto_y_su_texto(payload):
