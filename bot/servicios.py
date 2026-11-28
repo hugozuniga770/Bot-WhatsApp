@@ -108,7 +108,11 @@ class Servicios:
         # En revision el bot ya funciona, pero solo le responde al dueño (para probar).
         # En Messenger e Instagram no hay número: responde a las cuentas marcadas como de prueba.
         if empresa["estado"] == "revision":
-            if canal == "whatsapp" and msg.numero != empresa.get("dueno_numero"):
+            if canal == "whatsapp" and msg.numero != empresa.get("dueno_numero") \
+                    and msg.numero not in canales.config_de(empresa)["probadores"]:
+                # v3.6.1: queda como candidato (sin aviso en la Actividad: con la coexistencia escriben
+                # todos los clientes) para que el admin lo marque «para probar» en Canales.
+                self._anotar_candidato(empresa, msg.numero, ahora, aviso=False)
                 return EN_REVISION
             if canal != "whatsapp" and msg.numero not in canales.config_de(empresa)["probadores"]:
                 self._anotar_candidato(empresa, msg.numero, ahora)
@@ -269,7 +273,7 @@ class Servicios:
             return {"ok": True, "enviada": True}
         return {"ok": False, "motivo": "herramienta_desconocida"}
 
-    def _anotar_candidato(self, empresa: dict, destino: str, ahora: datetime) -> None:
+    def _anotar_candidato(self, empresa: dict, destino: str, ahora: datetime, aviso: bool = True) -> None:
         """En prueba, una cuenta de Messenger o Instagram que no está marcada como de prueba.
 
         Se anota una sola vez (las últimas 5) para que el panel ofrezca el botón «Usar para probar».
@@ -281,6 +285,8 @@ class Servicios:
         candidatos.insert(0, {"id": destino, "fecha": ahora.isoformat()})
         c["candidatos"] = candidatos[:5]
         self._almacen.actualizar_empresa(empresa["id"], {"canales": c}, ahora)
+        if not aviso:
+            return
         canal = reglas.NOMBRES_CANAL[reglas.canal_de(destino)]
         self._almacen.registrar_evento(empresa["id"], "prueba", f"Mensaje de {canal} de ...{destino[-4:]} sin respuesta: el bot está en prueba. "
                                        "Si es tu cuenta, márcala en Canales para probar.", ahora)

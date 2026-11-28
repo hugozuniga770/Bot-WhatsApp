@@ -392,7 +392,19 @@ def _vista_canales(empresa: dict, busqueda: dict | None = None):
         ultimo={canal: actividad.get(f"webhook_{canal}") for canal in CANALES_SOCIALES},
         ahora=c.ahora(), permisos=K.PERMISOS, nombres=reglas.NOMBRES_CANAL,
         webhook_url=f"{url_base()}/webhook/{empresa['slug']}",
+        perfiles=_nombres_de_tarjetas(empresa),
     )
+
+
+def _nombres_de_tarjetas(empresa: dict) -> dict:
+    """{número: nombre} de los candidatos y probadores de WhatsApp, para reconocerlos en Canales (v3.6.1)."""
+    from .clientes import nombre_de
+    config, salida = K.config_de(empresa), {}
+    for numero in config["probadores"] + [x.get("id", "") for x in config["candidatos"]]:
+        if numero and reglas.canal_de(numero) == "whatsapp":
+            t = ctx().almacen.contacto_por_numero(empresa["id"], numero)
+            salida[numero] = nombre_de(t) if t else ""
+    return salida
 
 
 @panel.get("/empresas/<int:eid>/canales")
@@ -517,10 +529,12 @@ def canales_probador(eid):
     """En prueba, en Messenger e Instagram el bot solo responde a las cuentas marcadas aquí."""
     c = ctx()
     empresa = _empresa_o_404(eid)
-    destino = request.form.get("id", "").strip()
+    destino = "".join(request.form.get("id", "").split()).lower()
     if not ID_SOCIAL.fullmatch(destino):
-        flash("Esa cuenta no es válida.", "error")
-        return redirect(url_for(".canales", eid=eid))
+        destino = reglas.normalizar_numero(destino)  # v3.6.1: también números de WhatsApp
+        if not 8 <= len(destino) <= 15:
+            flash("Esa cuenta no es válida: escribe el número de WhatsApp con código de país, por ejemplo 591 70000000.", "error")
+            return redirect(url_for(".canales", eid=eid) + "#probadores")
     config = K.config_de(empresa)
     if request.form.get("accion") == "quitar":
         config["probadores"] = [x for x in config["probadores"] if x != destino]

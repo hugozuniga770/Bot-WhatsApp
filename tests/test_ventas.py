@@ -161,3 +161,28 @@ def test_RF47_la_duena_reactiva_el_bot_y_marca_el_pedido_como_atendido(web, alma
     assert not reglas.esta_pausado(almacen.pausado_hasta(eid, CLIENTE), ahora + timedelta(seconds=1))
     web.post(f"/negocio/clientes/{t['id']}/pedido-listo", data={"csrf": csrf})
     assert almacen.contacto(eid, t["id"])["pedido"] == ""
+
+
+# ------------------------------------------------------------------ v3.6.1: números de prueba de WhatsApp
+def test_RF33_en_prueba_responde_tambien_a_los_numeros_de_prueba_de_whatsapp(app, admin, servicios, almacen, empresa, mensaje, whatsapp, ahora):
+    from bot.servicios import EN_REVISION
+    almacen.actualizar_empresa(empresa["id"], {"estado": "revision"}, ahora)
+    hermano = "59170008024"
+    # Escribe alguien que no es el dueño: no se le responde, queda como candidato y sin aviso en la Actividad
+    assert servicios.atender(almacen.empresa(empresa["id"]), mensaje("Hola", numero=hermano), ahora) == EN_REVISION
+    e = almacen.empresa(empresa["id"])
+    assert e["canales"]["candidatos"][0]["id"] == hermano
+    assert not any("sin respuesta" in ev["detalle"] for ev in almacen.eventos(empresa["id"]))
+    # El admin lo marca para probar (también se puede escribir el número a mano)
+    web, csrf = admin
+    r = web.post(f"/panel/empresas/{empresa['id']}/canales/probador", data={"csrf": csrf, "id": "+591 7000-8024"})
+    assert r.status_code == 302 and hermano in almacen.empresa(empresa["id"])["canales"]["probadores"]
+    assert "WhatsApp · …8024" in web.get(f"/panel/empresas/{empresa['id']}/canales").get_data(as_text=True)
+    assert servicios.atender(almacen.empresa(empresa["id"]), mensaje("Hola otra vez", numero=hermano), ahora) == RESPONDIDO
+
+
+def test_RF44_el_manual_deriva_solo_reclamos_insistencia_salud_o_borrado(config, empresa):
+    from bot.manual import componer
+    manual = componer(config.plantilla_manual, empresa)
+    assert "pregunte algo importante que no está arriba" not in manual
+    assert "no pases la conversación por eso" in manual and "insista en hablar con una persona" in manual

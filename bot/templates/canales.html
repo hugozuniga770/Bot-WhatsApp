@@ -105,15 +105,18 @@
   <p class="suave chico">Mientras la app de Meta no pase la revisión de Messenger e Instagram, Meta solo entrega los mensajes de las personas con un rol en la app (administradores, desarrolladores o evaluadores).</p>
 </section>
 
-{% if k.pagina_id %}
+{% macro cuenta(x) -%}
+  {%- if x.startswith('fb:') or x.startswith('ig:') -%}{{ nombres['messenger' if x.startswith('fb:') else 'instagram'] }} · cuenta …{{ x[-4:] }}
+  {%- else -%}WhatsApp · …{{ x[-4:] }}{% if perfiles.get(x) %} ({{ perfiles[x] }}){% endif %}{%- endif -%}
+{%- endmacro %}
 <section class="seccion" id="probadores" aria-labelledby="t-probadores">
   <h2 id="t-probadores">Cuentas de prueba</h2>
-  <p class="suave chico">Con la empresa en prueba, el bot solo responde en Messenger e Instagram a estas cuentas. Para sumar la tuya: escríbele a la página desde tu cuenta y vuelve a cargar esta pantalla.</p>
+  <p class="suave chico">Con la empresa en prueba, el bot solo le responde al número del dueño y a estas cuentas o números de WhatsApp. Para sumar uno: que escriba al WhatsApp (o a la página) y vuelve a cargar esta pantalla, o escribe el número abajo.</p>
   {% if k.candidatos %}
   <h3 class="chico">Escribieron hace poco y el bot no les respondió</h3>
   <ul class="lista-simple">
     {% for x in k.candidatos %}
-    <li><span>{{ nombres['messenger' if x.id.startswith('fb:') else 'instagram'] }} · cuenta …{{ x.id[-4:] }}</span>
+    <li><span>{{ cuenta(x.id) }}</span>
       <form class="en-linea" method="post" action="{{ url_for('panel.canales_probador', eid=e.id) }}">
         <input type="hidden" name="csrf" value="{{ csrf() }}">
         <input type="hidden" name="id" value="{{ x.id }}">
@@ -126,7 +129,7 @@
   <h3 class="chico">Cuentas de prueba</h3>
   <ul class="lista-simple">
     {% for x in k.probadores %}
-    <li><span>{{ nombres['messenger' if x.startswith('fb:') else 'instagram'] }} · cuenta …{{ x[-4:] }}</span>
+    <li><span>{{ cuenta(x) }}</span>
       <form class="en-linea" method="post" action="{{ url_for('panel.canales_probador', eid=e.id) }}">
         <input type="hidden" name="csrf" value="{{ csrf() }}">
         <input type="hidden" name="id" value="{{ x }}">
@@ -138,6 +141,11 @@
   {% elif not k.candidatos %}
   <p class="suave chico">Todavía no hay cuentas de prueba.</p>
   {% endif %}
+  <form class="en-linea" method="post" action="{{ url_for('panel.canales_probador', eid=e.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label for="probador-nuevo">Número de WhatsApp para probar</label>
+    <input id="probador-nuevo" name="id" type="tel" inputmode="tel" autocomplete="off" placeholder="591 70000000" required>
+    <button class="boton" type="submit">Agregar</button>
+  </form>
 </section>
-{% endif %}
 {% endblock %}
