@@ -26,11 +26,13 @@ def componer(plantilla: str, empresa: dict) -> str:
     for campo, titulo, _ in CAMPOS_NEGOCIO:
         valor = (empresa.get("info") or {}).get(campo, "").strip()
         bloques.append(f"## {titulo}\n{valor if valor else 'Sin información. Si preguntan, di que ' + dueno + ' le confirmará.'}")
+    from .aprendizaje import seccion_manual
     extra = (empresa.get("instrucciones_extra") or "").strip()
+    aprendido = seccion_manual(empresa)  # v3.7: lo que el bot aprendió de las respuestas de la dueña
     return Template(plantilla).safe_substitute(
         negocio=negocio,
         dueno=dueno,
         trato="usted" if empresa.get("trato", "usted") == "usted" else "tú",
         info="\n\n".join(bloques),
-        extra=f"\n# Indicaciones adicionales\n{extra}\n" if extra else "",
+        extra=(f"\n# Indicaciones adicionales\n{extra}\n" if extra else "") + aprendido,
     )

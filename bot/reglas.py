@@ -47,6 +47,7 @@ class MensajeEntrante:
     texto: str = ""
     media_id: str = ""  # foto o documento (por ejemplo, un comprobante de pago)
     nombre: str = ""    # nombre de perfil de WhatsApp de quien escribe (para su tarjeta, v3.5)
+    anuncio: str = ""   # si llegó desde un anuncio de Meta (clic a WhatsApp): título y texto del anuncio (v3.7)
 
 
 def _es_ajena(cuentas: dict | None, canal: str, recibida) -> bool:
@@ -61,6 +62,18 @@ def _es_ajena(cuentas: dict | None, canal: str, recibida) -> bool:
 
 def _numero_del_aviso(valor: dict) -> str:
     return str(((valor.get("metadata") or {}) if isinstance(valor, dict) else {}).get("phone_number_id") or "")
+
+
+def texto_de_anuncio(referido) -> str:
+    """'Título: … · Texto: … · Enlace: …' del anuncio de clic a WhatsApp (campo `referral`), o ''."""
+    if not isinstance(referido, dict):
+        return ""
+    partes = []
+    for clave, nombre in (("headline", "Título"), ("body", "Texto"), ("source_url", "Enlace")):
+        valor = re.sub(r"\s+", " ", str(referido.get(clave) or "")).strip()
+        if valor:
+            partes.append(f"{nombre}: {valor[:200]}")
+    return " · ".join(partes)[:500] or ("Anuncio de Meta" if referido.get("source_type") else "")
 
 
 def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntrante]:
@@ -102,7 +115,8 @@ def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntran
                 elif tipo in ("image", "document"):
                     media = m.get(tipo) or {}
                     media_id, texto = str(media.get("id") or ""), (media.get("caption") or "").strip()
-                mensajes.append(MensajeEntrante(m["id"], m["from"], tipo, texto, media_id, perfiles.get(str(m["from"]), "")[:80]))
+                mensajes.append(MensajeEntrante(m["id"], m["from"], tipo, texto, media_id, perfiles.get(str(m["from"]), "")[:80],
+                                                texto_de_anuncio(m.get("referral"))))
     return mensajes
 
 

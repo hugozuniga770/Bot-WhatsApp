@@ -303,8 +303,9 @@ def _vigilar_reservas(contexto, cada_segundos: int = 300):
             for empresa in contexto.almacen.empresas():
                 if empresa.get("estado") in ("activa", "revision") and empresa.get("anthropic_key_cif"):
                     contexto.servicios.clasificar_pendientes(empresa, contexto.ahora())
+                    contexto.servicios.aprender(empresa, contexto.ahora())  # v3.7
         except Exception:
-            log.exception("Error al ordenar tarjetas de clientes")
+            log.exception("Error al ordenar tarjetas de clientes o al aprender de la dueña")
 
 
 def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecutar=None, reloj=None, tareas=None,

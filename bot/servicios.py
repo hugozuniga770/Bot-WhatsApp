@@ -7,7 +7,7 @@ import logging
 import threading
 from datetime import datetime
 
-from . import canales, clientes, coexistencia, reglas, reservas, ventas
+from . import aprendizaje, canales, clientes, coexistencia, reglas, reservas, ventas
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 
 log = logging.getLogger(__name__)
@@ -97,7 +97,7 @@ class Servicios:
             return DUPLICADO
         self._almacen.marcar_actividad(eid, "mensaje", ahora)
         # v3.5: toda persona que escribe tiene su tarjeta (aunque el bot no le responda)
-        tarjeta = self._anotar_entrante(eid, msg, ahora)
+        tarjeta = self._anotar_entrante(empresa, msg, ahora)
         canal = reglas.canal_de(msg.numero)
         if canal != "whatsapp" and not canales.canal_encendido(empresa, canal):
             return CANAL_APAGADO
@@ -141,7 +141,9 @@ class Servicios:
                 except Exception:
                     log.warning("No se pudo mostrar «escribiendo…» a %s", ocultar_numero(msg.numero))
 
-            self._almacen.agregar(eid, msg.numero, "user", msg.texto, ahora)
+            # v3.7: si llegó desde un anuncio de clic a WhatsApp, Claude sabe de qué anuncio
+            entrada = (f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n" if msg.anuncio else "") + msg.texto
+            self._almacen.agregar(eid, msg.numero, "user", entrada, ahora)
             limite = int(empresa.get("historial_limite") or 20)
             historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
 
@@ -353,7 +355,10 @@ class Servicios:
         eid = empresa["id"]
         if not self._almacen.es_nuevo(eid, f"eco:{eco.id}", ahora):
             return DUPLICADO
+        if self.es_privado(empresa, eco.cliente):
+            return IGNORADO  # v3.7: los chats de familia y amigos no se guardan ni se aprenden
         quien = empresa.get("dueno_nombre") or "El negocio"
+        self._anotar_aprendizaje(empresa, eco, ahora)
         with self._lock_de(eid, eco.cliente):
             ya_pausado = reglas.esta_pausado(self._almacen.pausado_hasta(eid, eco.cliente), ahora)
             texto = eco.texto or f"[{quien} mandó {'una foto' if eco.tipo == 'image' else 'un mensaje'} desde el WhatsApp Business]"
@@ -367,6 +372,42 @@ class Servicios:
             self._almacen.registrar_evento(eid, "manual", f"{quien} respondió a mano a ...{eco.cliente[-4:]} desde el celular: "
                                            f"el bot no le responde por {horas:g} h.", ahora)
         return ECO
+
+    # ------------------------------------------------------------ aprender de la dueña (v3.7)
+    def _anotar_aprendizaje(self, empresa: dict, eco: EcoDelNegocio, ahora: datetime) -> None:
+        """Guarda la pregunta del cliente y lo que respondió la dueña a mano, para aprender después."""
+        if len((eco.texto or "").strip()) < 12:
+            return
+        try:
+            historial = self._almacen.historial(empresa["id"], eco.cliente)
+        except Exception:
+            return
+        pregunta = next((m["content"] for m in reversed(historial) if m["role"] == "user"), "")
+        if not pregunta:
+            return
+        datos = aprendizaje.config_de(empresa)
+        datos["pendientes"] = (datos["pendientes"] + [{"p": pregunta[:400], "r": eco.texto[:600], "f": ahora.isoformat()}])[-aprendizaje.MAX_PENDIENTES:]
+        self._almacen.actualizar_empresa(empresa["id"], {"aprendido": datos}, ahora)
+
+    def aprender(self, empresa: dict, ahora: datetime, minimo: int = 3) -> int:
+        """Lo corre la tarea de fondo: con las respuestas a mano de la dueña, Claude saca datos
+        generales (precios, cómo trabaja, indicaciones) que pasan al manual. Devuelve cuántos sumó."""
+        datos = aprendizaje.config_de(empresa)
+        if len(datos["pendientes"]) < minimo:
+            return 0
+        respuesta = self._asistente(empresa).responder(
+            [{"role": "user", "content": aprendizaje.texto_para_aprender(datos)}],
+            extra_sistema=aprendizaje.SISTEMA.format(dueno=empresa.get("dueno_nombre") or "la dueña"))
+        self._almacen.sumar_uso(empresa["id"], reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)
+        nuevos = aprendizaje.leer(respuesta.texto)
+        datos = aprendizaje.config_de(self._almacen.empresa(empresa["id"]))
+        sumados = aprendizaje.sumar(datos, nuevos, ahora)
+        datos["pendientes"] = []
+        self._almacen.actualizar_empresa(empresa["id"], {"aprendido": datos}, ahora)
+        if sumados:
+            self._almacen.registrar_evento(empresa["id"], "aprendido", f"El bot aprendió {sumados} dato(s) de las respuestas de "
+                                           f"{empresa.get('dueno_nombre') or 'la dueña'}. Se ven y se borran en el panel.", ahora)
+        return sumados
 
     def registrar_aviso_coexistencia(self, empresa: dict, aviso: dict, ahora: datetime) -> str:
         """Historial, contactos y avisos de la cuenta: quedan en la Actividad, sin guardar su contenido (D-42)."""
@@ -414,10 +455,29 @@ class Servicios:
             log.exception("No se pudo anotar la tarjeta de %s (empresa %s)", ocultar_numero(numero), eid)
             return None
 
-    def _anotar_entrante(self, eid: int, msg: MensajeEntrante, ahora: datetime) -> dict | None:
-        texto = (msg.texto or "")[:reglas.LARGO_LINEA]
-        return self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="cliente", nombre_perfil=msg.nombre, sumar=1,
-                                   lineas_despues=[("cliente", texto)] if texto else None, por_clasificar=bool(texto))
+    def es_privado(self, empresa: dict, numero: str, tarjeta: dict | None = None) -> bool:
+        """Familia, amigos, trabajadores o proveedores (lista de ignorados o tarjeta marcada a mano):
+        el bot no les responde, no guarda lo que escriben ni aprende de esos chats (v3.7)."""
+        if numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", "")):
+            return True
+        if tarjeta is None:
+            try:
+                tarjeta = self._almacen.contacto_por_numero(empresa["id"], numero)
+            except Exception:
+                tarjeta = None
+        return bool(tarjeta and tarjeta.get("etapa_manual") and tarjeta.get("etapa") in clientes.ETAPAS_SIN_BOT)
+
+    def _anotar_entrante(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> dict | None:
+        eid = empresa["id"]
+        privado = self.es_privado(empresa, msg.numero)
+        texto = "" if privado else (msg.texto or "")[:reglas.LARGO_LINEA]
+        tarjeta = self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="cliente", nombre_perfil=msg.nombre, sumar=1,
+                                      lineas_despues=[("cliente", texto)] if texto else None, por_clasificar=bool(texto))
+        if tarjeta and privado and not tarjeta.get("etapa_manual") \
+                and msg.numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", "")):
+            # Un número de la lista de ignorados queda en «Familia y amigos» en Clientes
+            tarjeta = self._almacen.actualizar_contacto(eid, tarjeta["id"], clientes.cambios_por_etapa_manual("familia"))
+        return tarjeta
 
     def registrar_agenda(self, empresa: dict, contactos: list[dict], ahora: datetime) -> int:
         """Los contactos guardados en el celular del negocio: su nombre pasa a la tarjeta."""

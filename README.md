@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.6
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.7
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 28/11/2026 (01:45): **el bot pasa a responder a todos** (pedido de Hugo). La **v3.7** suma la privacidad de familia y amigos, los anuncios de clic a WhatsApp, la empatía ante molestias con una guía de tratamientos, y el aprendizaje de las respuestas de la dueña (BOT-RF-48 a 50, C-30, D-50). 236 pruebas.
 - Estado al 28/11/2026 (madrugada): conectado y en verde con el número del negocio. En la primera prueba el bot respondió en 3 s pero «pasó a la dueña» un pedido de cita y se calló 12 h. La **v3.6** agenda sin callarse (pide la cita y avisa), lleva a agendar, manda botones y la imagen de precios, y responde más rápido (BOT-RF-44 a 47, C-28, D-48, D-49). 229 pruebas.
 - Estado al 28/11/2026: la dueña desconectó la bandeja de Business Suite y las listas automáticas, escaneó el QR y Meta dejó el WhatsApp Business del negocio en la coexistencia; la ventana cortó al final con el error 3441128 (la app y el número son del mismo portafolio). La **v3.5** conecta en ese caso con el token del sistema (C-26, D-46) y suma las **tarjetas de clientes** (BOT-RF-40 a 43, C-27, D-47). 218 pruebas.
 - Estado al 27/11/2026: Meta **aprobó la revisión de la app** y está publicada. La **v3.4.4** abre el registro de Meta en la versión 5 (la que conecta números de la app WhatsApp Business) y explica los errores de Meta con lo que hay que hacer en el celular (C-25, D-45). Se quitó el WhatsApp de la página de Facebook. **Pendiente:** que la dueña desconecte la bandeja de Meta Business Suite en su app (error #3441073) y conectar el 75013150 desde el panel. 197 pruebas.
@@ -71,6 +72,9 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-45 | El bot puede mandar mensajes con hasta 3 botones (sedes, «Quiero agendar»…); lo que toca el cliente llega como texto |
 | BOT-RF-46 | El bot arma y manda una **imagen de servicios y precios** (como una carta, con el nombre del negocio) con los datos del manual; se sirve en una dirección firmada y se borra a los 7 días |
 | BOT-RF-47 | Velocidad: el cliente ve «escribiendo…» apenas el bot empieza; el manual va a la caché de Anthropic; en el plan gratis de Render el bot se mantiene despierto. En la tarjeta, la dueña ve los pedidos de cita y si el bot está callado, y puede reactivarlo |
+| BOT-RF-48 | **Familia, amigos y trabajadores** (lista de números ignorados o tarjeta marcada a mano): el bot no les responde, no guarda lo que escriben ni lo que la dueña les contesta, y no aprende de esos chats; en Clientes salen como «Familia y amigos» |
+| BOT-RF-49 | Si alguien llega desde un **anuncio de clic a WhatsApp**, Claude ve el título y el texto del anuncio; si solo escribe «info», el bot pregunta qué le interesa. Ante una molestia o un dolor responde con empatía, explica en general qué servicios se usan, nunca diagnostica y deriva lo urgente |
+| BOT-RF-50 | **Aprende de la dueña**: guarda las preguntas que ella responde a mano y, con 3 o más, Claude saca datos generales (sin nada personal) que se suman al manual. En el panel se ven y se borran |
 
 ## 2. Cómo funciona
 

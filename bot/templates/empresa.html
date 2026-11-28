@@ -250,6 +250,31 @@
   </details>
 </section>
 
+<section class="seccion" id="aprendido" aria-labelledby="t-aprendido">
+  <h2 id="t-aprendido">Lo que el bot aprendió de {{ e.dueno_nombre or 'la dueña' }}</h2>
+  {% set apr = (e.aprendido or {}) %}
+  <p class="suave chico">Cuando {{ e.dueno_nombre or 'la dueña' }} responde a mano desde el celular, el bot guarda la pregunta y su respuesta y, cada tanto, saca datos generales que suma a su manual (nunca de los chats de familia y amigos). Si algo está mal, bórralo aquí. {% if apr.pendientes %}Hay {{ apr.pendientes | length }} respuesta(s) esperando para aprender.{% endif %}</p>
+  {% if apr.datos %}
+  <ul class="lista-simple">
+    {% for d in apr.datos %}
+    <li><span>{{ d.texto }}</span>
+      <form class="en-linea" method="post" action="{{ url_for('panel.borrar_aprendido', eid=e.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <input type="hidden" name="indice" value="{{ loop.index0 }}">
+        <button class="boton texto" type="submit">Borrar</button>
+      </form></li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="{{ url_for('panel.borrar_aprendido', eid=e.id) }}" data-confirmar="¿Borrar todo lo aprendido?">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="todo" value="1">
+    <button class="boton texto" type="submit">Borrar todo</button>
+  </form>
+  {% else %}
+  <p class="suave chico">Todavía no aprendió nada.</p>
+  {% endif %}
+</section>
+
 <section class="seccion">
   <details>
     <summary>Ver el manual que recibe Claude</summary>

@@ -255,6 +255,28 @@ def cambiar_estado(eid):
     return redirect(url_for(".detalle", eid=eid))
 
 
+@panel.post("/empresas/<int:eid>/aprendido/borrar")
+@requiere_admin
+def borrar_aprendido(eid):
+    """Borra un dato que el bot aprendió de las respuestas de la dueña (o todos)."""
+    from . import aprendizaje
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    datos = aprendizaje.config_de(empresa)
+    if request.form.get("todo") == "1":
+        datos["datos"], texto = [], "Se borró todo lo que el bot había aprendido."
+    else:
+        try:
+            quitado = datos["datos"].pop(int(request.form.get("indice", "")))
+            texto = f"Borrado: «{quitado['texto']}»."
+        except (ValueError, IndexError):
+            flash("Ese dato ya no estaba.", "error")
+            return redirect(url_for(".detalle", eid=eid) + "#aprendido")
+    c.almacen.actualizar_empresa(eid, {"aprendido": datos}, c.ahora())
+    flash(texto, "ok")
+    return redirect(url_for(".detalle", eid=eid) + "#aprendido")
+
+
 @panel.post("/empresas/<int:eid>/token-verificacion")
 @requiere_admin
 def cambiar_token_verificacion(eid):
