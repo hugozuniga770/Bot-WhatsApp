@@ -35,9 +35,13 @@
     "3441069": "Ese número está en WhatsApp normal, no en WhatsApp Business: hay que pasarlo a la app WhatsApp Business y volver a intentar.",
     "3441067": "El número está en un portafolio de Meta que no administra esta cuenta: pide acceso de administrador o que lo quiten de ahí.",
     "3441071": "Activa la autenticación en dos pasos de la cuenta de Facebook y vuelve a intentar.",
+    "3441106": "En el celular: WhatsApp Business → Herramientas para la empresa → Listas → apaga «Listas automáticas». Después vuelve a tocar Conectar.",
+    "3441128": "La app y el WhatsApp están en el mismo portafolio: el celular ya quedó conectado. Usa abajo «Conectar con el token del sistema».",
   };
+  // Los códigos de Meta tienen 7 cifras (34410xx y 34411xx)
+  const CODIGO_META = /344\d{4}/;
   function queHacer(texto) {
-    const m = String(texto || "").match(/34410\d\d/);
+    const m = String(texto || "").match(CODIGO_META);
     return m && QUE_HACER[m[0]] ? " " + QUE_HACER[m[0]] : "";
   }
 

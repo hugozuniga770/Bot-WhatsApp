@@ -1,7 +1,7 @@
 # Pruebas y trazabilidad
 
 - Proyecto: Bots de WhatsApp con Claude · Responsable: Hugo Zúñiga
-- Fecha: 27/11/2026 · Versión: v3.4.4
+- Fecha: 28/11/2026 · Versión: v3.5
 - Requisitos: [README, sección 1](../README.md#1-qué-hace) · Arquitectura: [arquitectura.md](arquitectura.md)
 
 ## 1. Cómo se ejecutan
@@ -242,6 +242,22 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | BOT-RF-30 | `test_RF30_aprobar_confirma_la_cita_anota_el_adelanto_y_le_avisa_al_paciente`, `test_RF30_rechazar_vuelve_a_pedir_el_comprobante_con_un_plazo_nuevo`, `test_RF30_la_pestana_pagos_cuenta_los_comprobantes_y_otra_empresa_no_ve_los_archivos`, `test_RF30_la_duena_configura_los_cobros_y_la_asistente_no`, `test_RF30_el_qr_de_cobro_es_publico_y_solo_si_es_un_qr` |
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
+
+## v3.5: tarjetas de clientes y conexión por mismo portafolio (28/11/2026)
+
+| Entorno | Resultado |
+|---|---|
+| v3.4.4 · GitHub Actions (commit `f6391c9`) | En verde (Render la desplegó) |
+| v3.5 · entorno de armado, con PostgreSQL 16 real | **218 passed**, 0 saltadas (nuevas: `tests/test_clientes.py`, 3 de contrato en `test_almacen.py`, 2 de mismo portafolio en `test_coexistencia.py`) |
+| v3.5 · GitHub Actions | **Pendiente:** confirmar al subir |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-40 | `test_RF40_lee_el_nombre_de_perfil_de_quien_escribe`, `test_RF40_lee_los_contactos_del_celular_y_el_historial_sin_fotos`, `test_RF40_cada_persona_que_escribe_tiene_su_tarjeta_aunque_el_bot_este_en_prueba`, `test_RF40_la_respuesta_del_bot_y_la_de_la_duena_quedan_en_la_tarjeta`, `test_RF40_historial_y_agenda_arman_tarjetas_una_sola_vez`, `test_RF40_webhook_firmado_con_historial_y_contactos_arma_las_tarjetas`, `test_RF40_tarjetas_se_crean_una_vez_y_solo_estiran_sus_fechas` y `test_RF40_agenda_lista_filtros_cuenta_y_borrado` [memoria, postgres] |
+| BOT-RF-41 | `test_RF41_la_ia_propone_etapa_interes_y_resumen_sin_pisar_lo_elegido_a_mano`, `test_RF41_la_ia_nunca_marca_familia_sola_y_un_json_raro_no_rompe_nada`, `test_RF41_si_la_ia_falla_la_tarjeta_queda_para_la_proxima_vuelta`, `test_RF41_quien_ya_vino_es_cliente_y_con_tres_citas_frecuente`, `test_RF41_citas_por_telefono_cuenta_atendidas_y_proximas` [memoria, postgres] |
+| BOT-RF-42 | `test_RF42_a_familia_y_proveedores_el_bot_no_les_responde` |
+| BOT-RF-43 | `test_RF43_la_duena_ve_las_tarjetas_filtra_y_cambia_la_etapa`, `test_RF43_cada_negocio_ve_solo_sus_tarjetas_y_sin_sesion_nada` |
+| BOT-RF-36 | `test_RF36_mismo_portafolio_conecta_con_el_token_del_sistema_sin_canjear_codigo`, `test_RF36_mismo_portafolio_sin_coexistencia_no_cambia_nada` |
 
 ## v3.4.4: registro de Meta v5 (27/11/2026)
 

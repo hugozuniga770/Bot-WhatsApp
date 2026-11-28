@@ -1,0 +1,86 @@
+{% extends "negocio/_base.html" %}
+{% block titulo %}{{ t.nombre_visible or (t.numero | telefono) }} · Clientes{% endblock %}
+{% block contenido %}
+<p><a href="{{ url_for('negocio.clientes') }}">Todas las tarjetas</a></p>
+<div class="tarjeta-cliente grande etapa-{{ t.etapa_visible }}">
+  <h1>{{ t.nombre_visible or (t.numero | telefono) }}</h1>
+  <p><span class="chip-etapa">{{ t.etapa_visible | etapa }}</span>{% if t.etapa_manual %} <span class="suave chico">✋ elegido por ti</span>{% endif %}</p>
+  <p><a href="https://wa.me/{{ t.numero }}" target="_blank" rel="noopener noreferrer">{{ t.numero | telefono }}</a>
+     <span class="suave chico">· abrir el chat en WhatsApp</span></p>
+  <dl class="datos-credito">
+    <div><dt>Primer mensaje</dt><dd>{{ t.primer_contacto | dia_local | fecha if t.primer_contacto else '—' }}</dd></div>
+    <div><dt>Último</dt><dd>{{ hace(t.ultimo_contacto) | capitalize }}{% if t.ultimo_texto %} ({{ t.ultimo_texto }}){% endif %}</dd></div>
+    <div><dt>Mensajes</dt><dd>{{ t.mensajes }}</dd></div>
+    <div><dt>Citas atendidas</dt><dd>{{ t.citas_atendidas }}{% if t.citas_proximas %} · 📅 próxima{% endif %}</dd></div>
+  </dl>
+  {% if t.nombre_agenda or t.nombre_perfil %}
+  <p class="suave chico">{% if t.nombre_agenda %}📇 En tu agenda: {{ t.nombre_agenda }}. {% endif %}{% if t.nombre_perfil %}Perfil de WhatsApp: {{ t.nombre_perfil }}.{% endif %}</p>
+  {% endif %}
+  {% if t.interes %}<p><strong>Le interesa:</strong> {{ t.interes }}</p>{% endif %}
+  {% if t.resumen %}<p><strong>Lo último:</strong> {{ t.resumen }}{% if t.clasificado %} <span class="suave chico">(IA, {{ hace(t.clasificado) }})</span>{% endif %}</p>{% endif %}
+  {% if t.sugerencia and not t.etapa_manual %}
+  <form method="post" action="{{ url_for('negocio.etapa_cliente', cid=t.id) }}" class="sugerencia">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="etapa" value="{{ t.sugerencia }}">
+    <input type="hidden" name="volver" value="{{ url_for('negocio.cliente', cid=t.id) }}">
+    <span class="chico">La IA cree que es {{ 'familia o amigo' if t.sugerencia == 'familia' else 'proveedor u otro' }}.</span>
+    <button class="boton texto chico" type="submit">Marcar así (el bot no le responde)</button>
+  </form>
+  {% endif %}
+  <div class="acciones">
+    {% if paciente %}
+    <a class="boton" href="{{ url_for('negocio.paciente', pid=paciente.id) }}">Ver su ficha y citas</a>
+    <a class="boton principal" href="{{ url_for('negocio.nueva_cita', paciente_id=paciente.id) }}">Nueva cita</a>
+    {% else %}
+    <a class="boton principal" href="{{ url_for('negocio.nueva_cita', nombre=t.nombre_visible, telefono=t.numero) }}">Agendar una cita</a>
+    {% endif %}
+  </div>
+</div>
+
+<section class="seccion">
+  <h2>Ordenar esta tarjeta</h2>
+  <form method="post">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <div class="campo"><label for="etapa">Etapa</label>
+      <select id="etapa" name="etapa">
+        <option value="auto" {% if not t.etapa_manual %}selected{% endif %}>Automática (la IA y la agenda) — ahora: {{ t.etapa_visible | etapa }}</option>
+        {% for clave, nombre in etapas.items() %}
+        <option value="{{ clave }}" {% if t.etapa_manual and t.etapa == clave %}selected{% endif %}>{{ nombre }}{% if clave in ('familia', 'otro') %} (el bot no le responde){% endif %}</option>
+        {% endfor %}
+      </select></div>
+    <div class="campo"><label for="nombre">Nombre</label>
+      <input id="nombre" name="nombre" value="{{ t.nombre }}" placeholder="{{ t.nombre_agenda or t.nombre_perfil or 'Cómo se llama' }}" autocomplete="off" maxlength="80"></div>
+    <div class="campo"><label for="interes">Le interesa</label>
+      <input id="interes" name="interes" value="{{ t.interes }}" autocomplete="off" maxlength="80" placeholder="Por ejemplo: depilación láser"></div>
+    <div class="campo"><label for="notas">Notas (solo las ven tú y tu asistente)</label>
+      <textarea id="notas" name="notas" rows="3" maxlength="2000">{{ t.notas }}</textarea></div>
+    <div class="acciones"><button class="boton principal" type="submit">Guardar</button></div>
+  </form>
+</section>
+
+{% if t.extracto %}
+<section class="seccion">
+  <h2>Últimos mensajes</h2>
+  <ul class="extracto">
+    {% for de, texto in t.extracto %}
+    <li class="de-{{ de }}"><span class="suave chico">{{ {'cliente': 'Escribió', 'negocio': 'Tú', 'bot': 'Bot'}.get(de, de) }}</span> {{ texto }}</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="{{ url_for('negocio.clasificar_cliente', cid=t.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <div class="acciones"><button class="boton" type="submit">Que la IA la ordene ahora</button></div>
+  </form>
+</section>
+{% endif %}
+
+<section class="seccion">
+  <details>
+    <summary>Borrar la tarjeta</summary>
+    <p class="suave chico">Se borran el nombre, las notas y los mensajes guardados de esta tarjeta. Si vuelve a escribir, se crea otra.</p>
+    <form method="post" action="{{ url_for('negocio.borrar_cliente', cid=t.id) }}" data-confirmar="¿Borrar esta tarjeta? No se puede deshacer.">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <div class="acciones"><button class="boton" type="submit">Borrar la tarjeta</button></div>
+    </form>
+  </details>
+</section>
+{% endblock %}

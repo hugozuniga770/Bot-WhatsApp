@@ -123,7 +123,23 @@ def recibir(slug):
         c.ejecutar(_registrar_eco_seguro, c, empresa["id"], eco)
     for aviso in reglas.extraer_avisos_coexistencia(datos, cuentas):
         c.ejecutar(_registrar_aviso_seguro, c, empresa["id"], aviso)
+    # v3.5: tarjetas de clientes con los contactos del celular y el historial de 6 meses
+    agenda, historial = reglas.extraer_agenda(datos, cuentas), reglas.extraer_historial(datos, cuentas)
+    if agenda or historial:
+        c.ejecutar(_registrar_tarjetas_seguro, c, empresa["id"], agenda, historial)
     return "ok", 200
+
+
+def _registrar_tarjetas_seguro(contexto: Contexto, empresa_id: int, agenda: list, historial: list):
+    try:
+        empresa = contexto.almacen.empresa(empresa_id)
+        if agenda:
+            contexto.servicios.registrar_agenda(empresa, agenda, contexto.ahora())
+        if historial:
+            n = contexto.servicios.registrar_historial(empresa, historial, contexto.ahora())
+            log.info("[%s] historial: %s chat(s) pasaron a tarjetas de clientes", empresa["slug"], n)
+    except Exception:
+        log.exception("Error inesperado guardando tarjetas de clientes de la empresa %s", empresa_id)
 
 
 def _registrar_eco_seguro(contexto: Contexto, empresa_id: int, eco):
@@ -226,7 +242,8 @@ def raiz():
 
 # ------------------------------------------------------------------ armado
 def _vigilar_reservas(contexto, cada_segundos: int = 300):
-    """Cada 5 minutos libera las reservas sin comprobante a tiempo (v3.1).
+    """Cada 5 minutos libera las reservas sin comprobante a tiempo (v3.1) y ordena con la IA
+    unas pocas tarjetas de clientes con mensajes nuevos (v3.5).
 
     Corre en un hilo del proceso. Si Render duerme el servicio, se retoma al despertar,
     y además cada mensaje que llega revisa las de su empresa.
@@ -243,6 +260,12 @@ def _vigilar_reservas(contexto, cada_segundos: int = 300):
                     contexto.servicios.vencer_reservas(empresa, contexto.ahora())
         except Exception:
             log.exception("Error al liberar reservas vencidas")
+        try:
+            for empresa in contexto.almacen.empresas():
+                if empresa.get("estado") in ("activa", "revision") and empresa.get("anthropic_key_cif"):
+                    contexto.servicios.clasificar_pendientes(empresa, contexto.ahora())
+        except Exception:
+            log.exception("Error al ordenar tarjetas de clientes")
 
 
 def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecutar=None, reloj=None, tareas=None,
@@ -282,7 +305,14 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             return Asistente(s["anthropic_key"], empresa.get("modelo") or reglas.MODELO_POR_DEFECTO,
                              componer(config.plantilla_manual, empresa))
 
-        servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica)
+        def fabrica_clasificador(empresa):
+            from .clientes import CLASIFICADOR_SISTEMA
+            s = secretos_de(empresa, cifrador)
+            return Asistente(s["anthropic_key"], empresa.get("modelo") or reglas.MODELO_POR_DEFECTO,
+                             CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")), max_tokens=300)
+
+        servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica,
+                              fabrica_clasificador=fabrica_clasificador)
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)

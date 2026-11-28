@@ -687,20 +687,38 @@ def coexistencia_finalizar(eid):
             wabas = con_app
         waba_id = wabas[0]
 
+    resultado = _conectar_numero(c, eid, empresa, waba_id, pedido_numero, token, pasos)
+    if not resultado["ok"]:
+        pasos.pop()  # `fallo` lo vuelve a anotar y además deja el aviso en la Actividad
+        return fallo(resultado["clave"], resultado["titulo"], resultado["detalle"])
+    return jsonify({"ok": True, "mensaje": resultado["mensaje"], "pasos": pasos})
+
+
+def _conectar_numero(c, eid: int, empresa: dict, waba_id: str, pedido_numero: str, token: str, pasos: list) -> dict:
+    """Revisa que el número esté en la coexistencia, suscribe la cuenta y deja al bot usándolo.
+
+    Lo usan el final del registro de Meta (token del negocio) y la conexión con el token del
+    sistema cuando la app y el número están en el mismo portafolio (error 3441128, C-26).
+    Devuelve {"ok": True, "mensaje"} o {"ok": False, "clave", "titulo", "detalle"} sin cambiar nada.
+    """
+    def falla(clave, titulo, detalle):
+        pasos.append({"clave": clave, "titulo": titulo, "estado": "falla", "detalle": detalle})
+        return {"ok": False, "clave": clave, "titulo": titulo, "detalle": detalle}
+
     ok, numeros = c.registro.numeros_de(waba_id, token)
     numero = X.elegir_numero(numeros, pedido_numero) if ok else None
     if not numero:
-        return fallo("numero", "Número de WhatsApp", numeros if not ok else "No se encontró el número en la cuenta de WhatsApp.")
+        return falla("numero", "Número de WhatsApp", numeros if not ok else "No se encontró el número en la cuenta de WhatsApp.")
     ok, info = c.registro.numero(str(numero["id"]), token)
     if not ok:
-        return fallo("numero", "Número de WhatsApp", info)
+        return falla("numero", "Número de WhatsApp", info)
     if not info.get("is_on_biz_app"):
         # Si el número no está en la app del celular, esto no es coexistencia: no se toca nada.
-        return fallo("numero", "Número de WhatsApp", "Ese número no está en la app WhatsApp Business del celular.")
+        return falla("numero", "Número de WhatsApp", "Ese número no está en la app WhatsApp Business del celular.")
     if info.get("platform_type") != "CLOUD_API":
         # Meta: tras la coexistencia, is_on_biz_app = true y platform_type = CLOUD_API. Si no, el
         # paso del código en el celular no se completó y el bot no podría usar el número (v3.4.3, C-24).
-        return fallo("numero", "Número de WhatsApp", "El número sigue solo en la app del celular: el paso del código en el celular no se completó "
+        return falla("numero", "Número de WhatsApp", "El número sigue solo en la app del celular: el paso del código en el celular no se completó "
                      f"(Meta dice platform_type = {info.get('platform_type') or 'vacío'}).")
     pasos.append({"clave": "numero", "titulo": "Número de WhatsApp", "estado": "ok",
                   "detalle": f"{info.get('display_phone_number') or numero.get('display_phone_number', '')} "
@@ -708,7 +726,7 @@ def coexistencia_finalizar(eid):
 
     ok, detalle = c.registro.suscribir_waba(waba_id, token)
     if not ok:
-        return fallo("waba", "Cuenta de WhatsApp", detalle)
+        return falla("waba", "Cuenta de WhatsApp", detalle)
     pasos.append({"clave": "waba", "titulo": "Cuenta de WhatsApp", "estado": "ok", "detalle": detalle})
 
     # Desde aquí el bot usa el número del negocio. El de prueba queda guardado para volver.
@@ -728,8 +746,40 @@ def coexistencia_finalizar(eid):
     malos = [p for p in pasos if p["estado"] != "ok"]
     c.almacen.registrar_evento(eid, "coexistencia", f"Coexistencia: el bot quedó conectado al número {config['numero']}"
                                + (f" ({len(malos)} cosa(s) por revisar)." if malos else "."), c.ahora())
-    return jsonify({"ok": True, "mensaje": "Listo: el bot quedó conectado al WhatsApp Business." if not malos else
-                    "El bot quedó conectado, pero hay cosas por revisar abajo.", "pasos": pasos})
+    return {"ok": True, "mensaje": "Listo: el bot quedó conectado al WhatsApp Business." if not malos else
+            "El bot quedó conectado, pero hay cosas por revisar abajo."}
+
+
+@panel.post("/empresas/<int:eid>/coexistencia/mismo-portafolio")
+@requiere_admin
+def coexistencia_mismo_portafolio(eid):
+    """Meta no comparte el número cuando la app y el WhatsApp están en el mismo portafolio
+    (error 3441128). Como la app es del negocio, el bot usa el token del sistema que ya tiene
+    (el usuario del sistema debe tener asignada la cuenta de WhatsApp). C-26, D-46."""
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    waba_id = request.form.get("waba_id", "").strip()
+    pedido_numero = request.form.get("phone_number_id", "").strip()
+    if not NUMERO_ID.fullmatch(waba_id) or (pedido_numero and not NUMERO_ID.fullmatch(pedido_numero)):
+        flash("Escribe el identificador de la cuenta de WhatsApp (solo números) y, si lo tienes, el del número.", "error")
+        return redirect(url_for(".coexistencia", eid=eid))
+    token = E.secretos_de(empresa, c.cifrador).get("whatsapp_token", "")
+    if not token:
+        flash("La empresa no tiene guardado el token de WhatsApp (del usuario del sistema).", "error")
+        return redirect(url_for(".coexistencia", eid=eid))
+    pasos = [{"clave": "codigo", "titulo": "Token del sistema", "estado": "ok",
+              "detalle": "Se usa el token de WhatsApp guardado (la app y el número son del mismo portafolio)."}]
+    resultado = _conectar_numero(c, eid, empresa, waba_id, pedido_numero, token, pasos)
+    if not resultado["ok"]:
+        c.almacen.registrar_evento(eid, "error", f"Coexistencia: no se pudo conectar con el token del sistema "
+                                   f"({resultado['titulo'].lower()}: {resultado['detalle']}). No se cambió nada.", c.ahora())
+        config = X.config_de(c.almacen.empresa(eid))
+        config["pasos"] = pasos
+        c.almacen.actualizar_empresa(eid, {"coexistencia": config}, c.ahora())
+        flash(f"No se pudo conectar: {resultado['detalle']} No se cambió nada en el bot.", "error")
+    else:
+        flash(resultado["mensaje"], "ok")
+    return redirect(url_for(".coexistencia", eid=eid))
 
 
 @panel.post("/empresas/<int:eid>/coexistencia/sincronizar")

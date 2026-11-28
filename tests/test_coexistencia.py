@@ -379,3 +379,39 @@ def test_RF36_la_pantalla_explica_que_desconectar_antes_en_el_celular(web, admin
     html = cliente.get(f"/panel/empresas/{con_llaves['id']}/coexistencia").get_data(as_text=True)
     assert "Plataforma empresarial" in html and "Listas automáticas" in html
     assert "Conectar a la plataforma empresarial" in html
+
+
+# ------------------------------------------------------------------ v3.5 (C-26, D-46)
+def test_RF36_mismo_portafolio_conecta_con_el_token_del_sistema_sin_canjear_codigo(app, admin, almacen, con_llaves, config):
+    """Meta corta el registro con 3441128 cuando la app y el número son del mismo portafolio:
+    el celular ya quedó conectado y el bot usa su token de WhatsApp (usuario del sistema)."""
+    registro = app.extensions["bot"].registro = RegistroFalso()
+    app.extensions["bot"].conector = ConectorFalso()
+    web, csrf = admin
+    r = web.post(f"/panel/empresas/{con_llaves['id']}/coexistencia/mismo-portafolio",
+                 data={"csrf": csrf, "waba_id": WABA, "phone_number_id": NUMERO_REAL}, follow_redirects=True)
+    assert "quedó conectado" in r.get_data(as_text=True)
+    assert not any(c[0] == "codigo" for c in registro.llamadas)  # no hay código que canjear
+    assert ("waba", WABA, TOKEN) in registro.llamadas            # se suscribe con el token guardado
+    guardada = almacen.empresa(con_llaves["id"])
+    assert guardada["phone_number_id"] == NUMERO_REAL and guardada["coexistencia"]["estado"] == "conectada"
+    assert Cifrador(config.clave_maestra).descifrar(guardada["whatsapp_token_cif"]) == TOKEN
+    assert guardada["coexistencia"]["prueba"]["phone_number_id"] == NUMERO_PRUEBA
+    assert [c[1] for c in registro.llamadas if c[0] == "sync"] == ["smb_app_state_sync", "history"]
+    assert guardada["estado"] == "revision"  # sigue en prueba
+
+
+def test_RF36_mismo_portafolio_sin_coexistencia_no_cambia_nada(app, admin, almacen, con_llaves):
+    registro = app.extensions["bot"].registro = RegistroFalso(en_la_app=False)
+    app.extensions["bot"].conector = ConectorFalso()
+    web, csrf = admin
+    r = web.post(f"/panel/empresas/{con_llaves['id']}/coexistencia/mismo-portafolio",
+                 data={"csrf": csrf, "waba_id": WABA}, follow_redirects=True)
+    assert "No se cambió nada" in r.get_data(as_text=True)
+    assert not any(c[0] in ("waba", "sync") for c in registro.llamadas)
+    assert almacen.empresa(con_llaves["id"])["phone_number_id"] == NUMERO_PRUEBA
+    # Sin CSRF o con un id raro, ni se intenta
+    assert web.post(f"/panel/empresas/{con_llaves['id']}/coexistencia/mismo-portafolio", data={"waba_id": WABA}).status_code == 400
+    antes = len(registro.llamadas)
+    web.post(f"/panel/empresas/{con_llaves['id']}/coexistencia/mismo-portafolio", data={"csrf": csrf, "waba_id": "abc"})
+    assert len(registro.llamadas) == antes

@@ -11,7 +11,9 @@ from flask import (Blueprint, abort, current_app, flash, g, redirect, render_tem
                    url_for)
 
 from . import agenda as A
+from . import clientes as K
 from . import reglas
+from .formato import telefono
 from .app import ctx
 from .seguridad import Limitador, exigir_csrf, ip_cliente, token_csrf
 
@@ -245,6 +247,94 @@ def borrar_paciente(pid):
     ctx().almacen.borrar_paciente(g.empresa["id"], pid)
     flash(f"Se borró a {actual['nombre']} y sus citas.", "ok")
     return redirect(url_for(".pacientes"))
+
+
+# ------------------------------------------------------------------ clientes (v3.5)
+def _contacto_o_404(cid: int) -> dict:
+    return ctx().almacen.contacto(g.empresa["id"], cid) or abort(404)
+
+
+@negocio.get("/clientes")
+@requiere_usuario
+def clientes():
+    """Una tarjeta por persona que escribió, ordenadas por la última conversación."""
+    c = ctx()
+    eid = g.empresa["id"]
+    etapa = request.args.get("etapa", "")
+    etapa = etapa if etapa in K.ETAPAS else ""
+    buscar = request.args.get("q", "").strip()[:60]
+    citas = c.almacen.citas_por_telefono(eid, c.ahora())
+    tarjetas = K.para_mostrar(c.almacen.contactos(eid, buscar=buscar), citas)
+    cuenta: dict = {}
+    for t in tarjetas:
+        cuenta[t["etapa_visible"]] = cuenta.get(t["etapa_visible"], 0) + 1
+    if etapa:
+        tarjetas = [t for t in tarjetas if t["etapa_visible"] == etapa]
+    return render_template("negocio/clientes.html", tarjetas=tarjetas, etapas=K.contar(cuenta), etapa=etapa, buscar=buscar,
+                           total=sum(cuenta.values()))
+
+
+@negocio.route("/clientes/<int:cid>", methods=["GET", "POST"])
+@requiere_usuario
+def cliente(cid):
+    c = ctx()
+    eid = g.empresa["id"]
+    actual = _contacto_o_404(cid)
+    if request.method == "POST":
+        etapa = request.form.get("etapa", "")
+        cambios = {"nombre": request.form.get("nombre", "").strip()[:80],
+                   "interes": request.form.get("interes", "").strip()[:80],
+                   "notas": request.form.get("notas", "").strip()[:2000]}
+        if etapa in K.ETAPAS and etapa != K.etapa_efectiva(actual, c.almacen.citas_por_telefono(eid, c.ahora())):
+            cambios.update(K.cambios_por_etapa_manual(etapa))
+        elif etapa == "auto":
+            cambios.update(etapa_manual=False, por_clasificar=bool(actual.get("extracto")))
+        c.almacen.actualizar_contacto(eid, cid, cambios)
+        flash("Tarjeta guardada." + (" El bot ya no le responde." if cambios.get("etapa") in K.ETAPAS_SIN_BOT else ""), "ok")
+        return redirect(url_for(".cliente", cid=cid))
+    citas = c.almacen.citas_por_telefono(eid, c.ahora())
+    tarjeta = K.para_mostrar([actual], citas)[0]
+    paciente = c.almacen.paciente_por_telefono(eid, actual["numero"])
+    return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS)
+
+
+@negocio.post("/clientes/<int:cid>/etapa")
+@requiere_usuario
+def etapa_cliente(cid):
+    """Cambio rápido desde la tarjeta (por ejemplo, aceptar la sugerencia de la IA)."""
+    actual = _contacto_o_404(cid)
+    etapa = request.form.get("etapa", "")
+    if etapa not in K.ETAPAS:
+        abort(400)
+    ctx().almacen.actualizar_contacto(g.empresa["id"], cid, K.cambios_por_etapa_manual(etapa))
+    nombre = K.nombre_de(actual) or telefono(actual["numero"])
+    flash(f"{nombre}: «{K.ETAPAS[etapa]}»." + (" El bot ya no le responde." if etapa in K.ETAPAS_SIN_BOT else ""), "ok")
+    return redirect(request.form.get("volver") if (request.form.get("volver") or "").startswith("/negocio/clientes") else url_for(".clientes"))
+
+
+@negocio.post("/clientes/<int:cid>/clasificar")
+@requiere_usuario
+def clasificar_cliente(cid):
+    c = ctx()
+    actual = _contacto_o_404(cid)
+    if not actual.get("extracto"):
+        flash("Todavía no hay mensajes de texto para que la IA la ordene.", "error")
+        return redirect(url_for(".cliente", cid=cid))
+    try:
+        c.servicios.clasificar_contacto(g.empresa, actual, c.ahora())
+        flash("La IA leyó los últimos mensajes y actualizó la tarjeta.", "ok")
+    except Exception:
+        flash("La IA no respondió ahora (¿crédito o conexión?). Vuelve a probar en un rato.", "error")
+    return redirect(url_for(".cliente", cid=cid))
+
+
+@negocio.post("/clientes/<int:cid>/borrar")
+@requiere_usuario
+def borrar_cliente(cid):
+    actual = _contacto_o_404(cid)
+    ctx().almacen.borrar_contacto(g.empresa["id"], cid)
+    flash(f"Se borró la tarjeta de {K.nombre_de(actual) or telefono(actual["numero"])}. Si vuelve a escribir, se crea otra.", "ok")
+    return redirect(url_for(".clientes"))
 
 
 # ------------------------------------------------------------------ horario y bloqueos

@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.4.4
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.5
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 28/11/2026: la dueña desconectó la bandeja de Business Suite y las listas automáticas, escaneó el QR y Meta dejó el WhatsApp Business del negocio en la coexistencia; la ventana cortó al final con el error 3441128 (la app y el número son del mismo portafolio). La **v3.5** conecta en ese caso con el token del sistema (C-26, D-46) y suma las **tarjetas de clientes** (BOT-RF-40 a 43, C-27, D-47). 218 pruebas.
 - Estado al 27/11/2026: Meta **aprobó la revisión de la app** y está publicada. La **v3.4.4** abre el registro de Meta en la versión 5 (la que conecta números de la app WhatsApp Business) y explica los errores de Meta con lo que hay que hacer en el celular (C-25, D-45). Se quitó el WhatsApp de la página de Facebook. **Pendiente:** que la dueña desconecte la bandeja de Meta Business Suite en su app (error #3441073) y conectar el 75013150 desde el panel. 197 pruebas.
 - Estado al 09/11/2026 (cierre): v3.4 en línea (CI #14, 189 pruebas). App registrada como **Tech Provider**; configuración del registro de WhatsApp creada (`29513253088365817`, token de 60 días) y dominio del bot permitido para el SDK. El primer intento de conectar el 75013150 no llegó al bot: Meta devolvió el código pero no el aviso con la cuenta de WhatsApp. La **v3.4.1** manda el código apenas llega, busca la cuenta con el token y muestra lo que avisó Meta (C-22). 192 pruebas.
 - Estado al 09/11/2026 (noche): v3.3.1 en línea (CI #13 en verde, 175 pruebas). Ícono de la app subido (con fondo transparente: Meta rechazaba el fondo blanco). Messenger e Instagram conectados en Canales. La **v3.4** suma la **coexistencia** (BOT-RF-36 a 39): el bot responde en el número del WhatsApp Business del negocio sin sacarlo de la app del celular, y se calla en un chat cuando la dueña responde a mano. 189 pruebas. **Pendiente:** registrar la app como Tech Provider y crear la configuración del registro en Meta (con el OK de Hugo), conectar el 75013150 desde el panel, probar Messenger e Instagram y la revisión de la app.
@@ -61,6 +62,10 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-37 | Si la dueña responde a mano desde el celular, su mensaje queda en el historial y el bot se calla en ese chat durante las horas de pausa |
 | BOT-RF-38 | El historial y los contactos que manda Meta se anotan en la Actividad sin guardar su contenido; si Meta desconecta el número (por ejemplo, 14 días sin abrir la app), la Actividad dice por qué |
 | BOT-RF-39 | La sincronización de contactos y la del historial se piden una sola vez, en ese orden y dentro de las 24 h de la conexión |
+| BOT-RF-40 | **Tarjetas de clientes**: cada persona que escribe al WhatsApp tiene una tarjeta (aunque el bot esté en prueba): nombre de perfil, nombre de la agenda del celular, fechas, cantidad de mensajes y sus últimos 12 textos. El historial de 6 meses de la coexistencia arma las tarjetas de quienes ya escribieron |
+| BOT-RF-41 | La IA ordena las tarjetas con mensajes nuevos (de a pocas, cada 5 minutos): etapa (cliente potencial, cliente, frecuente, no interesado), servicio de interés y una frase de resumen. Quien tiene citas atendidas en la agenda es cliente (3 o más: frecuente). Lo que la dueña elige a mano no lo cambia nadie |
+| BOT-RF-42 | A quien la dueña marca como **familia y amigos** o **proveedor u otro**, el bot no le responde y no se guardan sus mensajes. La IA solo lo sugiere |
+| BOT-RF-43 | En el panel del negocio, la pestaña **Clientes** muestra las tarjetas con filtros por etapa y buscador; en cada una se cambia la etapa, el nombre, el interés y las notas, se abre el chat y se agenda una cita |
 
 ## 2. Cómo funciona
 

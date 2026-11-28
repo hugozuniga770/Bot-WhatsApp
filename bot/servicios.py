@@ -7,7 +7,7 @@ import logging
 import threading
 from datetime import datetime
 
-from . import canales, coexistencia, reglas, reservas
+from . import canales, clientes, coexistencia, reglas, reservas
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 
 log = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ COMPROBANTE_FALLIDO = "comprobante_fallido"
 CANAL_APAGADO = "canal_apagado"
 ECO = "eco"        # v3.4: la dueña respondió a mano desde el celular
 AVISO = "aviso"    # v3.4: historial, contactos o aviso de la cuenta (coexistencia)
+SIN_BOT = "sin_bot"  # v3.5: la tarjeta dice familia o proveedor: el bot no le responde
 
 # v3.3: en Messenger e Instagram el bot conversa, pero las reservas y los pagos siguen por WhatsApp.
 EXTRA_SOCIAL = {
@@ -69,11 +70,14 @@ class Servicios:
     """`fabrica_whatsapp(empresa)` y `fabrica_asistente(empresa)` devuelven los clientes
     de esa empresa (con sus llaves ya descifradas). En los tests son dobles."""
 
-    def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base=""):
+    def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
+                 fabrica_clasificador=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
         self._asistente = fabrica_asistente
+        # v3.5: la IA que ordena las tarjetas de clientes (un asistente con instrucciones cortas)
+        self._clasificador = fabrica_clasificador or fabrica_asistente
         self._zona = zona_horaria
         self._locks: dict[tuple, threading.Lock] = {}
         self._guardia = threading.Lock()
@@ -89,11 +93,15 @@ class Servicios:
         if not self._almacen.es_nuevo(eid, msg.id, ahora):
             return DUPLICADO
         self._almacen.marcar_actividad(eid, "mensaje", ahora)
+        # v3.5: toda persona que escribe tiene su tarjeta (aunque el bot no le responda)
+        tarjeta = self._anotar_entrante(eid, msg, ahora)
         canal = reglas.canal_de(msg.numero)
         if canal != "whatsapp" and not canales.canal_encendido(empresa, canal):
             return CANAL_APAGADO
         if msg.numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", "")):
             return IGNORADO
+        if tarjeta and tarjeta.get("etapa_manual") and tarjeta.get("etapa") in clientes.ETAPAS_SIN_BOT:
+            return SIN_BOT
         # En revision el bot ya funciona, pero solo le responde al dueño (para probar).
         # En Messenger e Instagram no hay número: responde a las cuentas marcadas como de prueba.
         if empresa["estado"] == "revision":
@@ -155,6 +163,8 @@ class Servicios:
                 if envio:
                     self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)
                     self._almacen.marcar_actividad(eid, "respuesta", ahora)
+                    self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
+                                        lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
                 else:
                     # En Messenger e Instagram el motivo explica qué falta (revisión de la app, 24 horas, token)
                     motivo = f": {envio.detalle}" if canal != "whatsapp" and envio.detalle else ""
@@ -262,6 +272,8 @@ class Servicios:
             ya_pausado = reglas.esta_pausado(self._almacen.pausado_hasta(eid, eco.cliente), ahora)
             texto = eco.texto or f"[{quien} mandó {'una foto' if eco.tipo == 'image' else 'un mensaje'} desde el WhatsApp Business]"
             self._almacen.agregar(eid, eco.cliente, "assistant", texto, ahora)
+            self._anotar_seguro(eid, eco.cliente, ahora, fecha=ahora, de="negocio",
+                                lineas_despues=[("negocio", eco.texto[:reglas.LARGO_LINEA])] if eco.texto else None)
             horas = float(empresa.get("pausa_horas") or 12)
             self._almacen.pausar(eid, eco.cliente, reglas.fin_de_pausa(ahora, horas))
         self._almacen.marcar_actividad(eid, "eco", ahora)
@@ -306,6 +318,70 @@ class Servicios:
             self._almacen.registrar_evento(eid, "error" if grave else "coexistencia", texto, ahora)
             return AVISO
         return IGNORADO
+
+    # ------------------------------------------------------------ tarjetas de clientes (v3.5)
+    def _anotar_seguro(self, eid: int, numero: str, ahora: datetime, **kwargs) -> dict | None:
+        """Las tarjetas nunca frenan la atención: si falla, queda en el log y se sigue."""
+        try:
+            return self._almacen.anotar_contacto(eid, numero, ahora, **kwargs)
+        except Exception:
+            log.exception("No se pudo anotar la tarjeta de %s (empresa %s)", ocultar_numero(numero), eid)
+            return None
+
+    def _anotar_entrante(self, eid: int, msg: MensajeEntrante, ahora: datetime) -> dict | None:
+        texto = (msg.texto or "")[:reglas.LARGO_LINEA]
+        return self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="cliente", nombre_perfil=msg.nombre, sumar=1,
+                                   lineas_despues=[("cliente", texto)] if texto else None, por_clasificar=bool(texto))
+
+    def registrar_agenda(self, empresa: dict, contactos: list[dict], ahora: datetime) -> int:
+        """Los contactos guardados en el celular del negocio: su nombre pasa a la tarjeta."""
+        eid = empresa["id"]
+        for c in contactos:
+            self._almacen.agenda_contacto(eid, c["numero"], c.get("nombre", ""), c.get("accion") != "remove", ahora)
+        return len(contactos)
+
+    def registrar_historial(self, empresa: dict, chats: list[dict], ahora: datetime) -> int:
+        """El historial de 6 meses de la coexistencia: una tarjeta por chat, con sus últimos mensajes."""
+        eid = empresa["id"]
+        nuevos = 0
+        for chat in chats:
+            clave = f"hist:{chat['numero']}:{int(chat['primero'].timestamp())}:{int(chat['ultimo'].timestamp())}:{chat['mensajes']}"
+            if not self._almacen.es_nuevo(eid, clave, ahora):
+                continue  # Meta reenvió el mismo pedazo
+            self._almacen.anotar_contacto(eid, chat["numero"], ahora, fecha=chat["primero"], de=chat["ultimo_de"])
+            self._almacen.anotar_contacto(eid, chat["numero"], ahora, fecha=chat["ultimo"], de=chat["ultimo_de"],
+                                          sumar=chat["mensajes"], lineas_antes=chat["lineas"], por_clasificar=bool(chat["lineas"]))
+            nuevos += 1
+        return nuevos
+
+    def clasificar_contacto(self, empresa: dict, contacto: dict, ahora: datetime) -> dict | None:
+        """La IA lee los últimos mensajes y propone etapa, interés y resumen. Lo elegido a mano no se toca."""
+        eid = empresa["id"]
+        if not contacto.get("extracto"):
+            return self._almacen.actualizar_contacto(eid, contacto["id"], {"por_clasificar": False})
+        respuesta = self._clasificador(empresa).responder(
+            [{"role": "user", "content": clientes.texto_para_clasificar(contacto)}],
+            extra_sistema=clientes.CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")) if self._clasificador is self._asistente else "")
+        self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)
+        datos = clientes.leer_clasificacion(respuesta.texto)
+        cambios = {"por_clasificar": False, "clasificado": ahora}
+        if datos:
+            cambios.update(interes=datos["interes"] or contacto.get("interes", ""), resumen=datos["resumen"])
+            if not contacto.get("etapa_manual"):
+                cambios.update(etapa=datos["etapa"], sugerencia=datos["sugerencia"])
+        return self._almacen.actualizar_contacto(eid, contacto["id"], cambios)
+
+    def clasificar_pendientes(self, empresa: dict, ahora: datetime, maximo: int = 8) -> int:
+        """Lo corre la tarea de fondo: ordena unas pocas tarjetas por vez (cuida el crédito)."""
+        hechas = 0
+        for contacto in self._almacen.contactos_por_clasificar(empresa["id"], maximo):
+            try:
+                self.clasificar_contacto(empresa, contacto, ahora)
+                hechas += 1
+            except Exception as e:
+                log.warning("No se pudo clasificar una tarjeta de %s: %s", empresa.get("slug"), e.__class__.__name__)
+                break  # sin crédito o sin conexión: se reintenta en la próxima vuelta
+        return hechas
 
     def registrar_falla(self, empresa: dict, falla: FallaDeEntrega, ahora: datetime) -> str:
         """Meta avisó que no pudo entregar un mensaje del bot: queda en la Actividad con el motivo.

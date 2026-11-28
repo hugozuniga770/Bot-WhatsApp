@@ -8,7 +8,7 @@ import hmac
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 # El asistente escribe esta marca cuando hay que pasarle el chat a la duena.
@@ -46,6 +46,7 @@ class MensajeEntrante:
     tipo: str
     texto: str = ""
     media_id: str = ""  # foto o documento (por ejemplo, un comprobante de pago)
+    nombre: str = ""    # nombre de perfil de WhatsApp de quien escribe (para su tarjeta, v3.5)
 
 
 def _es_ajena(cuentas: dict | None, canal: str, recibida) -> bool:
@@ -83,6 +84,8 @@ def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntran
             valor = cambio.get("value") or {}
             if _es_ajena(cuentas, "whatsapp", _numero_del_aviso(valor)):
                 continue
+            perfiles = {str(c.get("wa_id") or ""): str(((c.get("profile") or {}).get("name")) or "").strip()
+                        for c in valor.get("contacts") or [] if isinstance(c, dict)}
             for m in valor.get("messages") or []:
                 if not m.get("id") or not m.get("from"):
                     continue
@@ -93,7 +96,7 @@ def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntran
                 elif tipo in ("image", "document"):
                     media = m.get(tipo) or {}
                     media_id, texto = str(media.get("id") or ""), (media.get("caption") or "").strip()
-                mensajes.append(MensajeEntrante(m["id"], m["from"], tipo, texto, media_id))
+                mensajes.append(MensajeEntrante(m["id"], m["from"], tipo, texto, media_id, perfiles.get(str(m["from"]), "")[:80]))
     return mensajes
 
 
@@ -215,8 +218,8 @@ def _codigo_de_error(*fuentes) -> int | None:
 def extraer_avisos_coexistencia(payload, cuentas: dict | None = None) -> list[dict]:
     """Historial, contactos y avisos de la cuenta que manda Meta con la coexistencia.
 
-    No se guarda el contenido del historial ni los contactos (D-42): solo el avance, para la
-    Actividad del panel. `cuentas["waba"]` deja afuera los avisos de otras cuentas de WhatsApp.
+    Aquí solo el avance, para la Actividad del panel (las tarjetas de clientes leen el resto,
+    D-47). `cuentas["waba"]` deja afuera los avisos de otras cuentas de WhatsApp.
     """
     avisos = []
     if not isinstance(payload, dict):
@@ -243,6 +246,93 @@ def extraer_avisos_coexistencia(payload, cuentas: dict | None = None) -> list[di
                 avisos.append({"campo": "account_update", "evento": str(valor.get("event") or ""),
                                "motivo": str(info.get("reason") or ""), "quien": str(info.get("initiated_by") or "")})
     return avisos
+
+
+# ---------------------------------------------------------------- tarjetas de clientes (v3.5)
+ETAPAS = {
+    "potencial": "Cliente potencial",
+    "cliente": "Cliente",
+    "frecuente": "Cliente frecuente",
+    "no_interesado": "No interesado",
+    "familia": "Familia y amigos",
+    "otro": "Proveedor u otro",
+}
+ETAPAS_SIN_BOT = ("familia", "otro")  # el bot no les responde (D-47)
+LINEAS_EXTRACTO = 12                   # últimos mensajes de texto que se guardan por persona
+LARGO_LINEA = 300
+
+
+def _fecha_unix(valor) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(int(str(valor)), tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def extraer_agenda(payload, cuentas: dict | None = None) -> list[dict]:
+    """Contactos guardados en el celular del negocio (campo `smb_app_state_sync`).
+
+    [{"numero", "nombre", "accion": "add"|"remove"}]. Sin número (Meta lo omite a veces) no sirve.
+    """
+    contactos = []
+    if not isinstance(payload, dict):
+        return contactos
+    for entrada in payload.get("entry") or []:
+        for cambio in entrada.get("changes") or []:
+            if cambio.get("field") != "smb_app_state_sync":
+                continue
+            valor = cambio.get("value") or {}
+            if _es_ajena(cuentas, "whatsapp", _numero_del_aviso(valor)):
+                continue
+            for item in valor.get("state_sync") or []:
+                if not isinstance(item, dict) or item.get("type") != "contact":
+                    continue
+                c = item.get("contact") or {}
+                numero = normalizar_numero(str(c.get("phone_number") or ""))
+                if not numero:
+                    continue
+                nombre = str(c.get("full_name") or c.get("first_name") or "").strip()[:80]
+                contactos.append({"numero": numero, "nombre": nombre, "accion": str(item.get("action") or "add")})
+    return contactos
+
+
+def extraer_historial(payload, cuentas: dict | None = None, numero_negocio: str = "") -> list[dict]:
+    """Resumen por chat del historial de 6 meses (campo `history`): fechas, quién escribió último,
+    cuántos mensajes y los últimos textos. No incluye fotos ni audios.
+
+    [{"numero", "primero", "ultimo", "ultimo_de": "cliente"|"negocio", "mensajes", "lineas": [(de, texto)]}]
+    """
+    chats = []
+    if not isinstance(payload, dict):
+        return chats
+    for entrada in payload.get("entry") or []:
+        for cambio in entrada.get("changes") or []:
+            if cambio.get("field") != "history":
+                continue
+            valor = cambio.get("value") or {}
+            if _es_ajena(cuentas, "whatsapp", _numero_del_aviso(valor)):
+                continue
+            propio = normalizar_numero(numero_negocio or (valor.get("metadata") or {}).get("display_phone_number") or "")
+            for parte in valor.get("history") or []:
+                for hilo in parte.get("threads") or []:
+                    numero = normalizar_numero(str(hilo.get("id") or (hilo.get("context") or {}).get("wa_id") or ""))
+                    if not numero or numero == propio:
+                        continue
+                    filas = []
+                    for m in hilo.get("messages") or []:
+                        fecha = _fecha_unix(m.get("timestamp"))
+                        if not fecha:
+                            continue
+                        de = "negocio" if (propio and normalizar_numero(str(m.get("from") or "")) == propio) or m.get("to") else "cliente"
+                        texto = ((m.get("text") or {}).get("body") or "").strip() if m.get("type") == "text" else ""
+                        filas.append((fecha, de, texto[:LARGO_LINEA]))
+                    if not filas:
+                        continue
+                    filas.sort(key=lambda f: f[0])
+                    lineas = [(de, texto) for _, de, texto in filas if texto][-LINEAS_EXTRACTO:]
+                    chats.append({"numero": numero, "primero": filas[0][0], "ultimo": filas[-1][0], "ultimo_de": filas[-1][1],
+                                  "mensajes": len(filas), "lineas": lineas})
+    return chats
 
 
 @dataclass(frozen=True)

@@ -147,6 +147,32 @@ CREATE TABLE IF NOT EXISTS bloqueos (
     hasta       DATE NOT NULL,
     motivo      TEXT NOT NULL DEFAULT ''
 );
+-- v3.5: una tarjeta por persona que escribe (clientes)
+CREATE TABLE IF NOT EXISTS contactos (
+    id               SERIAL PRIMARY KEY,
+    empresa_id       INT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    numero           TEXT NOT NULL,
+    nombre           TEXT NOT NULL DEFAULT '',
+    nombre_agenda    TEXT NOT NULL DEFAULT '',
+    nombre_perfil    TEXT NOT NULL DEFAULT '',
+    en_agenda        BOOLEAN NOT NULL DEFAULT FALSE,
+    etapa            TEXT NOT NULL DEFAULT 'potencial',
+    etapa_manual     BOOLEAN NOT NULL DEFAULT FALSE,
+    interes          TEXT NOT NULL DEFAULT '',
+    notas            TEXT NOT NULL DEFAULT '',
+    resumen          TEXT NOT NULL DEFAULT '',
+    sugerencia       TEXT NOT NULL DEFAULT '',
+    extracto         JSONB NOT NULL DEFAULT '[]'::jsonb,
+    primer_contacto  TIMESTAMPTZ,
+    ultimo_contacto  TIMESTAMPTZ,
+    ultimo_de        TEXT NOT NULL DEFAULT '',
+    mensajes         INT NOT NULL DEFAULT 0,
+    por_clasificar   BOOLEAN NOT NULL DEFAULT FALSE,
+    clasificado      TIMESTAMPTZ,
+    creado           TIMESTAMPTZ NOT NULL,
+    UNIQUE (empresa_id, numero)
+);
+CREATE INDEX IF NOT EXISTS contactos_por_fecha ON contactos (empresa_id, ultimo_contacto DESC NULLS LAST);
 """
 
 CAMPOS_USUARIO = ("id", "empresa_id", "usuario", "nombre", "rol", "clave_hash", "debe_cambiar", "activo",
@@ -157,6 +183,13 @@ CAMPOS_CITA = ("id", "empresa_id", "paciente_id", "inicio", "fin", "sede", "serv
                "adelanto_pedido", "reserva_vence", "comprobante_id")
 EDITABLES_USUARIO = ("nombre", "rol", "clave_hash", "debe_cambiar", "activo", "ultimo_ingreso")
 EDITABLES_PACIENTE = ("nombre", "telefono")
+CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nombre_perfil", "en_agenda", "etapa",
+                   "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto", "primer_contacto",
+                   "ultimo_contacto", "ultimo_de", "mensajes", "por_clasificar", "clasificado", "creado")
+EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto",
+                      "por_clasificar", "clasificado")
+LINEAS_EXTRACTO = 12
+ESTADOS_PROXIMOS = ("pendiente_pago", "por_revisar", "confirmada")
 EDITABLES_CITA = ("paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto", "cobrado", "metodo_pago",
                   "adelanto_pedido", "reserva_vence", "comprobante_id")
 
@@ -279,6 +312,7 @@ class AlmacenMemoria:
         self._pacientes: dict[int, dict] = {}
         self._citas: dict[int, dict] = {}
         self._bloqueos: dict[int, dict] = {}
+        self._contactos: dict[int, dict] = {}
 
     # ------------------------------------------------ empresas
     def crear_empresa(self, nombre: str, slug: str, ahora: datetime, datos: dict | None = None) -> dict:
@@ -550,6 +584,110 @@ class AlmacenMemoria:
                 return False
             del self._bloqueos[bloqueo_id]
             return True
+
+    # ------------------------------------------------ tarjetas de clientes (v3.5)
+    def _contacto_mem(self, empresa_id: int, numero: str, ahora: datetime) -> dict:
+        c = next((c for c in self._contactos.values() if c["empresa_id"] == empresa_id and c["numero"] == numero), None)
+        if c is None:
+            id_ = max(self._contactos, default=0) + 1
+            c = {k: None for k in CAMPOS_CONTACTO}
+            c.update(id=id_, empresa_id=empresa_id, numero=numero, nombre="", nombre_agenda="", nombre_perfil="",
+                     en_agenda=False, etapa="potencial", etapa_manual=False, interes="", notas="", resumen="",
+                     sugerencia="", extracto=[], ultimo_de="", mensajes=0, por_clasificar=False, creado=ahora)
+            self._contactos[id_] = c
+        return c
+
+    def anotar_contacto(self, empresa_id: int, numero: str, ahora: datetime, *, fecha: datetime | None = None, de: str = "",
+                        nombre_perfil: str = "", sumar: int = 0, lineas_antes=None, lineas_despues=None,
+                        por_clasificar: bool = False) -> dict:
+        """Crea o pone al día la tarjeta de una persona. Las fechas solo se estiran (nunca se pierde la más vieja)."""
+        with self._lock:
+            c = self._contacto_mem(empresa_id, numero, ahora)
+            if nombre_perfil:
+                c["nombre_perfil"] = nombre_perfil
+            if fecha:
+                c["primer_contacto"] = min(filter(None, (c["primer_contacto"], fecha)))
+                if not c["ultimo_contacto"] or fecha >= c["ultimo_contacto"]:
+                    c["ultimo_contacto"], c["ultimo_de"] = fecha, de or c["ultimo_de"]
+            c["mensajes"] += int(sumar or 0)
+            if lineas_antes or lineas_despues:
+                c["extracto"] = ([list(x) for x in lineas_antes or []] + c["extracto"]
+                                 + [list(x) for x in lineas_despues or []])[-LINEAS_EXTRACTO:]
+            if por_clasificar:
+                c["por_clasificar"] = True
+            return copy.deepcopy(c)
+
+    def agenda_contacto(self, empresa_id: int, numero: str, nombre: str, en_agenda: bool, ahora: datetime) -> dict:
+        with self._lock:
+            c = self._contacto_mem(empresa_id, numero, ahora)
+            c["nombre_agenda"], c["en_agenda"] = (nombre if en_agenda else ""), bool(en_agenda)
+            return copy.deepcopy(c)
+
+    def contacto(self, empresa_id: int, contacto_id: int) -> dict | None:
+        with self._lock:
+            c = self._contactos.get(contacto_id)
+            return copy.deepcopy(c) if c and c["empresa_id"] == empresa_id else None
+
+    def contacto_por_numero(self, empresa_id: int, numero: str) -> dict | None:
+        with self._lock:
+            return next((copy.deepcopy(c) for c in self._contactos.values()
+                         if c["empresa_id"] == empresa_id and c["numero"] == numero), None)
+
+    def contactos(self, empresa_id: int, etapa: str = "", buscar: str = "", con_chat: bool = True, limite: int = 300) -> list[dict]:
+        with self._lock:
+            texto = (buscar or "").strip().casefold()
+            propios = [copy.deepcopy(c) for c in self._contactos.values() if c["empresa_id"] == empresa_id
+                       and (not etapa or c["etapa"] == etapa) and (not con_chat or c["ultimo_contacto"])
+                       and (not texto or texto in c["numero"] or any(texto in (c[k] or "").casefold()
+                                                                    for k in ("nombre", "nombre_agenda", "nombre_perfil", "interes", "notas")))]
+            propios.sort(key=lambda c: (c["ultimo_contacto"] is not None, c["ultimo_contacto"] or c["creado"], c["id"]), reverse=True)
+            return propios[:limite]
+
+    def contar_contactos(self, empresa_id: int) -> dict:
+        with self._lock:
+            cuenta: dict = {}
+            for c in self._contactos.values():
+                if c["empresa_id"] == empresa_id and c["ultimo_contacto"]:
+                    cuenta[c["etapa"]] = cuenta.get(c["etapa"], 0) + 1
+            return cuenta
+
+    def actualizar_contacto(self, empresa_id: int, contacto_id: int, cambios: dict) -> dict | None:
+        with self._lock:
+            c = self._contactos.get(contacto_id)
+            if not c or c["empresa_id"] != empresa_id:
+                return None
+            c.update({k: copy.deepcopy(v) for k, v in cambios.items() if k in EDITABLES_CONTACTO})
+            return copy.deepcopy(c)
+
+    def contactos_por_clasificar(self, empresa_id: int, limite: int = 10) -> list[dict]:
+        with self._lock:
+            propios = [copy.deepcopy(c) for c in self._contactos.values()
+                       if c["empresa_id"] == empresa_id and c["por_clasificar"] and c["extracto"]]
+            propios.sort(key=lambda c: (c["ultimo_contacto"] or c["creado"]), reverse=True)
+            return propios[:limite]
+
+    def borrar_contacto(self, empresa_id: int, contacto_id: int) -> bool:
+        with self._lock:
+            c = self._contactos.get(contacto_id)
+            if not c or c["empresa_id"] != empresa_id:
+                return False
+            del self._contactos[contacto_id]
+            return True
+
+    def citas_por_telefono(self, empresa_id: int, ahora: datetime) -> dict:
+        """{teléfono: {"atendidas": n, "proximas": n}} para saber quién ya es cliente."""
+        with self._lock:
+            cuenta: dict = {}
+            for cita in self._citas.values():
+                p = self._pacientes.get(cita["paciente_id"]) or {}
+                if cita["empresa_id"] != empresa_id or not p.get("telefono"):
+                    continue
+                fila = cuenta.setdefault(p["telefono"], {"atendidas": 0, "proximas": 0})
+                if cita["estado"] == "atendida":
+                    fila["atendidas"] += 1
+                elif cita["estado"] in ESTADOS_PROXIMOS and cita["inicio"] > ahora:
+                    fila["proximas"] += 1
+            return cuenta
 
 
 class AlmacenPostgres:
@@ -892,6 +1030,110 @@ class AlmacenPostgres:
     def borrar_bloqueo(self, empresa_id: int, bloqueo_id: int) -> bool:
         return self._con(lambda con: con.execute("DELETE FROM bloqueos WHERE empresa_id = %s AND id = %s",
                                                  (empresa_id, bloqueo_id)).rowcount) > 0
+
+
+    # ------------------------------------------------ tarjetas de clientes (v3.5)
+    _SELECT_CONTACTO = "SELECT " + ", ".join(CAMPOS_CONTACTO) + " FROM contactos"
+
+    @staticmethod
+    def _contacto_de_fila(fila) -> dict:
+        c = dict(zip(CAMPOS_CONTACTO, fila))
+        c["extracto"] = list(c.get("extracto") or [])
+        return c
+
+    def anotar_contacto(self, empresa_id: int, numero: str, ahora: datetime, *, fecha: datetime | None = None, de: str = "",
+                        nombre_perfil: str = "", sumar: int = 0, lineas_antes=None, lineas_despues=None,
+                        por_clasificar: bool = False) -> dict:
+        """Crea o pone al día la tarjeta de una persona. Las fechas solo se estiran (nunca se pierde la más vieja)."""
+        from psycopg.types.json import Jsonb
+
+        antes = Jsonb([list(x) for x in lineas_antes or []])
+        despues = Jsonb([list(x) for x in lineas_despues or []])
+        fila = self._uno(
+            "INSERT INTO contactos (empresa_id, numero, nombre_perfil, primer_contacto, ultimo_contacto, ultimo_de, mensajes, "
+            "  extracto, por_clasificar, creado) "
+            "VALUES (%(e)s, %(n)s, %(perfil)s, %(f)s, %(f)s, CASE WHEN %(f)s::timestamptz IS NULL THEN '' ELSE %(de)s END, %(sumar)s, "
+            "  (SELECT COALESCE(jsonb_agg(x ORDER BY i), '[]'::jsonb) FROM (SELECT x, i FROM jsonb_array_elements(%(antes)s || %(despues)s) "
+            "   WITH ORDINALITY AS t(x, i) ORDER BY i DESC LIMIT %(max)s) u), %(pc)s, %(ahora)s) "
+            "ON CONFLICT (empresa_id, numero) DO UPDATE SET "
+            "  nombre_perfil = CASE WHEN %(perfil)s <> '' THEN %(perfil)s ELSE contactos.nombre_perfil END, "
+            "  primer_contacto = LEAST(contactos.primer_contacto, %(f)s), "
+            "  ultimo_de = CASE WHEN %(f)s::timestamptz IS NOT NULL AND (contactos.ultimo_contacto IS NULL "
+            "    OR %(f)s >= contactos.ultimo_contacto) AND %(de)s <> '' THEN %(de)s ELSE contactos.ultimo_de END, "
+            "  ultimo_contacto = GREATEST(contactos.ultimo_contacto, %(f)s), "
+            "  mensajes = contactos.mensajes + %(sumar)s, "
+            "  extracto = CASE WHEN jsonb_array_length(%(antes)s || %(despues)s) = 0 THEN contactos.extracto ELSE "
+            "    (SELECT COALESCE(jsonb_agg(x ORDER BY i), '[]'::jsonb) FROM (SELECT x, i FROM jsonb_array_elements("
+            "      %(antes)s || contactos.extracto || %(despues)s) WITH ORDINALITY AS t(x, i) ORDER BY i DESC LIMIT %(max)s) u) END, "
+            "  por_clasificar = contactos.por_clasificar OR %(pc)s "
+            "RETURNING " + ", ".join(CAMPOS_CONTACTO),
+            {"e": empresa_id, "n": numero, "perfil": nombre_perfil or "", "f": fecha, "de": de or "", "sumar": int(sumar or 0),
+             "antes": antes, "despues": despues, "max": LINEAS_EXTRACTO, "pc": bool(por_clasificar), "ahora": ahora})
+        return self._contacto_de_fila(fila)
+
+    def agenda_contacto(self, empresa_id: int, numero: str, nombre: str, en_agenda: bool, ahora: datetime) -> dict:
+        nombre = nombre if en_agenda else ""
+        fila = self._uno(
+            "INSERT INTO contactos (empresa_id, numero, nombre_agenda, en_agenda, creado) VALUES (%s, %s, %s, %s, %s) "
+            "ON CONFLICT (empresa_id, numero) DO UPDATE SET nombre_agenda = EXCLUDED.nombre_agenda, en_agenda = EXCLUDED.en_agenda "
+            "RETURNING " + ", ".join(CAMPOS_CONTACTO), (empresa_id, numero, nombre, bool(en_agenda), ahora))
+        return self._contacto_de_fila(fila)
+
+    def contacto(self, empresa_id: int, contacto_id: int) -> dict | None:
+        fila = self._uno(self._SELECT_CONTACTO + " WHERE empresa_id = %s AND id = %s", (empresa_id, contacto_id))
+        return self._contacto_de_fila(fila) if fila else None
+
+    def contacto_por_numero(self, empresa_id: int, numero: str) -> dict | None:
+        fila = self._uno(self._SELECT_CONTACTO + " WHERE empresa_id = %s AND numero = %s", (empresa_id, numero))
+        return self._contacto_de_fila(fila) if fila else None
+
+    def contactos(self, empresa_id: int, etapa: str = "", buscar: str = "", con_chat: bool = True, limite: int = 300) -> list[dict]:
+        filtros, params = ["empresa_id = %s"], [empresa_id]
+        if etapa:
+            filtros.append("etapa = %s")
+            params.append(etapa)
+        if con_chat:
+            filtros.append("ultimo_contacto IS NOT NULL")
+        texto = (buscar or "").strip()
+        if texto:
+            filtros.append("(numero LIKE %s OR nombre ILIKE %s OR nombre_agenda ILIKE %s OR nombre_perfil ILIKE %s "
+                           "OR interes ILIKE %s OR notas ILIKE %s)")
+            params += [f"%{texto}%"] * 6
+        filas = self._todos(self._SELECT_CONTACTO + " WHERE " + " AND ".join(filtros)
+                            + " ORDER BY ultimo_contacto DESC NULLS LAST, id DESC LIMIT %s", (*params, limite))
+        return [self._contacto_de_fila(f) for f in filas]
+
+    def contar_contactos(self, empresa_id: int) -> dict:
+        filas = self._todos("SELECT etapa, count(*) FROM contactos WHERE empresa_id = %s AND ultimo_contacto IS NOT NULL "
+                            "GROUP BY etapa", (empresa_id,))
+        return {etapa: n for etapa, n in filas}
+
+    def actualizar_contacto(self, empresa_id: int, contacto_id: int, cambios: dict) -> dict | None:
+        from psycopg.types.json import Jsonb
+
+        cambios = {k: (Jsonb(v) if k == "extracto" else v) for k, v in cambios.items() if k in EDITABLES_CONTACTO}
+        if not cambios:
+            return self.contacto(empresa_id, contacto_id)
+        fila = self._uno(f"UPDATE contactos SET {', '.join(f'{k} = %s' for k in cambios)} WHERE empresa_id = %s AND id = %s "
+                         "RETURNING " + ", ".join(CAMPOS_CONTACTO), (*cambios.values(), empresa_id, contacto_id))
+        return self._contacto_de_fila(fila) if fila else None
+
+    def contactos_por_clasificar(self, empresa_id: int, limite: int = 10) -> list[dict]:
+        filas = self._todos(self._SELECT_CONTACTO + " WHERE empresa_id = %s AND por_clasificar AND jsonb_array_length(extracto) > 0 "
+                            "ORDER BY ultimo_contacto DESC NULLS LAST, id DESC LIMIT %s", (empresa_id, limite))
+        return [self._contacto_de_fila(f) for f in filas]
+
+    def borrar_contacto(self, empresa_id: int, contacto_id: int) -> bool:
+        return self._con(lambda con: con.execute("DELETE FROM contactos WHERE empresa_id = %s AND id = %s",
+                                                 (empresa_id, contacto_id)).rowcount) > 0
+
+    def citas_por_telefono(self, empresa_id: int, ahora: datetime) -> dict:
+        filas = self._todos(
+            "SELECT p.telefono, count(*) FILTER (WHERE c.estado = 'atendida'), "
+            "count(*) FILTER (WHERE c.estado = ANY(%s) AND c.inicio > %s) "
+            "FROM citas c JOIN pacientes p ON p.id = c.paciente_id WHERE c.empresa_id = %s AND p.telefono <> '' GROUP BY p.telefono",
+            (list(ESTADOS_PROXIMOS), ahora, empresa_id))
+        return {tel: {"atendidas": a, "proximas": pr} for tel, a, pr in filas}
 
 
 def crear_almacen(config):

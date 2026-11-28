@@ -160,6 +160,8 @@ El bot responde en el número del WhatsApp Business del negocio y la dueña sigu
 | 3441061 | Listas automáticas activadas | En la app: Herramientas para la empresa → Listas → apagar «Listas automáticas» |
 | 3441075 | Verificación en dos pasos activada | En la app: Ajustes → Cuenta → Verificación en dos pasos → Desactivar (se puede reactivar al terminar) |
 | 3441077 | Meta todavía no deja conectar el número | Seguir usándolo en la app unos días y volver a intentar |
+| 3441106 | Listas automáticas (eventos automáticos) activadas | En la app: Herramientas para la empresa → Listas → apagar «Listas automáticas». En Business Suite → Cuentas de WhatsApp → el número → apagar «Identifica automáticamente pedidos…» |
+| 3441128 | La app y el WhatsApp están en el mismo portafolio (pasa con un negocio que es dueño de su propia app) | El celular ya quedó conectado. En Business Suite → Usuarios del sistema → el usuario del bot → Asignar activos → la cuenta de WhatsApp con control total. Después, en el panel, «Conectar con el token del sistema» con el id de la cuenta y del número (Administrador de WhatsApp → Números de teléfono) (C-26, D-46) |
 
 **Qué cambia en el celular:** se apagan los mensajes temporales, los de «ver una vez», la ubicación en tiempo real y las listas de difusión; los grupos no pasan al bot; se desconectan los dispositivos vinculados y **WhatsApp para Windows no funciona**; hay que abrir la app del celular al menos cada 14 días. Si Meta desconecta el número, la Actividad lo dice con el motivo y la pantalla lo muestra como desconectado.
 

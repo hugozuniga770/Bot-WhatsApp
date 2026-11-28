@@ -325,3 +325,59 @@ def test_RF28_archivos_y_campos_de_reserva_se_guardan(almacen_contrato, dos, aho
     assert (c["adelanto_pedido"], c["reserva_vence"], c["comprobante_id"]) == (125.0, ahora + timedelta(hours=2), None)
     c = almacen_contrato.actualizar_cita(a["id"], c["id"], {"estado": "por_revisar", "comprobante_id": aid, "reserva_vence": None}, ahora)
     assert (c["estado"], c["comprobante_id"], c["reserva_vence"]) == ("por_revisar", aid, None)
+
+
+# ------------------------------------------------------------------ v3.5: tarjetas de clientes (BOT-RF-40)
+def test_RF40_tarjetas_se_crean_una_vez_y_solo_estiran_sus_fechas(almacen_contrato, dos, ahora):
+    a, b = dos
+    viejo, nuevo = ahora - timedelta(days=30), ahora
+    t = almacen_contrato.anotar_contacto(a["id"], CLIENTE, ahora, fecha=nuevo, de="cliente", nombre_perfil="Ana", sumar=1,
+                                         lineas_despues=[("cliente", "Hola")], por_clasificar=True)
+    assert (t["etapa"], t["mensajes"], t["extracto"], t["por_clasificar"]) == ("potencial", 1, [["cliente", "Hola"]], True)
+    # El historial (más viejo) llega después: la primera fecha baja y sus textos van antes
+    t = almacen_contrato.anotar_contacto(a["id"], CLIENTE, ahora, fecha=viejo, de="negocio", sumar=5,
+                                         lineas_antes=[("cliente", "Hace un mes"), ("negocio", "Respuesta vieja")])
+    assert (t["primer_contacto"], t["ultimo_contacto"], t["ultimo_de"], t["mensajes"]) == (viejo, nuevo, "cliente", 6)
+    assert t["extracto"] == [["cliente", "Hace un mes"], ["negocio", "Respuesta vieja"], ["cliente", "Hola"]]
+    assert t["nombre_perfil"] == "Ana"  # sin nombre nuevo, no se borra
+    # Solo quedan los últimos 12 textos
+    t = almacen_contrato.anotar_contacto(a["id"], CLIENTE, ahora, lineas_despues=[("bot", f"r{i}") for i in range(15)])
+    assert len(t["extracto"]) == 12 and t["extracto"][-1] == ["bot", "r14"] and t["extracto"][0] == ["bot", "r3"]
+    # La otra empresa no la ve
+    assert almacen_contrato.contacto_por_numero(b["id"], CLIENTE) is None
+    assert almacen_contrato.contacto(b["id"], t["id"]) is None
+
+
+def test_RF40_agenda_lista_filtros_cuenta_y_borrado(almacen_contrato, dos, ahora):
+    a, _ = dos
+    ana = almacen_contrato.anotar_contacto(a["id"], CLIENTE, ahora, fecha=ahora, nombre_perfil="Ana",
+                                           lineas_despues=[("cliente", "Precio")], por_clasificar=True)
+    almacen_contrato.agenda_contacto(a["id"], "59170000088", "Tía Marta", True, ahora)
+    almacen_contrato.agenda_contacto(a["id"], CLIENTE, "Ana Pérez", True, ahora)
+    viejo = almacen_contrato.anotar_contacto(a["id"], "59170000099", ahora, fecha=ahora - timedelta(days=3), nombre_perfil="Juan")
+    # Solo aparecen quienes conversaron, la más reciente primero
+    assert [c["numero"] for c in almacen_contrato.contactos(a["id"])] == [CLIENTE, "59170000099"]
+    assert len(almacen_contrato.contactos(a["id"], con_chat=False)) == 3
+    assert [c["numero"] for c in almacen_contrato.contactos(a["id"], buscar="pérez")] == [CLIENTE]
+    assert almacen_contrato.contacto_por_numero(a["id"], CLIENTE)["nombre_agenda"] == "Ana Pérez"
+    almacen_contrato.agenda_contacto(a["id"], CLIENTE, "", False, ahora)  # la borró de su agenda
+    assert not almacen_contrato.contacto_por_numero(a["id"], CLIENTE)["en_agenda"]
+    # Cambios de la dueña y de la IA
+    almacen_contrato.actualizar_contacto(a["id"], viejo["id"], {"etapa": "familia", "etapa_manual": True, "notas": "Primo"})
+    assert almacen_contrato.contactos(a["id"], etapa="familia")[0]["notas"] == "Primo"
+    assert almacen_contrato.contar_contactos(a["id"]) == {"potencial": 1, "familia": 1}
+    assert [c["id"] for c in almacen_contrato.contactos_por_clasificar(a["id"])] == [ana["id"]]
+    almacen_contrato.actualizar_contacto(a["id"], ana["id"], {"por_clasificar": False, "clasificado": ahora, "extracto": []})
+    assert almacen_contrato.contactos_por_clasificar(a["id"]) == []
+    assert almacen_contrato.contacto(a["id"], ana["id"])["extracto"] == []
+    assert almacen_contrato.borrar_contacto(a["id"], viejo["id"]) and almacen_contrato.contacto(a["id"], viejo["id"]) is None
+
+
+def test_RF41_citas_por_telefono_cuenta_atendidas_y_proximas(almacen_contrato, dos, ahora):
+    a, _ = dos
+    p = almacen_contrato.crear_paciente(a["id"], "Ana", CLIENTE, ahora)
+    for dias, estado in ((-10, "atendida"), (-3, "atendida"), (2, "confirmada"), (-1, "cancelada")):
+        inicio = ahora + timedelta(days=dias)
+        almacen_contrato.crear_cita(a["id"], {"paciente_id": p["id"], "inicio": inicio, "fin": inicio + timedelta(minutes=30),
+                                              "estado": estado}, ahora)
+    assert almacen_contrato.citas_por_telefono(a["id"], ahora) == {CLIENTE: {"atendidas": 2, "proximas": 1}}

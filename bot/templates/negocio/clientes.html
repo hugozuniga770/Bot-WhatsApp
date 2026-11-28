@@ -1,0 +1,59 @@
+{% extends "negocio/_base.html" %}
+{% block titulo %}Clientes · {{ g.empresa.nombre }}{% endblock %}
+{% block contenido %}
+<h1>Clientes</h1>
+<p class="suave chico">Una tarjeta por cada persona que escribió al WhatsApp. La IA las ordena con los últimos mensajes y la agenda marca como cliente a quien ya vino; tú puedes cambiar cualquiera.</p>
+
+<nav class="filtros-etapa" aria-label="Filtrar por etapa">
+  <a href="{{ url_for('negocio.clientes', q=buscar or None) }}" {% if not etapa %}aria-current="page"{% endif %}>Todos <span class="contador">{{ total }}</span></a>
+  {% for clave, nombre, n in etapas %}
+  <a class="etapa-{{ clave }}" href="{{ url_for('negocio.clientes', etapa=clave, q=buscar or None) }}" {% if etapa == clave %}aria-current="page"{% endif %}>{{ nombre }} <span class="contador">{{ n }}</span></a>
+  {% endfor %}
+</nav>
+
+<form method="get" class="buscador" role="search">
+  {% if etapa %}<input type="hidden" name="etapa" value="{{ etapa }}">{% endif %}
+  <label for="q">Buscar por nombre, número, interés o nota</label>
+  <div class="copiable">
+    <input id="q" name="q" type="search" value="{{ buscar }}" autocomplete="off">
+    <button class="boton" type="submit">Buscar</button>
+  </div>
+</form>
+
+{% if tarjetas %}
+<ul class="tarjetas-clientes">
+  {% for t in tarjetas %}
+  <li class="tarjeta-cliente etapa-{{ t.etapa_visible }}">
+    <a class="tarjeta-enlace" href="{{ url_for('negocio.cliente', cid=t.id) }}">
+      <span class="tarjeta-cabeza">
+        <strong>{{ t.nombre_visible or (t.numero | telefono) }}</strong>
+        <span class="chip-etapa">{{ t.etapa_visible | etapa }}</span>
+      </span>
+      {% if t.nombre_visible %}<span class="suave chico">{{ t.numero | telefono }}</span>{% endif %}
+      {% if t.interes %}<span class="tarjeta-interes">{{ t.interes }}</span>{% endif %}
+      {% if t.resumen %}<span class="chico">{{ t.resumen }}</span>{% endif %}
+      <span class="tarjeta-pie suave chico">
+        {{ hace(t.ultimo_contacto) | capitalize }}{% if t.ultimo_texto %} · {{ t.ultimo_texto }}{% endif %}
+        {% if t.en_agenda %} · 📇 en tu agenda{% endif %}
+        {% if t.citas_atendidas %} · {{ t.citas_atendidas }} cita{{ 's' if t.citas_atendidas != 1 }}{% endif %}
+        {% if t.citas_proximas %} · 📅 cita próxima{% endif %}
+        {% if t.etapa_manual %} · ✋ elegido por ti{% endif %}
+      </span>
+    </a>
+    {% if t.sugerencia and not t.etapa_manual %}
+    <form method="post" action="{{ url_for('negocio.etapa_cliente', cid=t.id) }}" class="sugerencia">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="etapa" value="{{ t.sugerencia }}">
+      <input type="hidden" name="volver" value="{{ request.full_path }}">
+      <span class="chico">La IA cree que es {{ 'familia o amigo' if t.sugerencia == 'familia' else 'proveedor u otro' }}.</span>
+      <button class="boton texto chico" type="submit">Marcar así (el bot no le responde)</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if tarjetas | length >= 300 %}<p class="suave chico">Se muestran las 300 conversaciones más recientes. Busca para encontrar a alguien en particular.</p>{% endif %}
+{% else %}
+<p class="suave">{% if buscar %}Nadie coincide con «{{ buscar }}».{% elif etapa %}No hay nadie en esta etapa.{% else %}Todavía no hay tarjetas. Aparecen solas cuando alguien escribe al WhatsApp, y con el historial de chats al conectar el WhatsApp Business.{% endif %}</p>
+{% endif %}
+{% endblock %}

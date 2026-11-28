@@ -83,6 +83,7 @@ def registrar_filtros(app):
     app.jinja_env.filters.update(fecha_anio=fecha_anio, dinero=dinero, tokens=tokens, fecha=fecha, telefono=telefono, duracion=duracion,
                                  hora=hora, dia_local=dia_local, dia_largo=dia_largo, bs=reglas.bolivianos,
                                  estado_cita=lambda e: reglas.ESTADOS_CITA.get(e, e),
+                                 etapa=lambda e: reglas.ETAPAS.get(e, e),
                                  mes_largo=lambda m: MESES_LARGOS[m - 1])
 
     @app.context_processor

@@ -271,3 +271,36 @@ table.mes { width: 100%; border-collapse: collapse; table-layout: fixed; margin-
 img.comprobante { display: block; max-width: 100%; max-height: 70vh; border-radius: var(--radio-chico); border: 1px solid var(--linea); margin: .6rem 0; }
 img.comprobante.qr { max-width: 220px; }
 .opcion-sola { display: flex; align-items: center; gap: .5rem; font-weight: 700; }
+
+/* ---------- Tarjetas de clientes (v3.5) ---------- */
+.filtros-etapa { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; }
+.filtros-etapa a { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .7rem; border-radius: 999px;
+  background: var(--superficie); border: 1px solid var(--linea); color: var(--tinta); text-decoration: none; font-size: .9rem; }
+.filtros-etapa a[aria-current="page"] { background: var(--tinta); color: var(--superficie); border-color: var(--tinta); }
+.tarjetas-clientes { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: .75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.tarjeta-cliente { --color-etapa: var(--pendiente); background: var(--superficie); border: 1px solid var(--linea);
+  border-left: 5px solid var(--color-etapa); border-radius: var(--radio); padding: .8rem .9rem; display: grid; gap: .45rem; }
+.tarjeta-cliente.grande { padding: 1.1rem 1.2rem; }
+.tarjeta-cliente.grande h1 { margin: 0; }
+.tarjeta-enlace { display: grid; gap: .25rem; color: inherit; text-decoration: none; }
+.tarjeta-enlace:hover strong, .tarjeta-enlace:focus-visible strong { text-decoration: underline; }
+.tarjeta-cabeza { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
+.tarjeta-cabeza strong { overflow-wrap: anywhere; }
+.chip-etapa { font-size: .78rem; font-weight: 700; padding: .15rem .55rem; border-radius: 999px; white-space: nowrap;
+  background: color-mix(in srgb, var(--color-etapa) 18%, var(--superficie)); color: var(--tinta); }
+.tarjeta-interes { font-weight: 700; color: var(--tajibo-oscuro); }
+.tarjeta-pie { line-height: 1.4; }
+.tarjeta-cliente .sugerencia { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding-top: .4rem; border-top: 1px dashed var(--linea); }
+.etapa-potencial { --color-etapa: var(--atencion); }
+.etapa-cliente { --color-etapa: var(--ok); }
+.etapa-frecuente { --color-etapa: var(--tajibo); }
+.etapa-no_interesado { --color-etapa: var(--falla); }
+.etapa-familia { --color-etapa: #6C63C7; }
+.etapa-otro { --color-etapa: var(--pendiente); }
+.filtros-etapa a.etapa-potencial .contador, .filtros-etapa a.etapa-cliente .contador, .filtros-etapa a.etapa-frecuente .contador,
+.filtros-etapa a.etapa-no_interesado .contador, .filtros-etapa a.etapa-familia .contador, .filtros-etapa a.etapa-otro .contador {
+  background: color-mix(in srgb, var(--color-etapa) 25%, var(--superficie)); color: var(--tinta); }
+.extracto { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .4rem; }
+.extracto li { padding: .5rem .7rem; border-radius: var(--radio-chico); background: var(--hundido); max-width: 85%; overflow-wrap: anywhere; }
+.extracto li.de-negocio, .extracto li.de-bot { justify-self: end; background: color-mix(in srgb, var(--ok) 14%, var(--superficie)); }

@@ -84,6 +84,18 @@
     <ul class="chequeos" id="pasos-coexistencia"></ul>
   </div>
   <p class="suave chico"><strong>Nunca</strong> uses «Agregar número de teléfono» en Meta con el número del negocio: eso lo saca de la app del celular. Este botón no lo hace.</p>
+  <details {% if x.estado == 'sin_conectar' %}open{% endif %}>
+    <summary>¿Meta dijo que la cuenta está en el mismo portafolio de la app (error 3441128)?</summary>
+    <p class="suave chico">Pasa cuando la app de Meta y el WhatsApp son del mismo portafolio: el celular ya quedó conectado, pero la ventana no lo «comparte». El bot usa entonces su token de WhatsApp (el del usuario del sistema, que tiene que tener asignada esa cuenta de WhatsApp con control total). Los identificadores están en el Administrador de WhatsApp → Números de teléfono.</p>
+    <form method="post" action="{{ url_for('panel.coexistencia_mismo_portafolio', eid=e.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <div class="campo"><label for="waba_id">Identificador de la cuenta de WhatsApp</label>
+        <input id="waba_id" name="waba_id" inputmode="numeric" autocomplete="off" required pattern="\d{6,25}" value="{{ x.waba_id }}"></div>
+      <div class="campo"><label for="phone_number_id">Identificador del número (opcional)</label>
+        <input id="phone_number_id" name="phone_number_id" inputmode="numeric" autocomplete="off" pattern="\d{6,25}"></div>
+      <div class="acciones"><button class="boton" type="submit">Conectar con el token del sistema</button></div>
+    </form>
+  </details>
 </section>
 
 {% if prueba.phone_number_id and x.estado != 'sin_conectar' %}
