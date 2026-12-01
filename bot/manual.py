@@ -6,6 +6,8 @@ precios, horario...) se llena desde el panel o desde el enlace de alta.
 """
 from string import Template
 
+from . import reglas
+
 # (campo, titulo en el manual, ayuda en el formulario)
 CAMPOS_NEGOCIO = (
     ("rubro", "Qué vendemos o qué servicio damos", "Ejemplo: venta de ropa para niños y uniformes escolares."),
@@ -25,6 +27,12 @@ def componer(plantilla: str, empresa: dict) -> str:
     bloques = []
     for campo, titulo, _ in CAMPOS_NEGOCIO:
         valor = (empresa.get("info") or {}).get(campo, "").strip()
+        if campo == "horario":
+            # v3.8.2: el horario que la dueña (o su asesor) carga en la agenda manda sobre el texto
+            agenda = reglas.texto_horario(empresa.get("agenda") or {})
+            if agenda:
+                valor = (f"Horario cargado en la agenda del negocio (es el vigente; si algo de abajo lo contradice, vale este):\n{agenda}"
+                         + (f"\n\n{valor}" if valor else ""))
         bloques.append(f"## {titulo}\n{valor if valor else 'Sin información. Si preguntan, di que ' + dueno + ' le confirmará.'}")
     from .aprendizaje import seccion_manual
     extra = (empresa.get("instrucciones_extra") or "").strip()

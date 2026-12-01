@@ -193,3 +193,15 @@ def test_RF53_otro_error_400_no_se_esconde():
     error = anthropic.BadRequestError("messages: vacío", response=httpx.Response(400, request=pedido), body=None)
     with pytest.raises(anthropic.BadRequestError):
         Asistente("k", "claude-sonnet-5-5", "manual", cliente=ClienteFalso(errores=[error])).responder([{"role": "user", "content": "Hola"}])
+
+
+def test_RF55_el_horario_de_la_agenda_entra_al_manual_y_manda_sobre_el_texto():
+    from bot import manual
+    agenda = {"turnos": [{"dia": 3, "desde": "18:30", "hasta": "22:00", "sede": "Top Center"},
+                         {"dia": 0, "desde": "18:30", "hasta": "22:00", "sede": "Top Center"}]}
+    texto = reglas.texto_horario(agenda)
+    assert texto.splitlines()[0] == "- lunes: 18:30 a 22:00 (Top Center)" and "- jueves:" in texto
+    assert "No atiende: martes, miércoles, viernes, sábado, domingo." in texto
+    m = manual.componer("$info", {"info": {"horario": "lunes, martes y miércoles"}, "agenda": agenda})
+    assert m.index("Horario cargado en la agenda") < m.index("lunes, martes y miércoles")
+    assert reglas.texto_horario({}) == "" and "agenda" not in manual.componer("$info", {"info": {"horario": "x"}})

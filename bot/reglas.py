@@ -695,6 +695,23 @@ ESTADOS_CITA = {
 ESTADOS_QUE_OCUPAN = ("pendiente_pago", "por_revisar", "confirmada", "atendida", "no_asistio")
 METODOS_PAGO = ("efectivo", "qr", "transferencia", "otro")
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+
+def texto_horario(agenda: dict) -> str:
+    """v3.8.2: el horario semanal de la agenda (pestaña Horario del panel del negocio), en palabras.
+
+    Una línea por día, con los tramos y la sede: «- lunes: 18:30 a 22:00 (Top Center)»."""
+    por_dia: dict[int, list[str]] = {}
+    for t in sorted((agenda or {}).get("turnos") or [], key=lambda x: (x.get("dia", 9), x.get("desde", ""))):
+        if t.get("dia") not in range(7) or not t.get("desde") or not t.get("hasta"):
+            continue
+        sede = f" ({t['sede']})" if t.get("sede") else ""
+        por_dia.setdefault(t["dia"], []).append(f"{t['desde']} a {t['hasta']}{sede}")
+    lineas = [f"- {DIAS[d]}: {', '.join(tramos)}" for d, tramos in sorted(por_dia.items())]
+    sin = [DIAS[d] for d in range(7) if d not in por_dia]
+    if lineas and sin:
+        lineas.append(f"- No atiende: {', '.join(sin)}.")
+    return "\n".join(lineas)
 ROLES = {"dueno": "Dueña o dueño", "asistente": "Asistente"}
 DURACION_POR_DEFECTO = 30
 
