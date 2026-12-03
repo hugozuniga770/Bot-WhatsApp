@@ -146,7 +146,7 @@ def test_RF01_haiku_va_sin_razonamiento_y_sonnet_responde_sin_pensar_antes_y_con
     Asistente("k", "claude-sonnet-5-5", "manual", cliente=cliente).responder([{"role": "user", "content": "Hola"}])
     # Entonces Haiku va sin razonamiento; Sonnet (que no deja apagarlo) piensa solo entre herramientas, con
     # esfuerzo bajo y margen de tokens para el razonamiento; y se cuentan los tokens (v3.8)
-    assert cliente.pedidos[0]["thinking"] == {"type": "disabled"} and cliente.pedidos[0]["max_tokens"] == 600
+    assert cliente.pedidos[0]["thinking"] == {"type": "adaptive"} and cliente.pedidos[0]["output_config"] == {"effort": "low"}
     assert cliente.pedidos[1]["thinking"] == {"type": "between_tools"} and cliente.pedidos[1]["output_config"] == {"effort": "low"}
     assert cliente.pedidos[1]["max_tokens"] >= 2000
     assert (r.texto, r.entrada, r.salida) == ("Hola", 10, 2)

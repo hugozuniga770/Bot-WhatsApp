@@ -39,12 +39,12 @@ def _bloque(b) -> dict | None:
 
 
 class Asistente:
-    def __init__(self, api_key: str, modelo: str, instrucciones: str, max_tokens: int = 600, cliente=None):
+    def __init__(self, api_key: str, modelo: str, instrucciones: str, max_tokens: int = 600, cliente=None, razonar: bool = True):
         self._cliente = cliente or Anthropic(api_key=api_key, timeout=30.0, max_retries=2)
         self._modelo = modelo
         self._instrucciones = instrucciones
-        self._max_tokens = tokens_maximos(modelo, max_tokens)
-        self._opciones = opciones_de_modelo(modelo)
+        self._max_tokens = tokens_maximos(modelo, max_tokens, razonar)
+        self._opciones = opciones_de_modelo(modelo, razonar)
         self._cache = {"type": "ephemeral", "ttl": "1h"}
 
     def _crear(self, mensajes: list[dict], pedido: dict):

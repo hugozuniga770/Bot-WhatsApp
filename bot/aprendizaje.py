@@ -16,10 +16,14 @@ MAX_DATOS = 40
 
 SISTEMA = """
 
-# Ahora no respondes a un cliente
-Te paso preguntas de clientes y cómo respondió {dueno} a mano. Saca SOLO datos generales que sirvan para responder a otros clientes: precios, qué incluye un servicio, cómo trabaja, indicaciones antes o después de un tratamiento, horarios o políticas.
-No incluyas nombres, teléfonos, fechas u horas de una cita, datos de salud de una persona, ni nada personal o de un solo cliente. No repitas lo que ya sabes (está en el manual o en la lista que te paso).
-Responde SOLO con un JSON: {{"datos": ["frase corta y clara", ...]}} (como mucho 5; vacío si no hay nada nuevo)."""
+# Ahora no respondes a un cliente: aprendes de {dueno}
+Te paso conversaciones en las que {dueno} respondió a mano. A veces también va lo que el bot había respondido antes.
+Saca reglas cortas y generales que sirvan para responder mejor a otros clientes, de tres tipos:
+1. Datos: precios, qué incluye un servicio, cómo trabaja, indicaciones, horarios o políticas.
+2. Correcciones: si {dueno} respondió distinto o mejor que el bot (el bot se equivocó, no supo, fue frío o no llevó a la llamada), escribe la regla que el bot debe seguir. Por ejemplo: «Cuando preguntan por X, no digas Y: di Z y ofrece que la doctora la llame».
+3. Forma de hablar: frases o maneras típicas de {dueno} para saludar, dar confianza o cerrar la cita (por ejemplo: «Mira, primero tengo que evaluarte…»). Escríbelas como guía de estilo.
+No incluyas nombres, teléfonos, fechas u horas de una cita, datos de salud de una persona, ni nada personal o de un solo cliente. No repitas lo que ya está en la lista que te paso.
+Responde SOLO con un JSON: {{"datos": ["frase corta y clara", ...]}} (como mucho 6; vacío si no hay nada nuevo)."""
 
 
 def config_de(empresa: dict) -> dict:
@@ -31,7 +35,8 @@ def config_de(empresa: dict) -> dict:
 
 def texto_para_aprender(datos: dict) -> str:
     ya = "\n".join(f"- {x['texto']}" for x in datos["datos"]) or "(nada todavía)"
-    pares = "\n\n".join(f"Cliente: {p['p']}\nRespuesta: {p['r']}" for p in datos["pendientes"])
+    pares = "\n\n".join((f"Cliente: {p['p']}\n" + (f"El bot había respondido: {p['b']}\n" if p.get("b") else "")
+                          + f"Respuesta a mano: {p['r']}") for p in datos["pendientes"])
     return f"Lo que ya aprendiste:\n{ya}\n\nRespuestas nuevas:\n\n{pares}"
 
 
@@ -44,7 +49,7 @@ def leer(texto: str) -> list[str]:
     except (ValueError, AttributeError):
         return []
     salida = []
-    for x in lista[:5]:
+    for x in lista[:6]:
         x = re.sub(r"\s+", " ", str(x or "")).strip()[:240]
         if len(x) >= 8 and not re.search(r"\d{7,}", x):  # nada que parezca un teléfono
             salida.append(x)
@@ -70,5 +75,6 @@ def seccion_manual(empresa: dict) -> str:
     dueno = empresa.get("dueno_nombre") or "la persona a cargo"
     lineas = "\n".join(f"- {d['texto']}" for d in datos)
     return (f"\n# Lo que aprendiste de las respuestas de {dueno}\n"
-            f"Esto lo respondió {dueno} a otros clientes. Si algo contradice la información del negocio de arriba, vale lo de arriba.\n"
+            f"Son datos, correcciones a errores del bot y la forma de hablar de {dueno}, sacados de sus respuestas a otros clientes. "
+            f"Síguelos e imita su forma de hablar. Si algo contradice la información del negocio de arriba, vale lo de arriba.\n"
             f"{lineas}\n")

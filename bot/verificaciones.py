@@ -35,8 +35,8 @@ def verificar_claude(api_key: str, modelo: str, cliente=None) -> Chequeo:
     try:
         cliente = cliente or anthropic.Anthropic(api_key=api_key, timeout=20.0, max_retries=0)
         # Una respuesta cortisima: prueba la llave, el modelo y que haya saldo (cuesta casi nada).
-        cliente.messages.create(model=modelo, max_tokens=tokens_maximos(modelo, 16), messages=[{"role": "user", "content": "Responde: ok"}],
-                                **opciones_de_modelo(modelo))
+        cliente.messages.create(model=modelo, max_tokens=tokens_maximos(modelo, 16, False), messages=[{"role": "user", "content": "Responde: ok"}],
+                                **opciones_de_modelo(modelo, False))
         return c("ok", f"La llave funciona, la cuenta tiene créditos y el modelo {modelo} responde.")
     except anthropic.AuthenticationError:
         return c("falla", "La llave no es válida: está mal copiada o fue borrada. Crea otra en platform.claude.com, en Claves de API.")

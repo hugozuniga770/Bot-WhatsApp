@@ -350,7 +350,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             s = secretos_de(empresa, cifrador)
             # v3.8: ordenar tarjetas y aprender son tareas cortas de fondo: van con el modelo económico
             return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO,
-                             CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")), max_tokens=300)
+                             CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")), max_tokens=300, razonar=False)
 
         def fabrica_economica(empresa):
             # v3.8.3: aprender de las respuestas de la dueña: con el manual (para no repetir) y modelo económico

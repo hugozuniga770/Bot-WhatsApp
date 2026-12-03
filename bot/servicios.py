@@ -494,8 +494,13 @@ class Servicios:
         pregunta = next((m["content"] for m in reversed(historial) if m["role"] == "user"), "")
         if not pregunta:
             return
+        # v3.8.4: si el bot había respondido algo antes, va también: así aprende de sus errores
+        bot = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
+        nuevo = {"p": pregunta[:400], "r": eco.texto[:600], "f": ahora.isoformat()}
+        if bot:
+            nuevo["b"] = bot[:400]
         datos = aprendizaje.config_de(empresa)
-        datos["pendientes"] = (datos["pendientes"] + [{"p": pregunta[:400], "r": eco.texto[:600], "f": ahora.isoformat()}])[-aprendizaje.MAX_PENDIENTES:]
+        datos["pendientes"] = (datos["pendientes"] + [nuevo])[-aprendizaje.MAX_PENDIENTES:]
         self._almacen.actualizar_empresa(empresa["id"], {"aprendido": datos}, ahora)
 
     def aprender(self, empresa: dict, ahora: datetime, minimo: int = 3) -> int:

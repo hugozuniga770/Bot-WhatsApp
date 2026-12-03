@@ -73,3 +73,12 @@ def test_RF50_el_admin_ve_y_borra_lo_aprendido(admin, almacen, empresa, ahora):
     assert [d["texto"] for d in aprendizaje.config_de(almacen.empresa(empresa["id"]))["datos"]] == ["Dato bueno"]
     web.post(f"/panel/empresas/{empresa['id']}/aprendido/borrar", data={"csrf": csrf, "todo": "1"})
     assert aprendizaje.config_de(almacen.empresa(empresa["id"]))["datos"] == []
+
+
+def test_RF57_aprende_de_los_errores_del_bot_y_de_como_habla_la_duena():
+    from bot import aprendizaje as a
+    datos = {"datos": [], "pendientes": [{"p": "¿cuánto cuesta?", "b": "No tenemos ese servicio", "r": "Mira, primero te evalúo y por 250 te hago la primera sesión"}]}
+    texto = a.texto_para_aprender(datos)
+    assert "El bot había respondido: No tenemos ese servicio" in texto and "Respuesta a mano:" in texto
+    assert "Correcciones" in a.SISTEMA and "Forma de hablar" in a.SISTEMA
+    assert len(a.leer('{"datos": ["uno uno uno", "dos dos dos", "tres tres", "cuatro cuatro", "cinco cinco", "seis seis seis", "siete siete"]}')) == 6

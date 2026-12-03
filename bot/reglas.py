@@ -26,7 +26,7 @@ PRECIOS = {
 # 100 respuestas es una estimación con un manual de unos 8.000 tokens sin caché y 150 de respuesta.
 MODELOS = (
     ("claude-sonnet-5-5", "Claude Sonnet 5.5", "Recomendado: entiende bien el contexto y responde rápido."),
-    ("claude-haiku-5-5", "Claude Haiku 5.5", "El más económico; entiende menos el contexto."),
+    ("claude-haiku-5-5", "Claude Haiku 5.5", "El más económico (unas 20 veces menos que Sonnet); piensa antes de responder en los mensajes difíciles."),
     ("claude-opus-5-5", "Claude Opus 5.5", "El más inteligente; cuesta el doble que Sonnet y tarda un poco más."),
 )
 
@@ -56,10 +56,17 @@ MODELOS_SOLO_ESFUERZO = ("claude-opus-5-5",)
 TOKENS_MINIMOS_CON_RAZONAMIENTO = 2000  # el razonamiento cuenta dentro de max_tokens
 
 
-def opciones_de_modelo(modelo: str) -> dict:
-    """Parametros extra para la API segun el modelo."""
+def opciones_de_modelo(modelo: str, razonar: bool = True) -> dict:
+    """Parametros extra para la API segun el modelo.
+
+    v3.8.4: Haiku 5.5 piensa en modo adaptativo con esfuerzo bajo: en los mensajes fáciles responde
+    directo y en los difíciles piensa un poco antes (cuesta casi nada: la salida de Haiku es barata).
+    Las tareas de fondo (ordenar tarjetas) van sin pensar (`razonar=False`).
+    Fuente: platform.claude.com/docs/en/build-with-claude/extended-thinking (consultada el 03/12/2026)."""
     if modelo in MODELOS_SIN_RAZONAMIENTO:
-        return {"thinking": {"type": "disabled"}}
+        if not razonar:
+            return {"thinking": {"type": "disabled"}}
+        return {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}
     if modelo in MODELOS_RAZONAMIENTO_ENTRE_HERRAMIENTAS:
         return {"thinking": {"type": "between_tools"}, "output_config": {"effort": "low"}}
     if modelo in MODELOS_SOLO_ESFUERZO:
@@ -67,9 +74,11 @@ def opciones_de_modelo(modelo: str) -> dict:
     return {}
 
 
-def tokens_maximos(modelo: str, pedidos: int) -> int:
+def tokens_maximos(modelo: str, pedidos: int, razonar: bool = True) -> int:
     """max_tokens para la API: con razonamiento hace falta más margen, aunque la respuesta sea corta."""
-    return pedidos if modelo in MODELOS_SIN_RAZONAMIENTO else max(pedidos, TOKENS_MINIMOS_CON_RAZONAMIENTO)
+    if modelo in MODELOS_SIN_RAZONAMIENTO and not razonar:
+        return pedidos
+    return max(pedidos, TOKENS_MINIMOS_CON_RAZONAMIENTO)
 
 
 # v3.8: lo que queda en el historial cuando el cliente manda algo que no es texto. Claude lo lee
