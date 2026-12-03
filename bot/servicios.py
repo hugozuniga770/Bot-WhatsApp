@@ -105,13 +105,16 @@ class Servicios:
     de esa empresa (con sus llaves ya descifradas). En los tests son dobles."""
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
-                 fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None):
+                 fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None,
+                 fabrica_economica=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
         self._asistente = fabrica_asistente
         # v3.5: la IA que ordena las tarjetas de clientes (un asistente con instrucciones cortas)
         self._clasificador = fabrica_clasificador or fabrica_asistente
+        # v3.8.3: aprender de las respuestas de la dueña va con el modelo económico (con el mismo manual)
+        self._economica = fabrica_economica or fabrica_asistente
         # v3.6: firma las direcciones de las imágenes que arma el bot (/img/<slug>/<id>?f=…)
         self._firmar = firmar
         self._imagenes: dict[tuple, int] = {}  # misma imagen en el mismo día: se reusa
@@ -238,7 +241,12 @@ class Servicios:
                                                                    ejecutar=ejecutar, **fotos)
             except Exception as e:
                 log.exception("Fallo el asistente de %s para %s", empresa.get("slug"), ocultar_numero(msg.numero))
-                self._almacen.registrar_evento(eid, "error", f"Claude no respondió: {e.__class__.__name__}", ahora)
+                if "credit balance" in str(e).lower():
+                    # v3.8.3: sin saldo en Anthropic el bot no puede responder a nadie: que se vea claro
+                    self._almacen.registrar_evento(eid, "error", "Se acabó el crédito de Claude: el bot no puede responder. "
+                                                   "Hay que cargar saldo en platform.claude.com.", ahora)
+                else:
+                    self._almacen.registrar_evento(eid, "error", f"Claude no respondió: {e.__class__.__name__}", ahora)
                 if reglas.normalizar_texto(anterior) != reglas.normalizar_texto(RESPUESTA_ERROR):
                     whatsapp.enviar_texto(msg.numero, RESPUESTA_ERROR)
                     self._almacen.agregar(eid, msg.numero, "assistant", RESPUESTA_ERROR, ahora)
@@ -496,7 +504,7 @@ class Servicios:
         datos = aprendizaje.config_de(empresa)
         if len(datos["pendientes"]) < minimo:
             return 0
-        respuesta = self._asistente(empresa).responder(
+        respuesta = self._economica(empresa).responder(
             [{"role": "user", "content": aprendizaje.texto_para_aprender(datos)}],
             extra_sistema=aprendizaje.SISTEMA.format(dueno=empresa.get("dueno_nombre") or "la dueña"))
         self._almacen.sumar_uso(empresa["id"], reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)

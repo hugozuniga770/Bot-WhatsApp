@@ -146,7 +146,7 @@ def test_RF47_el_manual_se_marca_para_la_cache_de_anthropic():
 
     cliente = Cliente()
     Asistente("k", "claude-haiku-5-5", "manual largo", cliente=cliente).responder([{"role": "user", "content": "hola"}])
-    assert cliente.pedidos[0]["system"] == [{"type": "text", "text": "manual largo", "cache_control": {"type": "ephemeral"}}]
+    assert cliente.pedidos[0]["system"] == [{"type": "text", "text": "manual largo", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]
 
 
 def test_RF47_la_duena_reactiva_el_bot_y_marca_el_pedido_como_atendido(web, almacen, empresa, ahora):

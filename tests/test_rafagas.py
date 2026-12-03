@@ -205,3 +205,26 @@ def test_RF55_el_horario_de_la_agenda_entra_al_manual_y_manda_sobre_el_texto():
     m = manual.componer("$info", {"info": {"horario": "lunes, martes y miércoles"}, "agenda": agenda})
     assert m.index("Horario cargado en la agenda") < m.index("lunes, martes y miércoles")
     assert reglas.texto_horario({}) == "" and "agenda" not in manual.componer("$info", {"info": {"horario": "x"}})
+
+
+def test_RF56_la_cache_dura_una_hora_y_cuenta_en_el_gasto():
+    uso = N(input_tokens=100, output_tokens=10, cache_creation_input_tokens=1000, cache_read_input_tokens=5000)
+    cliente = ClienteFalso([N(content=[N(type="text", text="Hola")], usage=uso)])
+    r = Asistente("k", "claude-sonnet-5-5", "manual", cliente=cliente).responder([{"role": "user", "content": "Hola"}])
+    assert cliente.pedidos[0]["system"][0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert r.entrada == 100 + 2000 + 500 and r.salida == 10
+
+
+def test_RF56_si_la_api_no_acepta_la_cache_de_una_hora_sigue_con_la_de_cinco_minutos():
+    pedido = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    error = anthropic.BadRequestError("cache_control.ttl: not supported", response=httpx.Response(400, request=pedido), body=None)
+    cliente = ClienteFalso(errores=[error])
+    r = Asistente("k", "claude-haiku-5-5", "manual", cliente=cliente).responder([{"role": "user", "content": "Hola"}])
+    assert r.texto == "Listo" and cliente.pedidos[-1]["system"][0]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_RF56_sin_credito_en_anthropic_queda_un_aviso_claro(servicios, almacen, empresa, asistente, mensaje, ahora):
+    asistente.error = RuntimeError("Error code: 400 - Your credit balance is too low to access the Anthropic API.")
+    assert servicios.atender(empresa, mensaje("Hola"), ahora) == s.ERROR
+    eventos = " ".join(e["detalle"] for e in almacen.eventos(empresa["id"]))
+    assert "Se acabó el crédito de Claude" in eventos

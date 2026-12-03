@@ -352,8 +352,13 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO,
                              CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")), max_tokens=300)
 
+        def fabrica_economica(empresa):
+            # v3.8.3: aprender de las respuestas de la dueña: con el manual (para no repetir) y modelo económico
+            s = secretos_de(empresa, cifrador)
+            return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO, componer(config.plantilla_manual, empresa))
+
         servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica,
-                              fabrica_clasificador=fabrica_clasificador,
+                              fabrica_clasificador=fabrica_clasificador, fabrica_economica=fabrica_economica,
                               firmar=lambda texto: firma_de(config.secret_key, texto),
                               espera_rafaga=ESPERA_RAFAGA)
 

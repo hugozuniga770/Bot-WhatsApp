@@ -45,6 +45,7 @@ class Asistente:
         self._instrucciones = instrucciones
         self._max_tokens = tokens_maximos(modelo, max_tokens)
         self._opciones = opciones_de_modelo(modelo)
+        self._cache = {"type": "ephemeral", "ttl": "1h"}
 
     def _crear(self, mensajes: list[dict], pedido: dict):
         """Llama a la API. Si el modelo no acepta las opciones de razonamiento o de esfuerzo (error 400),
@@ -53,6 +54,13 @@ class Asistente:
             return self._cliente.messages.create(messages=mensajes, **pedido, **self._opciones)
         except BadRequestError as e:
             texto = str(e).lower()
+            if "ttl" in texto and self._cache.get("ttl"):
+                log.warning("La API no aceptó la caché de 1 hora; se sigue con la de 5 minutos")
+                self._cache = {"type": "ephemeral"}
+                for bloque in pedido.get("system") or []:
+                    if "cache_control" in bloque:
+                        bloque["cache_control"] = dict(self._cache)
+                return self._crear(mensajes, pedido)
             if not self._opciones or not any(p in texto for p in ("thinking", "effort", "output_config")):
                 raise
             log.warning("El modelo %s no aceptó %s; se sigue sin esas opciones", self._modelo, list(self._opciones))
@@ -70,7 +78,9 @@ class Asistente:
         entrada = salida = 0
         # v3.6: el manual va primero y marcado para la caché de Anthropic: en los mensajes siguientes
         # (5 min) Claude no lo vuelve a leer entero, así responde más rápido y cuesta menos.
-        sistema = [{"type": "text", "text": self._instrucciones, "cache_control": {"type": "ephemeral"}}]
+        # v3.8.3: la caché dura 1 hora (los mensajes de los clientes llegan cada 10-30 min y con 5 min
+        # casi siempre se volvía a escribir el manual entero, que es lo que más costaba).
+        sistema = [{"type": "text", "text": self._instrucciones, "cache_control": dict(self._cache)}]
         if extra_sistema:
             sistema.append({"type": "text", "text": extra_sistema})
         pedido = {"model": self._modelo, "max_tokens": self._max_tokens, "system": sistema}
@@ -79,7 +89,11 @@ class Asistente:
         for _ in range(MAX_VUELTAS):
             r = self._crear(mensajes, pedido)
             uso = getattr(r, "usage", None)
-            entrada += int(getattr(uso, "input_tokens", 0) or 0)
+            # v3.8.3: la caché también se cobra: escribirla vale 2 veces la entrada (1 h) y leerla 0,1.
+            # Se suma como «tokens de entrada equivalentes» para que el panel calcule bien el gasto.
+            entrada += int(getattr(uso, "input_tokens", 0) or 0) \
+                + round(2 * int(getattr(uso, "cache_creation_input_tokens", 0) or 0)) \
+                + round(0.1 * int(getattr(uso, "cache_read_input_tokens", 0) or 0))
             salida += int(getattr(uso, "output_tokens", 0) or 0)
             usos = [b for b in r.content if getattr(b, "type", "") == "tool_use"]
             if not usos or not ejecutar:
