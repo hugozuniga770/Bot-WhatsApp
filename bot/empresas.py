@@ -15,7 +15,7 @@ CAMPOS_PUBLICOS = ("nombre", "dueno_nombre", "dueno_numero", "trato", "modelo", 
                    "meta_app_id", "phone_number_id")
 # Campos que solo ve y cambia el admin.
 CAMPOS_ADMIN = ("precio_entrada", "precio_salida", "numeros_ignorados",
-                "pausa_horas", "historial_limite", "instrucciones_extra")
+                "pausa_horas", "historial_limite", "instrucciones_extra", "respuestas_rapidas")
 
 
 def nuevo_token_verificacion() -> str:

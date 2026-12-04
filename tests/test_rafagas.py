@@ -251,3 +251,20 @@ def test_RF58_el_costo_real_de_cada_llamada_se_guarda_y_da_el_gasto_del_mes(alma
         almacen.sumar_uso(empresa["id"], hoy - timedelta(days=i), 1, 1, 0.10)
     cr = reglas.resumen_credito(5, hoy - timedelta(days=6), almacen.uso(empresa["id"], hoy - timedelta(days=10)), hoy, 2, 10)
     assert round(cr["gasto_diario"], 2) == 0.10 and round(cr["gasto_mensual"], 2) == 3.00 and round(cr["gastado"], 2) == 0.70
+
+
+def test_RF59_respuesta_rapida_por_palabra_clave_sin_llamar_a_claude(servicios, almacen, empresa, asistente, whatsapp, ahora):
+    almacen.actualizar_empresa(empresa["id"], {"respuestas_rapidas": "info, información, quiero info => ¡Hola! Te cuento 😊\\n¿Qué te interesa?"}, ahora)
+    empresa = almacen.empresa(empresa["id"])
+    assert servicios.atender(empresa, MensajeEntrante("w1", CLIENTE, "text", "Hola, INFO!!"), ahora) == s.RAPIDA
+    assert whatsapp.enviados == [(CLIENTE, "¡Hola! Te cuento 😊\n¿Qué te interesa?")] and asistente.historiales == []
+    # Si dice algo más, responde Claude
+    assert servicios.atender(empresa, MensajeEntrante("w2", CLIENTE, "text", "info del botox por favor cuánto cuesta"), ahora) == s.RESPONDIDO
+    assert len(asistente.historiales) == 1
+
+
+def test_RF59_las_reglas_rapidas_se_leen_y_comparan_sin_acentos():
+    r = reglas.leer_respuestas_rapidas("piso pélvico, piso pelvico => Sí, te ayudamos\nlinea sin flecha\n=> sin clave")
+    assert r == [(("piso pelvico", "piso pelvico"), "Sí, te ayudamos")]
+    assert reglas.respuesta_rapida("Buenas tardes, Piso Pélvico 🙏", r) == "Sí, te ayudamos"
+    assert reglas.respuesta_rapida("tengo dolor de piso pélvico", r) is None

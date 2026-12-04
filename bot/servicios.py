@@ -35,6 +35,7 @@ EN_REVISION = "en_revision"
 PAUSADO = "pausado"
 AGRUPADO = "agrupado"            # v3.8: llegó otro mensaje enseguida; responde el último por todos
 SIN_RESPUESTA = "sin_respuesta"  # v3.8: una reacción o solo stickers: no hace falta responder
+RAPIDA = "rapida"                # v3.9: respuesta fija por palabra clave, sin llamar a Claude
 SIN_CREDITO = "sin_credito"      # v3.8.5: se acabó el saldo de Claude: no se responde y se avisa al dueño
 REPETIDO = "repetido"            # v3.8: la respuesta era igual a la anterior: no se manda dos veces
 RESPONDIDO = "respondido"
@@ -216,6 +217,17 @@ class Servicios:
                 return PAUSADO
             if all(t == "sticker" for t in rafaga["tipos"]):
                 return SIN_RESPUESTA
+            # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
+            if rafaga["tipos"] == ["text"] and not msg.anuncio:
+                fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
+                if fija:
+                    fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
+                    if whatsapp.enviar_texto(msg.numero, fija):
+                        self._almacen.agregar(eid, msg.numero, "assistant", fija, ahora)
+                        self._almacen.marcar_actividad(eid, "respuesta", ahora)
+                        self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
+                                            lineas_despues=[("bot", fija[:reglas.LARGO_LINEA])])
+                    return RAPIDA
             limite = int(empresa.get("historial_limite") or 20)
             historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
             anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")

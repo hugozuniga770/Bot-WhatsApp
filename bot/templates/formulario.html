@@ -146,6 +146,7 @@
     {{ campo('pausa_horas', 'Horas de pausa al pasarle un chat al dueño', '', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=0 step=0.5') }}
     {{ campo('historial_limite', 'Mensajes de la conversación que recibe Claude', 'Más mensajes = más contexto y más gasto.', tipo='number', valores=valores, empresa=empresa, errores=errores, extra='min=2 step=1') }}
     {{ campo('instrucciones_extra', 'Indicaciones adicionales para el bot', 'Se agregan al manual de esta empresa.', tipo='textarea', valores=valores, empresa=empresa, errores=errores) }}
+    {{ campo('respuestas_rapidas', 'Respuestas rápidas (sin gastar en Claude)', 'Una por línea: «info, informacion, quiero info => la respuesta». Solo se usan si el mensaje es únicamente esa palabra (con o sin «hola»), no viene de un anuncio y es el primero de la ráfaga. Usa \\n para saltar de línea.', tipo='textarea', valores=valores, empresa=empresa, errores=errores) }}
   </section>
   {% endif %}
 

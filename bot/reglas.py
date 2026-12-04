@@ -896,3 +896,46 @@ def trato(empresa: dict) -> str:
     """'usted' o 'tu', según lo que eligió el negocio (por defecto, usted)."""
     return "tu" if (empresa or {}).get("trato") == "tu" else "usted"
 
+
+
+
+# ---------------------------------------------------------------- respuestas rápidas (v3.9)
+SALUDOS = ("hola", "holaa", "buenas", "buenos dias", "buen dia", "buenas tardes", "buenas noches", "que tal", "doctora", "doc")
+
+
+def _plano(texto: str) -> str:
+    """Minúsculas, sin acentos, sin signos ni emojis, espacios simples."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(texto or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = re.sub(r"[^a-z0-9ñ ]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def leer_respuestas_rapidas(texto: str) -> list[tuple[tuple[str, ...], str]]:
+    """«palabra, otra palabra => respuesta», una por línea (la respuesta puede usar \\n para saltos de línea)."""
+    salida = []
+    for linea in str(texto or "").splitlines():
+        if "=>" not in linea:
+            continue
+        claves, respuesta = linea.split("=>", 1)
+        claves = tuple(c for c in (_plano(x) for x in claves.split(",")) if c)
+        respuesta = respuesta.strip().replace("\\n", "\n")
+        if claves and respuesta:
+            salida.append((claves, respuesta))
+    return salida
+
+
+def respuesta_rapida(texto: str, reglas_rapidas: list[tuple[tuple[str, ...], str]]) -> str | None:
+    """La respuesta fija si el mensaje es SOLO una palabra clave (con o sin saludo). Si dice algo más, None:
+    eso lo responde Claude."""
+    t = _plano(texto)
+    if not t or len(t.split()) > 6:
+        return None
+    for saludo in sorted(SALUDOS, key=len, reverse=True):
+        t = re.sub(rf"^(?:{saludo})\b\s*", "", t).strip()
+        t = re.sub(rf"\s*\b(?:{saludo})$", "", t).strip()
+    for claves, respuesta in reglas_rapidas:
+        if t in claves:
+            return respuesta
+    return None
