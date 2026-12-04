@@ -47,9 +47,10 @@
   {% if cr.estado in ('ok', 'poco') %}
     {% set d = cr.dias | duracion %}<div class="cifra">{{ d[0] }} <small>{{ d[1] }}</small></div>
     {% if cr.dias >= 365 %}
-    <p>Al ritmo de {{ cr.gasto_diario | dinero }} por día, el saldo alcanza para más de un año. La estimación se vuelve más precisa cuando haya más uso.</p>
+    <p>Al ritmo de {{ cr.gasto_diario | dinero }} por día (unos {{ cr.gasto_mensual | dinero }} al mes), el saldo alcanza para más de un año. La estimación se vuelve más precisa cuando haya más uso.</p>
     {% else %}
-    <p>Alcanza aproximadamente hasta el {{ cr.hasta | fecha_anio }}, al ritmo de {{ cr.gasto_diario | dinero }} por día.</p>
+    <p>Alcanza aproximadamente hasta el {{ cr.hasta | fecha_anio }}, al ritmo de {{ cr.gasto_diario | dinero }} por día
+       (<strong>unos {{ cr.gasto_mensual | dinero }} al mes</strong>).</p>
     {% endif %}
   {% elif cr.estado == 'agotado' %}
     <div class="cifra">0<small>días</small></div>

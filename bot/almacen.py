@@ -176,6 +176,8 @@ CREATE INDEX IF NOT EXISTS contactos_por_fecha ON contactos (empresa_id, ultimo_
 -- v3.6: el pedido de cita que anotó el bot (lo confirma la dueña)
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido TEXT NOT NULL DEFAULT '';
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido_fecha TIMESTAMPTZ;
+-- v3.8.5: lo que costó cada día en USD, calculado con el precio del modelo de cada llamada
+ALTER TABLE uso ADD COLUMN IF NOT EXISTS costo NUMERIC(14, 6) NOT NULL DEFAULT 0;
 """
 
 CAMPOS_USUARIO = ("id", "empresa_id", "usuario", "nombre", "rol", "clave_hash", "debe_cambiar", "activo",
@@ -408,12 +410,13 @@ class AlmacenMemoria:
             self._pausas[(empresa_id, numero)] = hasta
 
     # ------------------------------------------------ uso, actividad y eventos
-    def sumar_uso(self, empresa_id: int, dia: date, entrada: int, salida: int) -> None:
+    def sumar_uso(self, empresa_id: int, dia: date, entrada: int, salida: int, costo: float | None = None) -> None:
         with self._lock:
-            u = self._uso.setdefault((empresa_id, dia), {"dia": dia, "llamadas": 0, "entrada": 0, "salida": 0})
+            u = self._uso.setdefault((empresa_id, dia), {"dia": dia, "llamadas": 0, "entrada": 0, "salida": 0, "costo": 0.0})
             u["llamadas"] += 1
             u["entrada"] += entrada
             u["salida"] += salida
+            u["costo"] += float(costo or 0)
 
     def uso(self, empresa_id: int, desde: date) -> list[dict]:
         with self._lock:
@@ -864,20 +867,21 @@ class AlmacenPostgres:
         )
 
     # ------------------------------------------------ uso, actividad y eventos
-    def sumar_uso(self, empresa_id: int, dia: date, entrada: int, salida: int) -> None:
+    def sumar_uso(self, empresa_id: int, dia: date, entrada: int, salida: int, costo: float | None = None) -> None:
         self._ejecutar(
-            "INSERT INTO uso (empresa_id, dia, llamadas, entrada, salida) VALUES (%s, %s, 1, %s, %s) "
+            "INSERT INTO uso (empresa_id, dia, llamadas, entrada, salida, costo) VALUES (%s, %s, 1, %s, %s, %s) "
             "ON CONFLICT (empresa_id, dia) DO UPDATE SET llamadas = uso.llamadas + 1, "
-            "entrada = uso.entrada + EXCLUDED.entrada, salida = uso.salida + EXCLUDED.salida",
-            (empresa_id, dia, entrada, salida),
+            "entrada = uso.entrada + EXCLUDED.entrada, salida = uso.salida + EXCLUDED.salida, "
+            "costo = uso.costo + EXCLUDED.costo",
+            (empresa_id, dia, entrada, salida, float(costo or 0)),
         )
 
     def uso(self, empresa_id: int, desde: date) -> list[dict]:
         filas = self._todos(
-            "SELECT dia, llamadas, entrada, salida FROM uso WHERE empresa_id = %s AND dia >= %s ORDER BY dia",
+            "SELECT dia, llamadas, entrada, salida, costo FROM uso WHERE empresa_id = %s AND dia >= %s ORDER BY dia",
             (empresa_id, desde),
         )
-        return [dict(zip(("dia", "llamadas", "entrada", "salida"), f)) for f in filas]
+        return [{**dict(zip(("dia", "llamadas", "entrada", "salida"), f[:4])), "costo": float(f[4] or 0)} for f in filas]
 
     def marcar_actividad(self, empresa_id: int, tipo: str, ahora: datetime) -> None:
         self._ejecutar(

@@ -97,7 +97,7 @@ def test_RF17_cada_respuesta_suma_sus_tokens_al_dia_de_bolivia(servicios, almace
     servicios.atender(empresa, mensaje("Hola"), ahora)
     servicios.atender(empresa, mensaje("Gracias"), ahora)
     # Entonces el uso del 7 de noviembre suma ambas
-    assert almacen.uso(empresa["id"], date(2026, 11, 1)) == [
+    assert [{k: v for k, v in u.items() if k != "costo"} for u in almacen.uso(empresa["id"], date(2026, 11, 1))] == [
         {"dia": date(2026, 11, 7), "llamadas": 2, "entrada": 2000, "salida": 100}]
 
 

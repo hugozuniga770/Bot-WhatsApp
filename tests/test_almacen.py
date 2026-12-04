@@ -81,7 +81,7 @@ def test_RF17_el_uso_se_suma_por_dia(almacen_contrato, dos, ahora):
     almacen_contrato.sumar_uso(a["id"], hoy, 500, 10)
     almacen_contrato.sumar_uso(a["id"], hoy - timedelta(days=1), 7, 3)
     almacen_contrato.sumar_uso(b["id"], hoy, 99, 9)
-    assert almacen_contrato.uso(a["id"], hoy - timedelta(days=1)) == [
+    assert [{k: v for k, v in u.items() if k != "costo"} for u in almacen_contrato.uso(a["id"], hoy - timedelta(days=1))] == [
         {"dia": hoy - timedelta(days=1), "llamadas": 1, "entrada": 7, "salida": 3},
         {"dia": hoy, "llamadas": 2, "entrada": 1500, "salida": 60},
     ]

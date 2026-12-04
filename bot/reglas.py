@@ -603,6 +603,24 @@ def costo_usd(entrada: int, salida: int, precio_entrada: float, precio_salida: f
     return entrada * precio_entrada / 1_000_000 + salida * precio_salida / 1_000_000
 
 
+def costo_del_dia(u: dict, precio_entrada: float, precio_salida: float) -> float:
+    """v3.8.5: lo que costó un día. Si el bot guardó el costo real (con el precio del modelo de cada
+    llamada, caché incluida), vale ese; si no (días viejos), se estima con los precios de la empresa."""
+    if float(u.get("costo") or 0) > 0:
+        return float(u["costo"])
+    return costo_usd(int(u.get("entrada") or 0), int(u.get("salida") or 0), precio_entrada, precio_salida)
+
+
+def costo_llamada(modelo: str, entrada: int, salida: int, cache_escrita: int = 0, cache_leida: int = 0,
+                  cache_1h: bool = True) -> float | None:
+    """USD de una llamada a Claude según la tabla de precios (None si el modelo no está en la tabla).
+    Escribir la caché vale 2 veces la entrada (1 h) o 1,25 (5 min); leerla, 0,1."""
+    if modelo not in PRECIOS:
+        return None
+    pe, ps = PRECIOS[modelo]
+    return (entrada * pe + cache_escrita * pe * (2 if cache_1h else 1.25) + cache_leida * pe * 0.1 + salida * ps) / 1_000_000
+
+
 def serie_diaria(uso: list[dict], hoy: date, dias: int, precio_entrada: float, precio_salida: float) -> list[dict]:
     """Una fila por dia (los ultimos `dias`, incluido hoy), con ceros donde no hubo uso."""
     por_dia = {u["dia"]: u for u in uso}
@@ -615,7 +633,7 @@ def serie_diaria(uso: list[dict], hoy: date, dias: int, precio_entrada: float, p
             "dia": d,
             "llamadas": int(u.get("llamadas", 0)),
             "tokens": entrada + salida,
-            "costo": costo_usd(entrada, salida, precio_entrada, precio_salida),
+            "costo": costo_del_dia(u, precio_entrada, precio_salida),
         })
     mayor = max((s["tokens"] for s in serie), default=0)
     for s in serie:
@@ -635,8 +653,7 @@ def resumen_credito(saldo_usd, desde: date | None, uso: list[dict], hoy: date,
     if saldo_usd in (None, "") or desde is None:
         return {"estado": "sin_saldo"}
     saldo = float(saldo_usd)
-    gastado = sum(costo_usd(int(u["entrada"]), int(u["salida"]), precio_entrada, precio_salida)
-                  for u in uso if u["dia"] >= desde)
+    gastado = sum(costo_del_dia(u, precio_entrada, precio_salida) for u in uso if u["dia"] >= desde)
     restante = max(0.0, saldo - gastado)
 
     inicio = hoy - timedelta(days=ventana - 1)
@@ -644,8 +661,7 @@ def resumen_credito(saldo_usd, desde: date | None, uso: list[dict], hoy: date,
     if con_uso:
         primer_dia = min(u["dia"] for u in con_uso)
         dias_observados = (hoy - max(inicio, primer_dia)).days + 1
-        gasto_ventana = sum(costo_usd(int(u["entrada"]), int(u["salida"]), precio_entrada, precio_salida)
-                            for u in con_uso)
+        gasto_ventana = sum(costo_del_dia(u, precio_entrada, precio_salida) for u in con_uso)
         gasto_diario = gasto_ventana / dias_observados
     else:
         gasto_diario = 0.0
@@ -657,6 +673,7 @@ def resumen_credito(saldo_usd, desde: date | None, uso: list[dict], hoy: date,
         "restante": restante,
         "porcentaje": round(100 * restante / saldo) if saldo > 0 else 0,
         "gasto_diario": gasto_diario,
+        "gasto_mensual": gasto_diario * 30,  # v3.8.5: lo que sale el mes al ritmo de los últimos 7 días
         "dias": None,
         "hasta": None,
     }

@@ -225,6 +225,29 @@ def test_RF56_si_la_api_no_acepta_la_cache_de_una_hora_sigue_con_la_de_cinco_min
 
 def test_RF56_sin_credito_en_anthropic_queda_un_aviso_claro(servicios, almacen, empresa, asistente, mensaje, ahora):
     asistente.error = RuntimeError("Error code: 400 - Your credit balance is too low to access the Anthropic API.")
-    assert servicios.atender(empresa, mensaje("Hola"), ahora) == s.ERROR
+    assert servicios.atender(empresa, mensaje("Hola"), ahora) == s.SIN_CREDITO
     eventos = " ".join(e["detalle"] for e in almacen.eventos(empresa["id"]))
     assert "Se acabó el crédito de Claude" in eventos
+
+
+def test_RF58_sin_credito_no_le_escribe_al_cliente_y_avisa_al_dueno_una_vez_por_dia(servicios, almacen, empresa, asistente, whatsapp, mensaje, ahora):
+    almacen.actualizar_empresa(empresa["id"], {"dueno_numero": "59169246105"}, ahora)
+    empresa = almacen.empresa(empresa["id"])
+    asistente.error = RuntimeError("Error code: 400 - Your credit balance is too low to access the Anthropic API.")
+    assert servicios.atender(empresa, mensaje("Hola"), ahora) == s.SIN_CREDITO
+    assert servicios.atender(empresa, mensaje("¿Hola?"), ahora) == s.SIN_CREDITO
+    assert [n for n, _ in whatsapp.enviados] == ["59169246105"]  # al cliente nada; al dueño, un aviso
+    assert "se acabó el crédito de Claude" in whatsapp.enviados[0][1] and "al mes" in whatsapp.enviados[0][1]
+
+
+def test_RF58_el_costo_real_de_cada_llamada_se_guarda_y_da_el_gasto_del_mes(almacen, empresa, ahora):
+    from datetime import timedelta
+    uso = N(input_tokens=1000, output_tokens=200, cache_creation_input_tokens=0, cache_read_input_tokens=10000)
+    r = Asistente("k", "claude-haiku-5-5", "manual", cliente=ClienteFalso([N(content=[N(type="text", text="Hola")], usage=uso)])).responder(
+        [{"role": "user", "content": "Hola"}])
+    assert abs(r.costo - (1000 * 0.10 + 10000 * 0.10 * 0.1 + 200 * 0.50) / 1e6) < 1e-12
+    hoy = ahora.date()
+    for i in range(7):
+        almacen.sumar_uso(empresa["id"], hoy - timedelta(days=i), 1, 1, 0.10)
+    cr = reglas.resumen_credito(5, hoy - timedelta(days=6), almacen.uso(empresa["id"], hoy - timedelta(days=10)), hoy, 2, 10)
+    assert round(cr["gasto_diario"], 2) == 0.10 and round(cr["gasto_mensual"], 2) == 3.00 and round(cr["gastado"], 2) == 0.70

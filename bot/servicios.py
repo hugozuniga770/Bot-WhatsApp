@@ -7,7 +7,7 @@ import io
 import logging
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from . import aprendizaje, canales, clientes, coexistencia, reglas, reservas, ventas
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
@@ -16,6 +16,11 @@ log = logging.getLogger(__name__)
 
 # v3.8: ya no se manda «solo puedo leer texto» (salía una vez por cada foto de una ráfaga). Las fotos,
 # videos y audios quedan en el historial y Claude responde una sola vez a toda la ráfaga.
+AVISO_SIN_CREDITO = ("⚠️ Bot de {negocio}: se acabó el crédito de Claude y el bot dejó de responder (a los clientes no les "
+                     "escribe nada). Gasto de los últimos 7 días: US$ {semana:.2f}; al mes sale unos US$ {mes:.2f}. "
+                     "Carga saldo en platform.claude.com → Facturación y actualiza el saldo en el panel.")
+AVISO_POCO_CREDITO = ("⚠️ Bot de {negocio}: le quedan unos US$ {restante:.2f} de crédito de Claude, alcanza para {dias} día(s). "
+                      "Al mes sale unos US$ {mes:.2f}. Carga saldo en platform.claude.com → Facturación y actualízalo en el panel.")
 ESPERA_RAFAGA = (3.0, 9.0)  # segundos que espera el bot por más mensajes: solo texto / con fotos o videos
 MAX_FOTOS_CLAUDE = 3        # fotos de la ráfaga que ve Claude (las últimas)
 LADO_FOTO = 1280            # las fotos se achican a este lado máximo antes de mandarlas a Claude
@@ -30,6 +35,7 @@ EN_REVISION = "en_revision"
 PAUSADO = "pausado"
 AGRUPADO = "agrupado"            # v3.8: llegó otro mensaje enseguida; responde el último por todos
 SIN_RESPUESTA = "sin_respuesta"  # v3.8: una reacción o solo stickers: no hace falta responder
+SIN_CREDITO = "sin_credito"      # v3.8.5: se acabó el saldo de Claude: no se responde y se avisa al dueño
 REPETIDO = "repetido"            # v3.8: la respuesta era igual a la anterior: no se manda dos veces
 RESPONDIDO = "respondido"
 DERIVADO = "derivado"
@@ -242,9 +248,10 @@ class Servicios:
             except Exception as e:
                 log.exception("Fallo el asistente de %s para %s", empresa.get("slug"), ocultar_numero(msg.numero))
                 if "credit balance" in str(e).lower():
-                    # v3.8.3: sin saldo en Anthropic el bot no puede responder a nadie: que se vea claro
-                    self._almacen.registrar_evento(eid, "error", "Se acabó el crédito de Claude: el bot no puede responder. "
-                                                   "Hay que cargar saldo en platform.claude.com.", ahora)
+                    # v3.8.5: sin saldo en Anthropic el bot NO le escribe nada al cliente (ni la disculpa) y le
+                    # avisa al dueño una vez por día, con lo que se gastó y lo que sale el mes
+                    self._avisar_sin_credito(empresa, whatsapp, ahora)
+                    return SIN_CREDITO
                 else:
                     self._almacen.registrar_evento(eid, "error", f"Claude no respondió: {e.__class__.__name__}", ahora)
                 if reglas.normalizar_texto(anterior) != reglas.normalizar_texto(RESPUESTA_ERROR):
@@ -252,7 +259,10 @@ class Servicios:
                     self._almacen.agregar(eid, msg.numero, "assistant", RESPUESTA_ERROR, ahora)
                 return ERROR
 
-            self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)
+            self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida,
+                                   getattr(respuesta, "costo", None))
+            if getattr(respuesta, "costo", None):
+                self._avisar_poco_credito(empresa, whatsapp, ahora)
             texto, pide_humano = reglas.separar_marca(respuesta.texto)
             if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
                 # v3.8: nunca el mismo mensaje dos veces seguidas
@@ -292,6 +302,51 @@ class Servicios:
                 return DERIVADO
 
             return RESPONDIDO if texto or notas else VACIO
+
+    def resumen_gasto(self, empresa: dict, ahora: datetime) -> dict:
+        """Crédito y gasto de la empresa (lo mismo que muestra el panel)."""
+        hoy = reglas.dia_local(ahora, self._zona)
+        desde = empresa.get("saldo_desde")
+        if isinstance(desde, str) and desde:
+            desde = date.fromisoformat(desde[:10])
+        elif isinstance(desde, datetime):
+            desde = desde.date()
+        uso = self._almacen.uso(empresa["id"], min(hoy - timedelta(days=7), desde or hoy))
+        pe = float(empresa.get("precio_entrada") or 0)
+        ps = float(empresa.get("precio_salida") or 0)
+        cr = reglas.resumen_credito(empresa.get("saldo_usd"), desde, uso, hoy, pe, ps)
+        semana = sum(reglas.costo_del_dia(u, pe, ps) for u in uso if u["dia"] > hoy - timedelta(days=7))
+        return {"credito": cr, "semana": semana, "mes": semana / 7 * 30}
+
+    def _avisar_al_dueno(self, empresa: dict, whatsapp, clave: str, texto: str, ahora: datetime) -> None:
+        dueno = empresa.get("dueno_numero")
+        if dueno and self._almacen.es_nuevo(empresa["id"], clave, ahora):
+            try:
+                whatsapp.enviar_texto(dueno, texto)
+            except Exception:
+                log.exception("No se pudo avisar al dueño de %s", empresa.get("slug"))
+
+    def _avisar_sin_credito(self, empresa: dict, whatsapp, ahora: datetime) -> None:
+        eid, dia = empresa["id"], reglas.dia_local(ahora, self._zona)
+        if self._almacen.es_nuevo(eid, f"sin-credito-evento:{dia}", ahora):
+            self._almacen.registrar_evento(eid, "error", "Se acabó el crédito de Claude: el bot no responde (no les escribe nada "
+                                           "a los clientes). Hay que cargar saldo en platform.claude.com.", ahora)
+        g = self.resumen_gasto(empresa, ahora)
+        self._avisar_al_dueno(empresa, whatsapp, f"sin-credito:{dia}", AVISO_SIN_CREDITO.format(
+            negocio=empresa.get("nombre") or "tu negocio", semana=g["semana"], mes=g["mes"]), ahora)
+
+    def _avisar_poco_credito(self, empresa: dict, whatsapp, ahora: datetime) -> None:
+        """v3.8.5: una vez por día, si al ritmo actual el saldo alcanza para menos de 5 días."""
+        try:
+            g = self.resumen_gasto(empresa, ahora)
+        except Exception:
+            return
+        cr = g["credito"]
+        if cr.get("estado") in ("poco", "agotado") and (cr.get("dias") is None or cr["dias"] < 5):
+            self._avisar_al_dueno(empresa, whatsapp, f"poco-credito:{reglas.dia_local(ahora, self._zona)}",
+                                  AVISO_POCO_CREDITO.format(negocio=empresa.get("nombre") or "tu negocio",
+                                                            restante=cr.get("restante", 0), dias=cr.get("dias") or 0,
+                                                            mes=g["mes"]), ahora)
 
     def _mostrar_escribiendo(self, whatsapp, canal: str, msg: MensajeEntrante) -> None:
         """v3.6: el cliente ve «escribiendo…» mientras el bot prepara la respuesta."""
@@ -512,7 +567,8 @@ class Servicios:
         respuesta = self._economica(empresa).responder(
             [{"role": "user", "content": aprendizaje.texto_para_aprender(datos)}],
             extra_sistema=aprendizaje.SISTEMA.format(dueno=empresa.get("dueno_nombre") or "la dueña"))
-        self._almacen.sumar_uso(empresa["id"], reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)
+        self._almacen.sumar_uso(empresa["id"], reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida,
+                                   getattr(respuesta, "costo", None))
         nuevos = aprendizaje.leer(respuesta.texto)
         datos = aprendizaje.config_de(self._almacen.empresa(empresa["id"]))
         sumados = aprendizaje.sumar(datos, nuevos, ahora)
@@ -622,7 +678,8 @@ class Servicios:
         respuesta = self._clasificador(empresa).responder(
             [{"role": "user", "content": clientes.texto_para_clasificar(contacto)}],
             extra_sistema=clientes.CLASIFICADOR_SISTEMA.format(negocio=empresa.get("nombre", "")) if self._clasificador is self._asistente else "")
-        self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida)
+        self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida,
+                                   getattr(respuesta, "costo", None))
         datos = clientes.leer_clasificacion(respuesta.texto)
         cambios = {"por_clasificar": False, "clasificado": ahora}
         if datos:

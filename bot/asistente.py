@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from anthropic import Anthropic, BadRequestError
 
-from .reglas import opciones_de_modelo, tokens_maximos
+from .reglas import PRECIOS, costo_llamada, opciones_de_modelo, tokens_maximos
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +22,7 @@ class Respuesta:
     texto: str
     entrada: int = 0  # tokens que leyo Claude (manual + conversacion)
     salida: int = 0   # tokens que escribio
+    costo: float | None = None  # v3.8.5: USD de toda la respuesta, con el precio del modelo y la caché
 
 
 def _bloque(b) -> dict | None:
@@ -76,6 +77,7 @@ class Asistente:
                                                     "data": base64.b64encode(datos).decode()}} for datos, tipo in imagenes]
             mensajes[-1] = {"role": "user", "content": bloques + [{"type": "text", "text": str(mensajes[-1].get("content") or "")}]}
         entrada = salida = 0
+        costo = 0.0 if self._modelo in PRECIOS else None
         # v3.6: el manual va primero y marcado para la caché de Anthropic: en los mensajes siguientes
         # (5 min) Claude no lo vuelve a leer entero, así responde más rápido y cuesta menos.
         # v3.8.3: la caché dura 1 hora (los mensajes de los clientes llegan cada 10-30 min y con 5 min
@@ -95,10 +97,16 @@ class Asistente:
                 + round(2 * int(getattr(uso, "cache_creation_input_tokens", 0) or 0)) \
                 + round(0.1 * int(getattr(uso, "cache_read_input_tokens", 0) or 0))
             salida += int(getattr(uso, "output_tokens", 0) or 0)
+            if costo is not None:
+                costo += costo_llamada(self._modelo, int(getattr(uso, "input_tokens", 0) or 0),
+                                       int(getattr(uso, "output_tokens", 0) or 0),
+                                       int(getattr(uso, "cache_creation_input_tokens", 0) or 0),
+                                       int(getattr(uso, "cache_read_input_tokens", 0) or 0),
+                                       cache_1h=bool(self._cache.get("ttl")))
             usos = [b for b in r.content if getattr(b, "type", "") == "tool_use"]
             if not usos or not ejecutar:
                 texto = "".join(b.text for b in r.content if getattr(b, "type", "") == "text").strip()
-                return Respuesta(texto, entrada, salida)
+                return Respuesta(texto, entrada, salida, costo)
             mensajes.append({"role": "assistant", "content": [x for x in (_bloque(b) for b in r.content) if x]})
             resultados = []
             for b in usos:
@@ -109,4 +117,4 @@ class Asistente:
                 resultados.append({"type": "tool_result", "tool_use_id": b.id,
                                    "content": json.dumps(resultado, ensure_ascii=False, default=str)})
             mensajes.append({"role": "user", "content": resultados})
-        return Respuesta("", entrada, salida)
+        return Respuesta("", entrada, salida, costo)
