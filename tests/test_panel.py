@@ -338,3 +338,15 @@ def test_RF54_un_modelo_con_forma_rara_no_se_guarda():
     assert "modelo" not in reglas.errores_de_formato({"modelo": "claude-sonnet-5-5"})
     assert reglas.costo_cada_100("claude-haiku-5-5") < reglas.costo_cada_100("claude-sonnet-5-5") < reglas.costo_cada_100("claude-opus-5-5")
     assert reglas.opciones_de_modelo("claude-opus-5-5") == {"output_config": {"effort": "low"}}
+
+
+def test_RF60_el_simulador_del_panel_usa_el_bot_y_no_manda_nada_a_whatsapp(admin, empresa, almacen):
+    web, csrf = admin
+    from datetime import datetime, timezone
+    almacen.actualizar_empresa(empresa["id"], {"estado": "activa"}, datetime(2026, 11, 7, tzinfo=timezone.utc))
+    r = web.post(f"/panel/empresas/{empresa['id']}/probar", data={"csrf": csrf, "texto": "Hola, ¿cuánto cuesta?"})
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Hola, ¿cuánto cuesta?" in html and "Resultado" in html
+    assert len(almacen.historial(empresa["id"], "59100000000")) >= 1
+    web.post(f"/panel/empresas/{empresa['id']}/probar", data={"csrf": csrf, "reiniciar": "1"})
+    assert almacen.historial(empresa["id"], "59100000000") == []

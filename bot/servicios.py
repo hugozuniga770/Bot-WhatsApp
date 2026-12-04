@@ -315,6 +315,11 @@ class Servicios:
 
             return RESPONDIDO if texto or notas else VACIO
 
+    def simulador(self, capturador) -> "Servicios":
+        """v3.9.1: la misma atención del bot, pero lo que «manda» queda en `capturador` (para probar desde el panel)."""
+        return Servicios(self._almacen, lambda e: capturador, self._asistente, self._zona, self._url_base,
+                         fabrica_clasificador=self._clasificador, fabrica_economica=self._economica, firmar=self._firmar)
+
     def resumen_gasto(self, empresa: dict, ahora: datetime) -> dict:
         """Crédito y gasto de la empresa (lo mismo que muestra el panel)."""
         hoy = reglas.dia_local(ahora, self._zona)

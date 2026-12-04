@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Probar el bot · {{ empresa.nombre }}{% endblock %}
+{% block contenido %}
+<p><a href="{{ url_for('panel.detalle', eid=empresa.id) }}">Volver a {{ empresa.nombre }}</a></p>
+<h1>Probar el bot</h1>
+<p class="suave">Escríbele como si fueras un cliente. Usa el mismo manual, el mismo modelo y las mismas reglas que en WhatsApp, pero no se manda nada a nadie (los avisos al dueño también quedan aquí). Gasta crédito de Claude como un mensaje normal.</p>
+<ul class="extracto" id="chat">
+  {% for m in historial %}
+  <li class="de-{{ 'cliente' if m.role == 'user' else 'bot' }}"><span class="suave chico">{{ 'Tú' if m.role == 'user' else 'Bot' }}</span> {{ m.content }}</li>
+  {% endfor %}
+</ul>
+{% if resultado %}
+<p class="suave chico">Resultado: <strong id="resultado">{{ resultado }}</strong>{% for tipo, t in salidas if tipo != 'texto' %} · {{ tipo }}: {{ t }}{% endfor %}</p>
+{% endif %}
+<form method="post" class="formulario">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <div class="campo"><label for="texto">Mensaje</label>
+    <textarea id="texto" name="texto" rows="3" maxlength="1500" autofocus></textarea></div>
+  <div class="acciones">
+    <button class="boton principal" type="submit">Enviar</button>
+    <button class="boton" type="submit" name="reiniciar" value="1">Empezar de cero</button>
+  </div>
+</form>
+{% endblock %}

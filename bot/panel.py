@@ -857,3 +857,58 @@ def coexistencia_volver(eid):
     c.almacen.registrar_evento(eid, "coexistencia", texto, c.ahora())
     flash(texto, "ok")
     return redirect(url_for(".coexistencia", eid=eid))
+
+
+
+# ------------------------------------------------------------------ v3.9.1: probar el bot desde el panel
+NUMERO_SIMULADOR = "59100000000"  # no es un número real: es el chat de prueba del panel
+
+
+class _Capturador:
+    """Hace de WhatsApp para el simulador: guarda lo que el bot mandaría, sin mandarlo."""
+    def __init__(self):
+        self.salidas = []
+
+    def _ok(self):
+        from .whatsapp import Envio
+        return Envio(True, 200)
+
+    def enviar_texto(self, numero, texto):
+        self.salidas.append(("texto" if numero == NUMERO_SIMULADOR else "aviso al dueño", texto))
+        return self._ok()
+
+    def enviar_botones(self, numero, texto, opciones):
+        self.salidas.append(("botones", f"{texto}  [{' | '.join(opciones)}]"))
+        return self._ok()
+
+    def enviar_imagen(self, numero, url, pie=""):
+        self.salidas.append(("imagen", f"{pie} ({url})"))
+        return self._ok()
+
+    def marcar_escribiendo(self, *a, **k):
+        return None
+
+    def descargar_media(self, media_id):
+        return False, (None, "simulador")
+
+
+@panel.route("/empresas/<int:eid>/probar", methods=["GET", "POST"])
+@requiere_admin
+def probar_bot(eid):
+    import uuid
+    from .reglas import MensajeEntrante
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    salidas, resultado = [], ""
+    if request.method == "POST":
+        if request.form.get("reiniciar"):
+            c.almacen.borrar_cliente(eid, NUMERO_SIMULADOR)
+        else:
+            texto = request.form.get("texto", "").strip()[:1500]
+            if texto:
+                cap = _Capturador()
+                msg = MensajeEntrante(f"sim-{uuid.uuid4().hex}", NUMERO_SIMULADOR, "text", texto)
+                resultado = c.servicios.simulador(cap).atender(empresa, msg, c.ahora())
+                salidas = cap.salidas
+    historial = c.almacen.historial(eid, NUMERO_SIMULADOR)[-30:]
+    return render_template("probar.html", empresa=empresa, historial=historial, salidas=salidas, resultado=resultado)
