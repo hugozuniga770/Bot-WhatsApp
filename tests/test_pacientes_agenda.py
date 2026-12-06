@@ -76,3 +76,26 @@ def test_RF62_en_modo_prueba_el_contacto_guardado_que_prueba_si_recibe_respuesta
     e = almacen.actualizar_empresa(empresa["id"], {"estado": "revision", "dueno_numero": CLIENTE}, ahora)
     servicios.registrar_agenda(e, [{"numero": CLIENTE, "nombre": "Dueño"}], ahora)
     assert servicios.atender(e, mensaje("probando"), ahora) == s.RESPONDIDO
+
+
+# ------------------------------------------------------------------ v3.11: QR de pago sin agenda
+def _con_qr(almacen, empresa, ahora, instrucciones=""):
+    qr = almacen.guardar_archivo(empresa["id"], "qr", "image/png", b"\x89PNGQR", ahora)
+    return almacen.actualizar_empresa(empresa["id"], {"cobro": {"qr_id": qr, "instrucciones": instrucciones}}, ahora), qr
+
+
+def test_RF63_con_qr_subido_el_bot_lo_manda_a_quien_quiere_pagar(almacen, empresa, whatsapp, asistente, mensaje, ahora):
+    from bot.servicios import Servicios
+    e, qr = _con_qr(almacen, empresa, ahora, "BNB, cuenta 123, a nombre de Rosa")
+    servicio = Servicios(almacen, lambda x: whatsapp, lambda x: asistente, url_base="https://bot.test")
+    asistente.herramientas_a_usar = [("enviar_qr_pago", {})]
+    asistente.respuestas = ["Cuando pague, mándeme la foto del comprobante por aquí 💜"]
+    assert servicio.atender(e, mensaje("pásame el qr para pagar"), ahora) == s.RESPONDIDO
+    assert whatsapp.imagenes == [(CLIENTE, f"https://bot.test/pago/{e['slug']}/qr?v={qr}", "QR para pagar")]
+    assert asistente.resultados[0]["ok"]
+    assert "enviar_qr_pago" in asistente.extra_sistema and "BNB, cuenta 123" in asistente.extra_sistema
+
+
+def test_RF63_sin_qr_el_bot_no_tiene_la_herramienta(empresa, servicios, asistente, mensaje, ahora):
+    servicios.atender(empresa, mensaje("cómo pago?"), ahora)
+    assert "enviar_qr_pago" not in asistente.extra_sistema

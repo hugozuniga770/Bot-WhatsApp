@@ -270,9 +270,13 @@ class Servicios:
                     # v3.6: en WhatsApp siempre hay herramientas de venta (pedir cita, botones, imagen de
                     # precios). Con la agenda activa, la cita se reserva con las de la agenda.
                     dueno = empresa.get("dueno_nombre") or "la dueña"
+                    # v3.11: con un QR subido en Cobros (y sin agenda con adelanto), el bot lo manda a quien quiera pagar
+                    cobro = reservas.cobro(empresa)
+                    con_qr = bool(cobro.get("qr_id")) and not usa_agenda and bool(self._url_base)
                     extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else "") \
-                        + ventas.instrucciones(dueno, con_pedido=not usa_agenda) + quien_escribe(tarjeta, dueno)
-                    herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda)
+                        + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
+                                               datos_pago=(cobro.get("instrucciones") or "").strip()) + quien_escribe(tarjeta, dueno)
+                    herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr)
                     respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
                                                                    ejecutar=ejecutar, **fotos)
             except Exception as e:
@@ -509,6 +513,15 @@ class Servicios:
                 return {"ok": False, "motivo": "meta_no_lo_acepto"}
             notas.append(ventas.descripcion_imagen(e.get("titulo") or "Servicios", items))
             return {"ok": True, "enviada": True}
+        if nombre == "enviar_qr_pago":
+            qr = reservas.cobro(empresa).get("qr_id")
+            if not (qr and self._url_base):
+                return {"ok": False, "motivo": "sin_qr"}
+            envio = whatsapp.enviar_imagen(numero, f"{self._url_base}/pago/{empresa['slug']}/qr?v={qr}", "QR para pagar")
+            if not envio:
+                return {"ok": False, "motivo": "meta_no_lo_acepto"}
+            notas.append("[Mandaste el QR de pago]")
+            return {"ok": True, "enviado": True, "que_decir": "Ya se mandó el QR: dile en una frase que, cuando pague, mande la foto del comprobante por este chat."}
         return {"ok": False, "motivo": "herramienta_desconocida"}
 
     def _anotar_candidato(self, empresa: dict, destino: str, ahora: datetime, aviso: bool = True) -> None:

@@ -78,9 +78,19 @@ HERRAMIENTAS = [
         },
     },
 ]
-NOMBRES = {h["name"] for h in HERRAMIENTAS}
+# v3.11: el QR de pago del negocio (el que se sube en Cobros), aunque el bot no agende con adelanto
+HERRAMIENTA_QR = {
+    "name": "enviar_qr_pago",
+    "description": (
+        "Manda al cliente la imagen del QR de pago del negocio. Úsala SOLO cuando el cliente quiere pagar o reservar "
+        "con un pago y pregunta cómo hacerlo (por ejemplo: «pásame el QR», «a qué cuenta deposito», «cómo pago», «quiero "
+        "reservar, cómo hago el pago»). No la uses solo porque preguntan un precio. Después escribe una frase corta: que "
+        "cuando pague mande la foto del comprobante por este chat."),
+    "input_schema": {"type": "object", "properties": {}},
+}
+NOMBRES = {h["name"] for h in HERRAMIENTAS} | {HERRAMIENTA_QR["name"]}
 
-def instrucciones(dueno: str, con_pedido: bool = True) -> str:
+def instrucciones(dueno: str, con_pedido: bool = True, con_qr: bool = False, datos_pago: str = "") -> str:
     """Lo que se suma al manual cuando el bot tiene las herramientas de WhatsApp."""
     lineas = ["", "", "# Herramientas de WhatsApp"]
     if con_pedido:
@@ -90,11 +100,18 @@ def instrucciones(dueno: str, con_pedido: bool = True) -> str:
     lineas += ["- Cuando pregunten por servicios o precios, puedes usar enviar_imagen_servicios con los del manual (una vez por "
                "conversación, salvo que pidan otra área) y después invita a agendar con una pregunta corta.",
                "- Para que elija rápido (sedes, días, «Quiero agendar»), puedes usar enviar_botones. Después de usarla no escribas nada más."]
+    if con_qr:
+        lineas.append(f"- Si el cliente quiere pagar o pregunta cómo pagar, usa enviar_qr_pago y dile que, cuando pague, mande la foto "
+                      f"del comprobante por este chat. Si manda la foto de un comprobante, agradécele y dile que {dueno} lo revisa y "
+                      f"le confirma; si tienes su nombre y lo que quiere, anótalo con pedir_cita (en notas: «mandó comprobante de pago»). "
+                      f"Nunca confirmes tú un pago ni inventes montos: el monto es el precio del manual.")
+        if datos_pago:
+            lineas.append(f"- Datos para pagar (dalos si los piden por escrito): {datos_pago}")
     return "\n".join(lineas) + "\n"
 
 
-def herramientas(con_pedido: bool = True) -> list[dict]:
-    return [h for h in HERRAMIENTAS if con_pedido or h["name"] != "pedir_cita"]
+def herramientas(con_pedido: bool = True, con_qr: bool = False) -> list[dict]:
+    return [h for h in HERRAMIENTAS if con_pedido or h["name"] != "pedir_cita"] + ([HERRAMIENTA_QR] if con_qr else [])
 
 
 AVISO_PEDIDO = "📅 Pedido de cita en WhatsApp: {nombre} ({telefono}). Motivo: {motivo}. {sede}Prefiere: {preferencia}.{notas} Confírmale por el chat."
