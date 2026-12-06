@@ -273,7 +273,8 @@ class Servicios:
                     # v3.11: con un QR subido en Cobros (y sin agenda con adelanto), el bot lo manda a quien quiera pagar
                     cobro = reservas.cobro(empresa)
                     con_qr = bool(cobro.get("qr_id")) and not usa_agenda and bool(self._url_base)
-                    extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else "") \
+                    # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
+                    extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                         + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
                                                datos_pago=(cobro.get("instrucciones") or "").strip()) + quien_escribe(tarjeta, dueno)
                     herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr)

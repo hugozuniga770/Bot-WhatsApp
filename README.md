@@ -1,7 +1,7 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.11
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.12
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
 - Estado al 28/11/2026 (15:30): la **v3.8** responde UNA vez a cada ráfaga de mensajes (antes, 11 fotos recibían 11 veces «solo puedo leer texto»), deja que Claude vea las fotos, nunca repite el mismo mensaje, no dice «no tenemos» (pide llamar a la dueña), reconoce a las pacientes y pasa a Claude Sonnet 5.5 (BOT-RF-51 a 53, C-32, D-51 y D-52). 250 pruebas.
 - Estado al 28/11/2026 (01:45): **el bot pasa a responder a todos** (pedido de Hugo). La **v3.7** suma la privacidad de familia y amigos, los anuncios de clic a WhatsApp, la empatía ante molestias con una guía de tratamientos, y el aprendizaje de las respuestas de la dueña (BOT-RF-48 a 50, C-30, D-50). 236 pruebas.
@@ -83,6 +83,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-61 | **Pacientes antiguos**: si alguien dice que ya es paciente o que ya habló o quedó en algo con la dueña («soy su paciente», «hablé con usted ayer», «como quedamos»), el bot le responde una sola vez que la dueña se comunica directamente, avisa a la dueña, marca la tarjeta como cliente y no le vuelve a escribir (la respuesta a mano de la dueña no acorta esa pausa). Se detecta por frases, sin gastar en Claude, y Claude también puede marcarlo con `[PACIENTE_ANTIGUO]`. Para que el bot vuelva a responderle, se borra ese chat en el panel |
 | BOT-RF-62 | **Contactos guardados**: si el número está guardado en los contactos del celular del negocio (agenda de la coexistencia, `smb_app_state_sync`), el bot no le responde ni gasta en Claude; lo atiende la dueña. En modo prueba no se aplica (ahí solo escriben el dueño y los números de prueba) |
 | BOT-RF-63 | **QR de pago sin agenda**: si el negocio subió su QR en Cobros (aunque no agende con adelanto), el bot lo manda cuando el cliente quiere pagar o pregunta cómo pagar, pide la foto del comprobante y, si la recibe, dice que la dueña lo revisa (y lo anota con pedir_cita). Los datos escritos de Cobros (banco, cuenta, titular) los da si los piden |
+| BOT-RF-64 | **Presentación y molestias**: el bot se presenta como la asistente de la dueña, sin decir «virtual» ni «bot», pero nunca niega ser automático si se lo preguntan en serio. Ante una molestia puede dar uno o dos cuidados generales de las indicaciones del negocio (frío, calor, reposo), nunca medicamentos ni dosis. Al pasar la conversación pide llamar si en unos minutos no hay respuesta. Sin agenda, igual sabe el día y la hora para ofrecer «hoy mismo» |
 
 ## 2. Cómo funciona
 

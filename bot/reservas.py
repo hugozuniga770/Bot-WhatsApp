@@ -275,6 +275,13 @@ def ejecutar_herramienta(nombre: str, entrada: dict, almacen, empresa: dict, num
     return {"ok": False, "motivo": "herramienta_desconocida"}
 
 
+def ahora_es(ahora: datetime, zona: str) -> str:
+    """v3.12: el día y la hora para el bot que no agenda solo (va fuera de la caché del manual)."""
+    local = ahora.astimezone(ZoneInfo(zona))
+    return (f"\n\n# Hoy\nAhora es {texto_dia(ahora, zona)} de {local.year}, {local:%H:%M} (hora de Bolivia). Si hoy hay horario de "
+            "atención y todavía no terminó, puedes ofrecer que venga hoy mismo (la hora exacta se confirma antes).\n")
+
+
 def instrucciones(empresa: dict, ahora: datetime, zona: str) -> str:
     """Lo que se agrega al manual cuando el bot agenda: la hora actual y las reglas de la reserva."""
     datos = cobro(empresa)

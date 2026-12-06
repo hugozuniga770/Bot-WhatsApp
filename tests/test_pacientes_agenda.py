@@ -99,3 +99,15 @@ def test_RF63_con_qr_subido_el_bot_lo_manda_a_quien_quiere_pagar(almacen, empres
 def test_RF63_sin_qr_el_bot_no_tiene_la_herramienta(empresa, servicios, asistente, mensaje, ahora):
     servicios.atender(empresa, mensaje("cómo pago?"), ahora)
     assert "enviar_qr_pago" not in asistente.extra_sistema
+
+
+def test_RF64_sin_agenda_el_bot_sabe_el_dia_y_la_hora(empresa, servicios, asistente, mensaje, ahora):
+    servicios.atender(empresa, mensaje("puedo ir hoy?"), ahora)
+    assert "# Hoy" in asistente.extra_sistema and "hora de Bolivia" in asistente.extra_sistema
+
+
+def test_RF64_el_manual_no_se_presenta_como_bot_pero_no_miente():
+    from pathlib import Path
+    manual = Path(__file__).parent.parent.joinpath("instrucciones.md").read_text(encoding="utf-8")
+    assert "eres su asistente virtual" not in manual and "nunca mientas" in manual
+    assert "Nunca recomiendes medicamentos" in manual
