@@ -80,7 +80,10 @@ def entrar():
             usuario = A.autenticar(c.almacen, request.form.get("usuario", ""), request.form.get("clave", ""), c.ahora())
             if usuario:
                 limitador().limpiar(ip)
+                admin = session.get("admin")  # v3.12.1: no cierra el panel del admin en el mismo navegador
                 session.clear()
+                if admin:
+                    session["admin"] = True
                 session["usuario_id"] = usuario["id"]
                 session.permanent = True
                 token_csrf()
@@ -96,7 +99,7 @@ def entrar():
 @negocio.post("/salir")
 @requiere_usuario
 def salir():
-    session.clear()
+    session.pop("usuario_id", None)
     return redirect(url_for(".entrar"))
 
 

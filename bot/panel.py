@@ -48,7 +48,12 @@ def entrar():
             error = "Demasiados intentos. Espera 15 minutos y vuelve a probar."
         elif password_correcta(request.form.get("password", ""), ctx().config.admin_password):
             limitador().limpiar(ip)
+            # v3.12.1: sesión nueva (contra la fijación de sesión), pero sin cerrar la agenda del negocio abierta
+            # en el mismo navegador
+            usuario_id = session.get("usuario_id")
             session.clear()
+            if usuario_id:
+                session["usuario_id"] = usuario_id
             session["admin"] = True
             session.permanent = True
             token_csrf()
@@ -63,7 +68,7 @@ def entrar():
 @panel.post("/salir")
 @requiere_admin
 def salir():
-    session.clear()
+    session.pop("admin", None)  # v3.12.1: la agenda del negocio sigue abierta si estaba
     return redirect(url_for(".entrar"))
 
 

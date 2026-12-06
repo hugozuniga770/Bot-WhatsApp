@@ -174,3 +174,16 @@ def test_RF25_el_horario_y_los_bloqueos_se_guardan_desde_el_panel(web, empresa, 
     web.post("/negocio/horario/bloqueos", data={"csrf": csrf, "desde": LUNES, "motivo": "Feriado"})
     dia = web.get(f"/negocio/dia?d={LUNES}").get_data(as_text=True)
     assert "+ Agendar" not in dia and "No atiende: Feriado" in dia
+
+
+def test_RF21_el_panel_del_admin_y_la_agenda_conviven_en_el_mismo_navegador(admin, empresa, almacen, ahora):
+    web, _ = admin
+    # Cuando la dueña entra a su agenda en el mismo navegador donde está el admin
+    csrf = _sesion(web, almacen, empresa, ahora)
+    # Entonces las dos sesiones siguen abiertas
+    assert web.get("/negocio/semana").status_code == 200
+    assert web.get(f"/panel/empresas/{empresa['id']}").status_code == 200
+    # Y salir de la agenda no cierra el panel
+    web.post("/negocio/salir", data={"csrf": csrf})
+    assert web.get("/negocio/semana").status_code == 302
+    assert web.get(f"/panel/empresas/{empresa['id']}").status_code == 200
