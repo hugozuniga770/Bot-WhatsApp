@@ -1,7 +1,7 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.8.1
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.10
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
 - Estado al 28/11/2026 (15:30): la **v3.8** responde UNA vez a cada ráfaga de mensajes (antes, 11 fotos recibían 11 veces «solo puedo leer texto»), deja que Claude vea las fotos, nunca repite el mismo mensaje, no dice «no tenemos» (pide llamar a la dueña), reconoce a las pacientes y pasa a Claude Sonnet 5.5 (BOT-RF-51 a 53, C-32, D-51 y D-52). 250 pruebas.
 - Estado al 28/11/2026 (01:45): **el bot pasa a responder a todos** (pedido de Hugo). La **v3.7** suma la privacidad de familia y amigos, los anuncios de clic a WhatsApp, la empatía ante molestias con una guía de tratamientos, y el aprendizaje de las respuestas de la dueña (BOT-RF-48 a 50, C-30, D-50). 236 pruebas.
@@ -80,6 +80,8 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-52 | **Pacientes**: Claude sabe por la tarjeta si quien escribe ya es paciente y lo reconoce por cómo escribe («soy su paciente», «hola doc»); la invita a llamar a la dueña a este mismo número y, si escribe por su tratamiento o una cita, le pasa la conversación. Si no sabe algo, nunca dice «no tenemos»: se disculpa y la invita a llamar |
 | BOT-RF-53 | El modelo por defecto es **Claude Sonnet 5.5**, sin razonamiento antes de responder (`between_tools`) y con esfuerzo bajo, para que siga rápido; si Anthropic no acepta esas opciones, el bot sigue sin ellas. Ordenar tarjetas va con Haiku 5.5 |
 | BOT-RF-54 | **Cada empresa elige su IA** en su formulario (enlace de alta y edición): Claude Sonnet 5.5 (recomendado), Haiku 5.5 (el más económico) u Opus 5.5 (el más inteligente), con el costo aproximado por cada 100 respuestas. Al cambiar el modelo, los precios para estimar el gasto se ponen solos |
+| BOT-RF-61 | **Pacientes antiguos**: si alguien dice que ya es paciente o que ya habló o quedó en algo con la dueña («soy su paciente», «hablé con usted ayer», «como quedamos»), el bot le responde una sola vez que la dueña se comunica directamente, avisa a la dueña, marca la tarjeta como cliente y no le vuelve a escribir (la respuesta a mano de la dueña no acorta esa pausa). Se detecta por frases, sin gastar en Claude, y Claude también puede marcarlo con `[PACIENTE_ANTIGUO]`. Para que el bot vuelva a responderle, se borra ese chat en el panel |
+| BOT-RF-62 | **Contactos guardados**: si el número está guardado en los contactos del celular del negocio (agenda de la coexistencia, `smb_app_state_sync`), el bot no le responde ni gasta en Claude; lo atiende la dueña. En modo prueba no se aplica (ahí solo escriben el dueño y los números de prueba) |
 
 ## 2. Cómo funciona
 

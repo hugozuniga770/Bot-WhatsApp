@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 
 # El asistente escribe esta marca cuando hay que pasarle el chat a la duena.
 MARCA_HUMANO = "[PASAR_A_HUMANO]"
+MARCA_PACIENTE = "[PACIENTE_ANTIGUO]"  # v3.10: ya es paciente: la dueña le escribe y el bot no le vuelve a responder
+DIAS_PACIENTE = 3650                   # «para siempre»: se reactiva borrando el chat en el panel
 
 # Precios por millon de tokens (USD), de platform.claude.com/docs/en/about-claude/pricing
 # consultados el 07/11/2026. Se pueden cambiar por empresa desde el panel.
@@ -513,6 +515,32 @@ def separar_marca(respuesta: str) -> tuple[str, bool]:
     """Quita la marca de derivacion del texto y dice si estaba."""
     pide_humano = MARCA_HUMANO in respuesta
     return respuesta.replace(MARCA_HUMANO, "").strip(), pide_humano
+
+
+def separar_paciente(respuesta: str) -> tuple[str, bool]:
+    """v3.10: quita la marca de paciente antiguo y dice si estaba."""
+    return respuesta.replace(MARCA_PACIENTE, "").strip(), MARCA_PACIENTE in respuesta
+
+
+# v3.10: frases con las que alguien dice que ya es paciente o que ya habló con la dueña. Se miran sin
+# acentos ni signos (ver _plano). Son estrictas a propósito: un cliente nuevo nunca debe quedar sin respuesta.
+_A_ELLA = r"(?:usted|ud|uste|vos|ti|la doctora|la dra|la doc|la licenciada|la lic|ella|ustedes)"
+FRASES_PACIENTE = (
+    r"\b(?:soy|era|fui|ya soy) (?:su |tu |una |un )?paciente\b",
+    r"\bpaciente (?:antigu[oa]|suy[oa]|tuy[oa]|de la (?:doctora|dra|doc))\b",
+    r"\bya (?:me )?(?:atendi|atendio|atendiste|atendieron|vine|fui|estuve|me hice)\b.{0,25}\b(?:con|donde) " + _A_ELLA + r"\b",
+    r"\b(?:me|nos) (?:atendio|atendiste|atendieron|trato|trataste) " + _A_ELLA + r"\b",
+    r"\b(?:la doctora|la dra|la doc|usted|ustedes) (?:ya )?(?:me|nos) (?:atendio|atendieron|trato|hizo|hicieron|aplico)\b",
+    r"\b(?:hable|habl[eé]|converse|quede|quedamos) (?:ayer |antes |hace poco )?(?:con " + _A_ELLA + r"|en algo)\b",
+    r"\b(?:como|lo que|segun lo que) (?:quedamos|hablamos|me dijo|me dijiste)\b",
+    r"\b(?:ayer|antes|la otra vez|la semana pasada|el otro dia|esta manana) (?:le |te |les )?(?:escribi|hable|llame|consulte)\b",
+)
+
+
+def dice_paciente_antiguo(texto: str) -> bool:
+    """v3.10: True si el mensaje dice que ya es paciente o que ya habló/quedó en algo con la dueña."""
+    t = _plano(texto)
+    return bool(t) and any(re.search(f, t) for f in FRASES_PACIENTE)
 
 
 def esta_pausado(pausado_hasta: datetime | None, ahora: datetime) -> bool:

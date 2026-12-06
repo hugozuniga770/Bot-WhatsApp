@@ -26,6 +26,12 @@ MAX_FOTOS_CLAUDE = 3        # fotos de la ráfaga que ve Claude (las últimas)
 LADO_FOTO = 1280            # las fotos se achican a este lado máximo antes de mandarlas a Claude
 RESPUESTA_ERROR = "Disculpe, tuve un problema para responder. En un momento le contestamos."
 AVISO_DUENO = "🔔 El cliente {cliente} necesita atención personal. El bot no le va a responder durante {horas:g} horas."
+# v3.10: quien dice que ya es paciente (o que ya habló con la dueña) recibe esto y el bot no le vuelve a escribir
+AVISO_PACIENTE = {
+    "usted": "¡Qué gusto saludarle! 💜 Perfecto, {dueno} se va a comunicar directamente con usted por aquí.",
+    "tu": "¡Qué gusto saludarte! 💜 Perfecto, {dueno} se va a comunicar directamente contigo por aquí.",
+}
+AVISO_DUENO_PACIENTE = "🔔 {cliente} dice que ya es paciente o que ya habló contigo. El bot ya no le responde: escríbele tú."
 
 # Resultados posibles de atender(); sirven para los logs y para los tests.
 DUPLICADO = "duplicado"
@@ -49,6 +55,8 @@ CANAL_APAGADO = "canal_apagado"
 ECO = "eco"        # v3.4: la dueña respondió a mano desde el celular
 AVISO = "aviso"    # v3.4: historial, contactos o aviso de la cuenta (coexistencia)
 SIN_BOT = "sin_bot"  # v3.5: la tarjeta dice familia o proveedor: el bot no le responde
+EN_AGENDA = "en_agenda"  # v3.10: está guardado en los contactos del celular del negocio: el bot no le responde
+PACIENTE = "paciente"    # v3.10: dijo que ya es paciente: se le avisa que la dueña le escribe y el bot se calla para siempre
 
 # v3.3: en Messenger e Instagram el bot conversa, pero las reservas y los pagos siguen por WhatsApp.
 EXTRA_SOCIAL = {
@@ -167,6 +175,11 @@ class Servicios:
                 self._anotar_candidato(empresa, msg.numero, ahora)
                 return EN_REVISION
 
+        # v3.10: a quien está guardado en los contactos del celular del negocio lo atiende la dueña (sin gastar
+        # en Claude). En modo prueba no: ahí solo escriben el dueño y los números marcados para probar.
+        if canal == "whatsapp" and empresa["estado"] != "revision" and tarjeta and tarjeta.get("en_agenda"):
+            return EN_AGENDA
+
         if reservas.activo(empresa):
             self.vencer_reservas(empresa, ahora)
 
@@ -189,9 +202,11 @@ class Servicios:
                 entrada = f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n{entrada}"
             self._almacen.agregar(eid, msg.numero, "user", entrada, ahora)
             with self._guardia:
-                rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": []})
+                rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": [], "paciente": False})
                 rafaga["ultimo"] = msg.id
                 rafaga["tipos"].append(msg.tipo)
+                if msg.tipo == "text" and reglas.dice_paciente_antiguo(msg.texto):
+                    rafaga["paciente"] = True
                 if msg.tipo == "image" and msg.media_id and canal == "whatsapp":
                     rafaga["fotos"] = (rafaga["fotos"] + [msg.media_id])[-MAX_FOTOS_CLAUDE:]
                 con_media = any(t not in ("text", "sticker") for t in rafaga["tipos"])
@@ -217,6 +232,9 @@ class Servicios:
                 return PAUSADO
             if all(t == "sticker" for t in rafaga["tipos"]):
                 return SIN_RESPUESTA
+            # v3.10: dijo que ya es paciente o que ya habló con la dueña: aviso fijo y el bot no vuelve a escribir
+            if rafaga.get("paciente"):
+                return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
             # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
             if rafaga["tipos"] == ["text"] and not msg.anuncio:
                 fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
@@ -275,7 +293,10 @@ class Servicios:
                                    getattr(respuesta, "costo", None))
             if getattr(respuesta, "costo", None):
                 self._avisar_poco_credito(empresa, whatsapp, ahora)
-            texto, pide_humano = reglas.separar_marca(respuesta.texto)
+            texto, es_paciente = reglas.separar_paciente(respuesta.texto)
+            if es_paciente:
+                return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
+            texto, pide_humano = reglas.separar_marca(texto)
             if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
                 # v3.8: nunca el mismo mensaje dos veces seguidas
                 log.warning("[%s] respuesta igual a la anterior para %s: no se manda", empresa.get("slug"), ocultar_numero(msg.numero))
@@ -303,7 +324,7 @@ class Servicios:
 
             if pide_humano:
                 horas = float(empresa.get("pausa_horas") or 12)
-                self._almacen.pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, horas))
+                self._pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, horas))
                 # En Messenger e Instagram va la cuenta completa (fb:… / ig:…; no es un teléfono): es lo
                 # que el admin copia para borrar los datos si esa persona lo pide (BOT-RF-20, C-20).
                 quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
@@ -314,6 +335,40 @@ class Servicios:
                 return DERIVADO
 
             return RESPONDIDO if texto or notas else VACIO
+
+    def _pausar(self, eid: int, numero: str, hasta: datetime) -> None:
+        """Pausa el chat hasta `hasta`, sin acortar una pausa más larga (v3.10: la de un paciente es para siempre)."""
+        try:
+            actual = self._almacen.pausado_hasta(eid, numero)
+        except Exception:
+            actual = None
+        if actual is None or actual < hasta:
+            self._almacen.pausar(eid, numero, hasta)
+
+    def _cerrar_paciente(self, empresa: dict, msg: MensajeEntrante, whatsapp, tarjeta: dict | None, canal: str,
+                         ahora: datetime) -> str:
+        """v3.10: ya es paciente (o ya habló con la dueña): se le dice que ella le escribe, el chat queda en
+        pausa «para siempre» (se reactiva borrando el chat en el panel) y se avisa a la dueña."""
+        eid = empresa["id"]
+        dueno = empresa.get("dueno_nombre") or "la dueña"
+        texto = AVISO_PACIENTE[reglas.trato(empresa)].format(dueno=dueno)
+        if whatsapp.enviar_texto(msg.numero, texto):
+            self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)
+            self._almacen.marcar_actividad(eid, "respuesta", ahora)
+            self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot", lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
+        self._pausar(eid, msg.numero, ahora + timedelta(days=reglas.DIAS_PACIENTE))
+        if tarjeta and tarjeta.get("id") and not tarjeta.get("etapa_manual"):
+            try:
+                self._almacen.actualizar_contacto(eid, tarjeta["id"], {"etapa": "cliente", "etapa_manual": True, "sugerencia": ""})
+            except Exception:
+                log.exception("No se pudo marcar la tarjeta como paciente")
+        quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
+        self._almacen.registrar_evento(eid, "derivado", f"Chat {quien}: dice que ya es paciente. Pasó a {dueno} y el bot ya no "
+                                       "le responde (para que vuelva a responder, borra ese chat en el panel).", ahora)
+        numero_dueno = empresa.get("dueno_numero")
+        if numero_dueno and numero_dueno != msg.numero:
+            whatsapp.enviar_texto(numero_dueno, AVISO_DUENO_PACIENTE.format(cliente=reglas.etiqueta_contacto(msg.numero)))
+        return PACIENTE
 
     def simulador(self, capturador) -> "Servicios":
         """v3.9.1: la misma atención del bot, pero lo que «manda» queda en `capturador` (para probar desde el panel)."""
@@ -547,7 +602,7 @@ class Servicios:
             self._anotar_seguro(eid, eco.cliente, ahora, fecha=ahora, de="negocio",
                                 lineas_despues=[("negocio", eco.texto[:reglas.LARGO_LINEA])] if eco.texto else None)
             horas = float(empresa.get("pausa_horas") or 12)
-            self._almacen.pausar(eid, eco.cliente, reglas.fin_de_pausa(ahora, horas))
+            self._pausar(eid, eco.cliente, reglas.fin_de_pausa(ahora, horas))
         self._almacen.marcar_actividad(eid, "eco", ahora)
         if not ya_pausado:
             self._almacen.registrar_evento(eid, "manual", f"{quien} respondió a mano a ...{eco.cliente[-4:]} desde el celular: "

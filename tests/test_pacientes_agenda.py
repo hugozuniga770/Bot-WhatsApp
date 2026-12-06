@@ -1,0 +1,78 @@
+"""v3.10: contactos guardados en el celular y pacientes antiguos: la dueña los atiende y el bot se calla."""
+from datetime import timedelta
+
+import pytest
+
+from bot import reglas
+from bot import servicios as s
+from bot.reglas import EcoDelNegocio
+from conftest import CLIENTE, DUENO
+
+
+@pytest.mark.parametrize("texto", [
+    "Hola doctora, soy su paciente", "ya soy paciente", "Hablé con usted ayer y quedé en ir el viernes",
+    "como quedamos doctora", "Buenas, ayer le escribí por lo del láser", "ya me atendí con usted el mes pasado",
+    "La doctora me atendió en marzo", "soy paciente antigua", "quedamos en algo para el sábado",
+])
+def test_RF61_reconoce_frases_de_paciente_antiguo(texto):
+    assert reglas.dice_paciente_antiguo(texto)
+
+
+@pytest.mark.parametrize("texto", [
+    "hola doctora", "info", "quiero ser paciente", "cuanto cuesta la tirse", "ya me atendí con otro doctor y no funcionó",
+    "hola doc, quiero info del piso pelvico", "Hola, vi su anuncio", "quiero agendar mi cita",
+    "la doctora me puede atender el sábado?",
+])
+def test_RF61_un_cliente_nuevo_no_se_toma_por_paciente(texto):
+    assert not reglas.dice_paciente_antiguo(texto)
+
+
+def test_RF61_paciente_antiguo_recibe_aviso_y_el_bot_ya_no_le_responde(servicios, almacen, empresa, whatsapp, asistente, mensaje, ahora):
+    # Cuando dice que ya es paciente
+    assert servicios.atender(empresa, mensaje("Hola doctora, soy su paciente, hablé con usted ayer"), ahora) == s.PACIENTE
+    # Entonces recibe el aviso fijo, sin gastar en Claude, y la dueña recibe un aviso
+    assert asistente.historiales == []
+    assert whatsapp.enviados[0] == (CLIENTE, s.AVISO_PACIENTE["usted"].format(dueno="Rosa"))
+    assert whatsapp.enviados[1][0] == DUENO
+    # Y el bot ya no le responde, ni días después
+    assert servicios.atender(empresa, mensaje("¿a qué hora era?"), ahora + timedelta(days=60)) == s.PAUSADO
+    assert len(whatsapp.enviados) == 2
+    # Y su tarjeta queda como cliente (marcada a mano)
+    tarjeta = almacen.contacto_por_numero(empresa["id"], CLIENTE)
+    assert tarjeta["etapa"] == "cliente" and tarjeta["etapa_manual"]
+
+
+def test_RF61_si_claude_marca_paciente_se_manda_el_aviso_fijo(servicios, empresa, whatsapp, asistente, mensaje, ahora):
+    asistente.respuestas = ["[PACIENTE_ANTIGUO]"]
+    assert servicios.atender(empresa, mensaje("doc, sobre mi sesión del jueves"), ahora) == s.PACIENTE
+    assert whatsapp.enviados[0] == (CLIENTE, s.AVISO_PACIENTE["usted"].format(dueno="Rosa"))
+    assert servicios.atender(empresa, mensaje("hola?"), ahora + timedelta(days=3)) == s.PAUSADO
+
+
+def test_RF61_la_respuesta_a_mano_de_la_duena_no_acorta_la_pausa_del_paciente(servicios, empresa, whatsapp, mensaje, ahora):
+    servicios.atender(empresa, mensaje("ya soy paciente"), ahora)
+    servicios.registrar_eco(empresa, EcoDelNegocio("eco.p1", CLIENTE, "text", "Hola linda, te llamo en un rato"), ahora + timedelta(minutes=5))
+    assert servicios.atender(empresa, mensaje("gracias doctora, espero"), ahora + timedelta(days=2)) == s.PAUSADO
+
+
+def test_RF61_borrar_el_chat_en_el_panel_reactiva_el_bot(servicios, almacen, empresa, whatsapp, mensaje, ahora):
+    servicios.atender(empresa, mensaje("soy su paciente"), ahora)
+    almacen.borrar_cliente(empresa["id"], CLIENTE)
+    assert servicios.atender(empresa, mensaje("cuánto cuesta la tirse?"), ahora + timedelta(days=1)) == s.RESPONDIDO
+
+
+def test_RF62_contacto_guardado_en_el_celular_no_recibe_respuesta(servicios, almacen, empresa, whatsapp, asistente, mensaje, ahora):
+    # Dado un número guardado en los contactos del celular del negocio
+    servicios.registrar_agenda(empresa, [{"numero": CLIENTE, "nombre": "Hugo"}], ahora)
+    # Cuando escribe, el bot no responde ni gasta en Claude
+    assert servicios.atender(empresa, mensaje("Hola mami"), ahora) == s.EN_AGENDA
+    assert whatsapp.enviados == [] and asistente.historiales == []
+    # Si lo borran de los contactos, el bot vuelve a responderle
+    servicios.registrar_agenda(empresa, [{"numero": CLIENTE, "nombre": "Hugo", "accion": "remove"}], ahora)
+    assert servicios.atender(empresa, mensaje("hola de nuevo"), ahora) == s.RESPONDIDO
+
+
+def test_RF62_en_modo_prueba_el_contacto_guardado_que_prueba_si_recibe_respuesta(servicios, almacen, empresa, whatsapp, mensaje, ahora):
+    e = almacen.actualizar_empresa(empresa["id"], {"estado": "revision", "dueno_numero": CLIENTE}, ahora)
+    servicios.registrar_agenda(e, [{"numero": CLIENTE, "nombre": "Dueño"}], ahora)
+    assert servicios.atender(e, mensaje("probando"), ahora) == s.RESPONDIDO
