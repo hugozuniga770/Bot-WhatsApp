@@ -350,3 +350,21 @@ def test_RF60_el_simulador_del_panel_usa_el_bot_y_no_manda_nada_a_whatsapp(admin
     assert len(almacen.historial(empresa["id"], "59100000000")) >= 1
     web.post(f"/panel/empresas/{empresa['id']}/probar", data={"csrf": csrf, "reiniciar": "1"})
     assert almacen.historial(empresa["id"], "59100000000") == []
+
+
+# ------------------------------------------------------------------ BOT-RF-66 escribir a un cliente desde el panel
+def test_RF66_el_admin_escribe_a_un_cliente_y_queda_en_la_conversacion(admin, empresa, almacen, verificador):
+    web, csrf = admin
+    r = web.post(f"/panel/empresas/{empresa['id']}/mensaje-cliente",
+                 data={"csrf": csrf, "numero": "7000 1234", "texto": "Disculpe, hoy la agenda está llena.", "formato": "json"})
+    assert r.get_json()["ok"]
+    assert verificador.llamadas[-1] == ("prueba", "59170001234")
+    assert almacen.historial(empresa["id"], "59170001234")[-1] == {"role": "assistant", "content": "Disculpe, hoy la agenda está llena."}
+
+
+def test_RF66_si_meta_lo_rechaza_se_explica_la_regla_de_las_24_horas(admin, empresa, verificador):
+    web, csrf = admin
+    verificador.envio = Envio(False, 131047, "Re-engagement message")
+    r = web.post(f"/panel/empresas/{empresa['id']}/mensaje-cliente",
+                 data={"csrf": csrf, "numero": "59170001234", "texto": "Hola"}, follow_redirects=True)
+    assert "últimas 24 horas" in r.get_data(as_text=True)

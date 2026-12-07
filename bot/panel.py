@@ -236,6 +236,40 @@ def prueba(eid):
     return redirect(url_for(".detalle", eid=eid))
 
 
+@panel.post("/empresas/<int:eid>/mensaje-cliente")
+@requiere_admin
+def mensaje_cliente(eid):
+    """v3.14: el admin escribe a un cliente desde el número del negocio (queda en la conversación del bot).
+    Meta solo deja mandar texto libre si el cliente escribió en las últimas 24 horas."""
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    numero = "".join(ch for ch in request.form.get("numero", "") if ch.isdigit())
+    if len(numero) == 8:
+        numero = "591" + numero
+    texto = request.form.get("texto", "").strip()[:2000]
+    como_json = request.form.get("formato") == "json"
+    if len(numero) < 10 or not texto:
+        if como_json:
+            return {"ok": False, "motivo": "faltan_datos"}, 400
+        flash("Escribe el número del cliente y el mensaje.", "error")
+        return redirect(url_for(".detalle", eid=eid))
+    s = E.secretos_de(empresa, c.cifrador)
+    envio = c.verificador.enviar_prueba(s["whatsapp_token"], empresa.get("phone_number_id", ""), numero, texto)
+    ahora = c.ahora()
+    if envio.ok:
+        c.almacen.agregar(eid, numero, "assistant", texto, ahora)
+        c.almacen.registrar_evento(eid, "prueba", f"Mensaje del panel enviado a ...{numero[-4:]}.", ahora)
+    else:
+        c.almacen.registrar_evento(eid, "error", f"No se pudo escribir a ...{numero[-4:]} (código {envio.codigo}).", ahora)
+    if como_json:
+        return {"ok": envio.ok, "codigo": envio.codigo, "detalle": envio.detalle}
+    if envio.ok:
+        flash(f"Mensaje enviado a ...{numero[-4:]}.", "ok")
+    else:
+        flash(EXPLICACION_ENVIO.get(envio.codigo, f"Meta respondió: {envio.detalle or envio.codigo}"), "error")
+    return redirect(url_for(".detalle", eid=eid))
+
+
 @panel.post("/empresas/<int:eid>/estado")
 @requiere_admin
 def cambiar_estado(eid):
