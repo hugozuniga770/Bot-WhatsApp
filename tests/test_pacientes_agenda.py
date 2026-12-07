@@ -111,3 +111,15 @@ def test_RF64_el_manual_no_se_presenta_como_bot_pero_no_miente():
     manual = Path(__file__).parent.parent.joinpath("instrucciones.md").read_text(encoding="utf-8")
     assert "eres su asistente virtual" not in manual and "nunca mientas" in manual
     assert "Nunca recomiendes medicamentos" in manual
+
+
+def test_RF65_el_manual_entiende_los_mensajes_de_la_pagina_web():
+    from pathlib import Path
+    manual = Path(__file__).parent.parent.joinpath("instrucciones.md").read_text(encoding="utf-8")
+    assert "# Si escriben desde la página web" in manual and "Quiero reservar" in manual
+
+
+def test_RF65_un_pedido_de_la_web_no_es_respuesta_rapida_ni_paciente():
+    texto = "Hola, soy Carla. Vi la página web y quiero reservar:\n• Bótox (Bs 2.100)\nSede: Top Center."
+    assert reglas.respuesta_rapida(texto, [(("info",), "x")]) is None
+    assert not reglas.dice_paciente_antiguo(texto)
