@@ -72,6 +72,14 @@
 </section>
 {% endif %}
 
+{% if cita.estado == 'por_confirmar' %}
+<section class="seccion caja destacada" aria-labelledby="t-pedido">
+  <h2 id="t-pedido">Pedido del bot, sin confirmar</h2>
+  <p>El bot anotó este pedido con el día y la hora que pidió el paciente (o una hora tentativa si no dijo). Todavía no ocupa el horario.</p>
+  <p>Escríbele o llámalo; si cambia algo, corrige el día y la hora abajo en «Reprogramar o corregir» y después toca <strong>Confirmar la cita</strong>. Si no va a venir, toca «Cancelar la cita».</p>
+</section>
+{% endif %}
+
 <section class="seccion" aria-labelledby="t-termino">
   <h2 id="t-termino">¿Cómo terminó?</h2>
   {% if cita.estado != 'atendida' %}
@@ -95,7 +103,9 @@
   <div class="acciones">
     {% for estado, texto, pregunta in [('no_asistio', 'No asistió', '¿Marcar que no asistió? El adelanto no se devuelve.'),
                                        ('cancelada', 'Cancelar la cita', '¿Cancelar la cita? El horario queda libre y el adelanto no se devuelve. Si avisó con 24 h, mejor reprográmala abajo.'),
-                                       ('confirmada', 'Volver a confirmada', '¿Volver a dejarla confirmada?')] if estado != cita.estado %}
+                                       ('confirmada', 'Confirmar la cita' if cita.estado == 'por_confirmar' else 'Volver a confirmada',
+                                        '¿Confirmar la cita en este día y hora?' if cita.estado == 'por_confirmar' else '¿Volver a dejarla confirmada?')]
+                                      if estado != cita.estado and not (cita.estado == 'por_confirmar' and estado == 'no_asistio') %}
     <form class="en-linea" method="post" action="{{ url_for('negocio.estado_cita', cid=cita.id) }}" data-confirmar="{{ pregunta }}">
       <input type="hidden" name="csrf" value="{{ csrf() }}">
       <input type="hidden" name="estado" value="{{ estado }}">

@@ -242,6 +242,8 @@ input[type=date], input[type=time], input[type=search] {
 .cita.confirmada .estado-cita, .etiqueta.cita-confirmada { background: color-mix(in srgb, var(--ok) 18%, var(--superficie)); }
 .cita.pendiente_pago .estado-cita, .cita.por_revisar .estado-cita,
 .etiqueta.cita-pendiente_pago, .etiqueta.cita-por_revisar { background: color-mix(in srgb, var(--atencion) 22%, var(--superficie)); }
+.cita.por_confirmar .estado-cita, .etiqueta.cita-por_confirmar { background: transparent; border: 1.5px dashed var(--atencion); }
+.agenda .cita.por_confirmar { opacity: .92; }
 .cita.no_asistio .estado-cita, .etiqueta.cita-no_asistio { background: color-mix(in srgb, var(--falla) 16%, var(--superficie)); }
 .cita.cancelada { opacity: .6; }
 .cita.cancelada time { text-decoration: line-through; }

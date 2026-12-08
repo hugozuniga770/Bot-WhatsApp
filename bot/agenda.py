@@ -201,6 +201,10 @@ def cambiar_estado(almacen, empresa_id: int, cita: dict, estado: str, form, ahor
             errores["estado"] = f"No se puede volver a confirmar: ese horario ya lo tiene {ocupadas[0]['paciente_nombre']}."
     if errores:
         return None, errores
+    if cita["estado"] == POR_CONFIRMAR and estado == "confirmada" and cita.get("paciente_telefono"):
+        tarjeta = almacen.contacto_por_numero(empresa_id, cita["paciente_telefono"])
+        if tarjeta and tarjeta.get("pedido"):
+            almacen.actualizar_contacto(empresa_id, tarjeta["id"], {"pedido": ""})
     return almacen.actualizar_cita(empresa_id, cita["id"], cambios, ahora), {}
 
 
@@ -226,6 +230,97 @@ def leer_horario(form) -> tuple[dict, dict]:
     if not errores:  # con errores no se ordena, para que cada error quede en su fila del formulario
         turnos.sort(key=lambda t: (t["dia"], reglas.leer_hora(t["desde"])))
     return {"duracion": duracion, "turnos": turnos}, errores
+
+
+# ------------------------------------------------------------------ v3.15: pedidos del bot en la agenda
+POR_CONFIRMAR = "por_confirmar"
+ACTIVAS = (POR_CONFIRMAR, "pendiente_pago", "por_revisar", "confirmada")
+
+
+def _es_numero_de_prueba(telefono: str) -> bool:
+    """59100000000 y parecidos (los del simulador del panel) no van a la agenda."""
+    return len(telefono) < 10 or len(set(telefono[3:])) <= 1
+
+
+def _cuando(empresa: dict, pedido: dict, desde: date, ahora: datetime, zona: str) -> datetime:
+    """El inicio de la cita «Por confirmar»: lo que pidió, o lo más cercano que tenga sentido.
+
+    Día: el que dio Claude (AAAA-MM-DD) o el que se lee de la preferencia; si ya pasó o no dijo, hoy.
+    Hora: la que pidió; si no, el primer turno del horario ese día (en su sede); si no, la próxima
+    media hora (si es hoy) o las 09:00.
+    """
+    hoy = reglas.dia_local(ahora, zona)
+    leido_dia, leida_hora = reglas.fecha_de_preferencia(" ".join(pedido.get(k, "") for k in ("preferencia", "notas")), desde)
+    try:
+        dia = date.fromisoformat(pedido.get("fecha", ""))
+    except ValueError:
+        dia = leido_dia
+    if dia is None or dia < hoy:
+        dia = hoy
+    hora = pedido.get("hora") or leida_hora
+    inicio = reglas.momento_local(dia, hora, zona) if hora else None
+    if inicio is None:
+        sede = (pedido.get("sede") or "").casefold()
+        turnos = reglas.turnos_del_horario(dia, empresa.get("agenda") or {}, zona)
+        turno = next((t for t in turnos if sede and sede in (t.get("sede") or "").casefold()), turnos[0] if turnos else None)
+        inicio = turno["inicio"] if turno else reglas.momento_local(dia, "09:00", zona)
+    if inicio < ahora:
+        media_hora = ahora.astimezone(inicio.tzinfo).replace(second=0, microsecond=0)
+        inicio = media_hora + timedelta(minutes=30 - media_hora.minute % 30)
+    return inicio
+
+
+def cita_de_pedido(almacen, empresa: dict, numero: str, pedido: dict, ahora: datetime, zona: str,
+                   desde: date | None = None) -> dict | None:
+    """v3.15: el pedido de cita del bot queda en la agenda como «Por confirmar» (no ocupa el horario).
+
+    Si el paciente ya tiene una cita por confirmar que no pasó, se actualiza (no se duplica); si ya
+    tiene una cita en curso (por pagar, por revisar o confirmada), no se toca nada.
+    """
+    with candado(empresa["id"]):
+        eid = empresa["id"]
+        telefono = reglas.normalizar_numero(numero)
+        if _es_numero_de_prueba(telefono):
+            return None
+        paciente = almacen.paciente_por_telefono(eid, telefono) or \
+            almacen.crear_paciente(eid, (pedido.get("nombre") or "Paciente de WhatsApp")[:80], telefono, ahora)
+        futuras = [c for c in almacen.citas_de_paciente(eid, paciente["id"]) if c["estado"] in ACTIVAS and c["fin"] > ahora]
+        if any(c["estado"] != POR_CONFIRMAR for c in futuras):
+            return None
+        inicio = _cuando(empresa, pedido, desde or reglas.dia_local(ahora, zona), ahora, zona)
+        duracion = int((empresa.get("agenda") or {}).get("duracion") or reglas.DURACION_POR_DEFECTO)
+        datos = {"inicio": inicio, "fin": inicio + timedelta(minutes=duracion), "sede": (pedido.get("sede") or "")[:60],
+                 "servicio": (pedido.get("motivo") or "")[:120]}
+        if futuras:
+            return almacen.actualizar_cita(eid, futuras[0]["id"], datos, ahora)
+        return almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
+
+
+def leer_pedido_guardado(texto: str, sedes_conocidas: list[str]) -> dict:
+    """La tarjeta guarda el pedido como «Nombre: motivo · sede · preferencia · notas» (la sede puede faltar)."""
+    nombre, _, resto = (texto or "").partition(": ")
+    partes = [x.strip() for x in resto.split(" · ") if x.strip()]
+    sede = next((x for x in partes[1:] if any(s.casefold() in x.casefold() or x.casefold() in s.casefold() for s in sedes_conocidas)), "")
+    return {"nombre": nombre.strip(), "motivo": partes[0] if partes else "", "sede": sede if len(sede) <= 60 else "",
+            "preferencia": " · ".join(x for x in partes[1:] if x != sede), "notas": ""}
+
+
+def pedidos_a_agenda(almacen, empresa: dict, ahora: datetime, zona: str, dias: int = 4) -> dict:
+    """v3.15: pasa a la agenda los pedidos sin confirmar de los últimos `dias` días que todavía no estén.
+
+    «Hoy», «mañana» y los días de la semana se leen desde el día en que se hizo el pedido.
+    """
+    desde = ahora - timedelta(days=dias)
+    conocidas = sedes(empresa) + ["Top Center", "Clínica INCOR", "INCOR", "CIES"]
+    creadas, saltadas = [], []
+    for t in almacen.contactos(empresa["id"], con_chat=False, limite=2000):
+        if not t.get("pedido") or not t.get("pedido_fecha") or t["pedido_fecha"] < desde:
+            continue
+        pedido = leer_pedido_guardado(t["pedido"], conocidas)
+        cita = cita_de_pedido(almacen, empresa, t["numero"], pedido, ahora, zona, desde=reglas.dia_local(t["pedido_fecha"], zona))
+        (creadas if cita else saltadas).append({"nombre": pedido["nombre"] or t.get("nombre") or t["numero"],
+                                                "cita": cita})
+    return {"creadas": creadas, "saltadas": saltadas}
 
 
 def sedes(empresa: dict) -> list[str]:

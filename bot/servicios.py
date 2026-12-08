@@ -9,6 +9,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta
 
+from . import agenda as agenda_negocio
 from . import aprendizaje, canales, clientes, coexistencia, reglas, reservas, ventas
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 
@@ -472,6 +473,10 @@ class Servicios:
                 cambios["interes"] = p["motivo"][:80]
             self._almacen.actualizar_contacto(eid, tarjeta["id"], cambios)
             self._almacen.registrar_evento(eid, "pedido", f"📅 Pedido de cita de {p['nombre']} (...{numero[-4:]}): {texto}.", ahora)
+            try:  # v3.15: también queda en la agenda como «Por confirmar» (si falla, el pedido igual quedó anotado)
+                agenda_negocio.cita_de_pedido(self._almacen, empresa, numero, p, ahora, self._zona)
+            except Exception:
+                log.exception("No se pudo pasar a la agenda el pedido de %s", ocultar_numero(numero))
             dueno = empresa.get("dueno_numero")
             if dueno and dueno != numero:
                 whatsapp.enviar_texto(dueno, ventas.AVISO_PEDIDO.format(

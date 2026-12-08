@@ -34,6 +34,8 @@ HERRAMIENTAS = [
                 "sede": {"type": "string", "description": "Sede o lugar elegido (vacío si hay uno solo)"},
                 "preferencia": {"type": "string", "description": "Día y hora que prefiere para la cita o para que lo llamen, en sus palabras (por ejemplo: «que me llamen hoy a las 15:00»)"},
                 "notas": {"type": "string", "description": "Algo más que la dueña deba saber (opcional)"},
+                "fecha": {"type": "string", "description": "El día que pidió, como AAAA-MM-DD (calcúlalo con la fecha de hoy si dijo «mañana», «el viernes»…). Vacío si no dijo un día."},
+                "hora": {"type": "string", "description": "La hora que pidió, como HH:MM en 24 horas (19:00 si dijo «7 de la noche»). Vacío si no dijo una hora."},
             },
             "required": ["nombre", "motivo", "preferencia"],
         },
@@ -124,8 +126,13 @@ def _limpio(texto, largo: int) -> str:
 
 
 def resumen_pedido(entrada: dict) -> dict:
-    return {campo: _limpio(entrada.get(campo), 120 if campo != "notas" else 300)
-            for campo in ("nombre", "motivo", "sede", "preferencia", "notas")}
+    p = {campo: _limpio(entrada.get(campo), 120 if campo != "notas" else 300)
+         for campo in ("nombre", "motivo", "sede", "preferencia", "notas")}
+    # v3.15: día y hora para anotarlo en la agenda como «Por confirmar» (si no vienen bien, se leen de la preferencia)
+    fecha, hora = _limpio(entrada.get("fecha"), 10), _limpio(entrada.get("hora"), 5)
+    p["fecha"] = fecha if re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha) else ""
+    p["hora"] = hora if re.fullmatch(r"\d{1,2}:\d{2}", hora) else ""
+    return p
 
 
 def botones_validos(opciones) -> list[str]:

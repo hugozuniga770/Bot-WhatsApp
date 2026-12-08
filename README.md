@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.14
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.15
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 08/12/2026: la **v3.15** anota cada pedido de cita del bot en la agenda del negocio como **«Por confirmar»**, con el día y la hora que pidió el paciente (o una hora tentativa). No ocupa el horario; la dueña lo confirma o lo corrige desde la cita. Un botón del panel pasa los pedidos que ya estaban guardados (BOT-RF-67 a 71, C-40). 314 pruebas.
 - Estado al 28/11/2026 (15:30): la **v3.8** responde UNA vez a cada ráfaga de mensajes (antes, 11 fotos recibían 11 veces «solo puedo leer texto»), deja que Claude vea las fotos, nunca repite el mismo mensaje, no dice «no tenemos» (pide llamar a la dueña), reconoce a las pacientes y pasa a Claude Sonnet 5.5 (BOT-RF-51 a 53, C-32, D-51 y D-52). 250 pruebas.
 - Estado al 28/11/2026 (01:45): **el bot pasa a responder a todos** (pedido de Hugo). La **v3.7** suma la privacidad de familia y amigos, los anuncios de clic a WhatsApp, la empatía ante molestias con una guía de tratamientos, y el aprendizaje de las respuestas de la dueña (BOT-RF-48 a 50, C-30, D-50). 236 pruebas.
 - Estado al 28/11/2026 (madrugada): conectado y en verde con el número del negocio. En la primera prueba el bot respondió en 3 s pero «pasó a la dueña» un pedido de cita y se calló 12 h. La **v3.6** agenda sin callarse (pide la cita y avisa), lleva a agendar, manda botones y la imagen de precios, y responde más rápido (BOT-RF-44 a 47, C-28, D-48, D-49). 229 pruebas.
@@ -86,6 +87,11 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-64 | **Presentación y molestias**: el bot se presenta como la asistente de la dueña, sin decir «virtual» ni «bot», pero nunca niega ser automático si se lo preguntan en serio. Ante una molestia puede dar uno o dos cuidados generales de las indicaciones del negocio (frío, calor, reposo), nunca medicamentos ni dosis. Al pasar la conversación pide llamar si en unos minutos no hay respuesta. Sin agenda, igual sabe el día y la hora para ofrecer «hoy mismo» |
 | BOT-RF-65 | **Mensajes de la página web**: los botones de la web («Lo quiero» y «Mi reserva») mandan mensajes armados; el bot reconoce qué tratamiento eligió, no repite preguntas ya respondidas y sigue con el siguiente paso para agendar. Si el precio del mensaje no coincide con el manual, vale el del manual |
 | BOT-RF-66 | **Escribir a un cliente desde el panel**: el admin manda un mensaje desde el número del negocio a un cliente que escribió en las últimas 24 horas; queda en la conversación para que el bot sepa qué se le dijo |
+| BOT-RF-67 | **Día y hora en palabras**: del pedido se lee «el miércoles a las 18:30», «mañana a las 7 pm», «hoy 7 de diciembre», «al mediodía»; no confunde «1.59 m» ni «8 de diciembre» con una hora |
+| BOT-RF-68 | **El pedido entra solo a la agenda**: cada `pedir_cita` crea (o mueve, si ya había una) una cita «Por confirmar» con el día y la hora que pidió; si no dijo, el primer turno de ese día o la próxima media hora. No ocupa el horario, no toca a quien ya tiene una cita en curso y no anota números de prueba |
+| BOT-RF-69 | **Confirmar desde la cita**: la cita «Por confirmar» explica qué hacer y tiene el botón «Confirmar la cita»; al confirmarla, el pedido sale de «Pidieron cita» |
+| BOT-RF-70 | **Pasar los pedidos guardados**: el admin pasa a la agenda los pedidos sin confirmar de los últimos días; «hoy» y «mañana» se leen desde el día del pedido, lo que ya pasó queda hoy, y no se duplica |
+| BOT-RF-71 | **Se ve en la agenda**: la cita «Por confirmar» aparece en el día, la semana y el mes, con borde punteado |
 
 ## 2. Cómo funciona
 

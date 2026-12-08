@@ -236,6 +236,27 @@ def prueba(eid):
     return redirect(url_for(".detalle", eid=eid))
 
 
+@panel.post("/empresas/<int:eid>/pedidos-a-agenda")
+@requiere_admin
+def pedidos_a_agenda(eid):
+    """v3.15: pasa a la agenda, como «Por confirmar», los pedidos de cita sin confirmar de los últimos días."""
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    try:
+        dias = max(1, min(30, int(request.form.get("dias", "4"))))
+    except ValueError:
+        dias = 4
+    r = A.pedidos_a_agenda(c.almacen, empresa, c.ahora(), c.config.zona_horaria, dias=dias)
+    c.almacen.registrar_evento(eid, "pedido", f"{len(r['creadas'])} pedidos pasados a la agenda como «Por confirmar».", c.ahora())
+    if request.form.get("formato") == "json":
+        return {"creadas": [{"nombre": x["nombre"], "inicio": x["cita"]["inicio"].isoformat(), "sede": x["cita"]["sede"],
+                             "servicio": x["cita"]["servicio"]} for x in r["creadas"]],
+                "saltadas": [x["nombre"] for x in r["saltadas"]]}
+    flash(f"{len(r['creadas'])} pedidos quedaron en la agenda como «Por confirmar»"
+          + (f"; {len(r['saltadas'])} ya tenían cita o eran de prueba." if r["saltadas"] else "."), "ok")
+    return redirect(url_for(".detalle", eid=eid))
+
+
 @panel.post("/empresas/<int:eid>/mensaje-cliente")
 @requiere_admin
 def mensaje_cliente(eid):

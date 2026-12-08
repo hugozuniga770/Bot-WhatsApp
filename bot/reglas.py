@@ -738,6 +738,7 @@ def hace(momento: datetime | None, ahora: datetime) -> str:
 # ---------------------------------------------------------------- agenda del negocio (v3.0)
 
 ESTADOS_CITA = {
+    "por_confirmar": "Por confirmar",
     "pendiente_pago": "Pendiente de pago",
     "por_revisar": "Pago por revisar",
     "confirmada": "Confirmada",
@@ -745,7 +746,8 @@ ESTADOS_CITA = {
     "no_asistio": "No asistió",
     "cancelada": "Cancelada",
 }
-# Las canceladas liberan el horario; todas las demás lo ocupan.
+# Las canceladas liberan el horario; todas las demás lo ocupan, salvo «Por confirmar» (v3.15): es el pedido
+# de cita que anotó el bot, con el día y la hora que pidió el paciente, hasta que la dueña lo confirme.
 ESTADOS_QUE_OCUPAN = ("pendiente_pago", "por_revisar", "confirmada", "atendida", "no_asistio")
 METODOS_PAGO = ("efectivo", "qr", "transferencia", "otro")
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -768,6 +770,58 @@ def texto_horario(agenda: dict) -> str:
     return "\n".join(lineas)
 ROLES = {"dueno": "Dueña o dueño", "asistente": "Asistente"}
 DURACION_POR_DEFECTO = 30
+
+# ---------------------------------------------------------------- v3.15: día y hora de un pedido en palabras
+_DIAS_PLANO = {"lunes": 0, "martes": 1, "miercoles": 2, "jueves": 3, "viernes": 4, "sabado": 5, "domingo": 6}
+_MESES_PLANO = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6, "julio": 7, "agosto": 8,
+                "septiembre": 9, "setiembre": 9, "octubre": 10, "noviembre": 11, "diciembre": 12}
+
+
+def fecha_de_preferencia(texto: str, desde: date) -> tuple[date | None, str | None]:
+    """«el miércoles a las 18:30», «mañana a las 7 pm», «hoy lunes 7 de diciembre» -> (fecha, «HH:MM»).
+
+    `desde` es el día en que lo dijo (para «hoy», «mañana» y los días de la semana). Lo que no se
+    entiende queda en None: la cita se anota igual y la dueña la corrige.
+    """
+    t = _plano(texto).replace("ñ", "n")
+    dia = None
+    m = re.search(r"\b(\d{1,2}) de (" + "|".join(_MESES_PLANO) + r")\b", t)
+    if m:
+        try:
+            dia = date(desde.year, _MESES_PLANO[m.group(2)], int(m.group(1)))
+            if dia < desde - timedelta(days=60):
+                dia = date(desde.year + 1, dia.month, dia.day)
+        except ValueError:
+            dia = None
+    if dia is None:
+        if re.search(r"\bpasado manana\b", t):
+            dia = desde + timedelta(days=2)
+        elif re.search(r"\bmanana\b", t) and not re.search(r"\b(en|de|por|a) la manana\b", t):
+            dia = desde + timedelta(days=1)
+        elif re.search(r"\bhoy\b", t):
+            dia = desde
+        else:
+            m = re.search(r"\b(" + "|".join(_DIAS_PLANO) + r")\b", t)
+            if m:
+                dia = desde + timedelta(days=(_DIAS_PLANO[m.group(1)] - desde.weekday()) % 7)
+    hora = None
+    # Sobre el texto en minúsculas (con los «:»): «18:30», «7 pm», «a las 8». No confunde «1.59 m» ni «8 de diciembre».
+    tl = str(texto or "").lower()
+    pm_am = r"(a\.?\s?m\.?|p\.?\s?m\.?)"
+    m = (re.search(r"\b(\d{1,2}):(\d{2})\s*" + pm_am + "?", tl)
+         or re.search(r"\b(\d{1,2})()\s*" + pm_am + r"(?![a-z])", tl)
+         or re.search(r"\blas\s+(\d{1,2})()\b()", tl))
+    if m:
+        h, mi, sufijo = int(m.group(1)), int(m.group(2) or 0), re.sub(r"[^ap]", "", m.group(3) or "")
+        if sufijo == "p" and h < 12:
+            h += 12
+        elif not sufijo and h < 12 and re.search(r"\b(tarde|noche)\b", t):
+            h += 12
+        if 0 <= h < 24 and 0 <= mi < 60:
+            hora = f"{h:02d}:{mi:02d}"
+    elif re.search(r"\bmediodia\b", t):
+        hora = "12:00"
+    return dia, hora
 
 
 def leer_hora(texto: str):

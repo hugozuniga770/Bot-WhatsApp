@@ -112,6 +112,15 @@
       <button class="boton" type="submit" data-ocupado="Enviando…">Enviar</button>
     </form>
   </details>
+  <details style="margin-top:14px">
+    <summary>Pasar a la agenda los pedidos de cita sin confirmar</summary>
+    <form method="post" action="{{ url_for('panel.pedidos_a_agenda', eid=e.id) }}" style="display:grid;gap:8px;margin-top:10px">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <label>De los últimos <input name="dias" type="number" min="1" max="30" value="4" inputmode="numeric"> días</label>
+      <p class="ayuda">Cada pedido queda en la agenda como «Por confirmar», con el día y la hora que pidió (o una hora tentativa). No ocupa el horario. Los pedidos nuevos ya entran solos.</p>
+      <button class="boton" type="submit" data-ocupado="Pasando…">Pasar a la agenda</button>
+    </form>
+  </details>
 </section>
 
 <section class="seccion" aria-labelledby="t-uso">
