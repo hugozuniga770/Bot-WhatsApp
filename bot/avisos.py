@@ -190,9 +190,18 @@ def momento_dia(cita: dict, cfg: dict, zona: str) -> tuple[datetime, bool]:
 def estado_avisos(cita: dict) -> dict:
     """Los avisos de la cita, vacíos si la cita se movió de hora desde que se mandaron."""
     avisos = cita.get("avisos") or {}
+    propio = {"hora_del_paciente": bool(avisos.get("hora_del_paciente"))}  # v3.17: se conserva aunque se mueva
     if avisos.get("para") != cita["inicio"].isoformat():
-        return {"para": cita["inicio"].isoformat(), "enviados": {}, "respuesta": ""}
-    return {"para": avisos["para"], "enviados": dict(avisos.get("enviados") or {}), "respuesta": avisos.get("respuesta", "")}
+        return {"para": cita["inicio"].isoformat(), "enviados": {}, "respuesta": "", **propio}
+    return {"para": avisos["para"], "enviados": dict(avisos.get("enviados") or {}), "respuesta": avisos.get("respuesta", ""),
+            **propio}
+
+
+def cuenta_como_confirmada(cita: dict) -> bool:
+    """v3.17 (pedido de Hugo, 10/12): una «Por confirmar» cuyo día y hora pidió el paciente, dentro del horario,
+    recibe los avisos como si estuviera confirmada. Las que tienen una hora puesta por el bot, no."""
+    return cita["estado"] == "confirmada" or (
+        cita["estado"] == "por_confirmar" and bool((cita.get("avisos") or {}).get("hora_del_paciente")))
 
 
 def _enviado_hace_menos(marca: str | None, ahora: datetime, plazo: timedelta) -> bool:
@@ -214,7 +223,7 @@ def que_toca(cita: dict, cfg: dict, ahora: datetime, zona: str) -> list[str]:
     reciente = (ahora - (cita.get("actualizada") or cita["inicio"])) <= timedelta(days=2)
     amable = en_horario_amable(ahora, zona)
     toca = []
-    if cita["estado"] == "confirmada":
+    if cuenta_como_confirmada(cita):
         falta = cita["inicio"] - ahora
         if not hecho("confirmacion") and reciente and falta > timedelta(minutes=75) and amable:
             toca.append("confirmacion")

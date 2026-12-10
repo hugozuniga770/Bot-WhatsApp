@@ -292,3 +292,42 @@ def test_RF78_el_admin_configura_los_avisos_y_crea_las_plantillas(admin, almacen
     assert all(w == "123456" for w, _ in falso.creadas)
     pagina = web.get(f"/panel/empresas/{empresa['id']}").get_data(as_text=True)
     assert "en revisión" in pagina and "Avisos de cita" in pagina
+
+
+# ------------------------------------------------------------------ BOT-RF-79: «Por confirmar» con la hora del paciente
+@pytest.fixture
+def con_horario(almacen, con_avisos, ahora):
+    turnos = [{"dia": d, "desde": "18:30", "hasta": "22:00", "sede": "Top Center"} for d in (0, 2, 4, 5)]
+    return almacen.actualizar_empresa(con_avisos["id"], {"agenda": {"duracion": 60, "turnos": turnos}}, ahora)
+
+
+def _pedido(preferencia, fecha="", hora="", sede="Top Center"):
+    return {"nombre": "Ana Pérez", "motivo": "Tirse", "sede": sede, "preferencia": preferencia, "notas": "", "fecha": fecha, "hora": hora}
+
+
+def test_RF79_por_confirmar_con_dia_y_hora_del_paciente_recibe_avisos(almacen, con_horario, ahora):
+    from bot import agenda as A
+
+    whatsapp = WhatsAppAvisos()
+    cita = A.cita_de_pedido(almacen, con_horario, CLIENTE, _pedido("el viernes a las 19:15"), ahora, ZONA)
+    assert cita["estado"] == "por_confirmar" and cita["avisos"]["hora_del_paciente"] is True
+    hechos = _servicios(almacen, whatsapp).enviar_avisos(almacen.empresa(con_horario["id"]), ahora)
+    assert [t for _, t, _ in hechos] == ["confirmacion"]
+    assert whatsapp.plantillas_enviadas[0][3][1:3] == ["viernes 13 de noviembre", "19:15"]
+    # La marca se conserva al anotar el aviso
+    assert almacen.cita(con_horario["id"], cita["id"])["avisos"]["hora_del_paciente"] is True
+
+
+@pytest.mark.parametrize("preferencia", [
+    "que la doctora me llame",            # sin día ni hora: la hora la puso el bot
+    "el viernes",                         # sin hora
+    "el martes a las 19:00",              # martes no hay atención en Top Center
+    "el viernes a las 16:30",             # fuera del horario
+    "hoy sábado 7 de noviembre a las 10:00",  # ya pasó
+])
+def test_RF79_si_la_hora_la_puso_el_bot_o_no_hay_atencion_no_se_avisa(almacen, con_horario, ahora, preferencia):
+    from bot import agenda as A
+
+    cita = A.cita_de_pedido(almacen, con_horario, CLIENTE, _pedido(preferencia), ahora, ZONA)
+    assert cita["avisos"]["hora_del_paciente"] is False
+    assert _servicios(almacen, WhatsAppAvisos()).enviar_avisos(almacen.empresa(con_horario["id"]), ahora) == []

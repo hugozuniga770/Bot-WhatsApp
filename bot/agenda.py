@@ -242,12 +242,15 @@ def _es_numero_de_prueba(telefono: str) -> bool:
     return len(telefono) < 10 or len(set(telefono[3:])) <= 1
 
 
-def _cuando(empresa: dict, pedido: dict, desde: date, ahora: datetime, zona: str) -> datetime:
+def _cuando(empresa: dict, pedido: dict, desde: date, ahora: datetime, zona: str) -> tuple[datetime, bool]:
     """El inicio de la cita «Por confirmar»: lo que pidió, o lo más cercano que tenga sentido.
 
     Día: el que dio Claude (AAAA-MM-DD) o el que se lee de la preferencia; si ya pasó o no dijo, hoy.
     Hora: la que pidió; si no, el primer turno del horario ese día (en su sede); si no, la próxima
     media hora (si es hoy) o las 09:00.
+
+    v3.17: también dice si el día y la hora son **los que pidió el paciente** (no ya pasados, no puestos
+    por el bot) y caen dentro del horario de atención: esas citas se tratan como confirmadas.
     """
     hoy = reglas.dia_local(ahora, zona)
     leido_dia, leida_hora = reglas.fecha_de_preferencia(" ".join(pedido.get(k, "") for k in ("preferencia", "notas")), desde)
@@ -255,19 +258,22 @@ def _cuando(empresa: dict, pedido: dict, desde: date, ahora: datetime, zona: str
         dia = date.fromisoformat(pedido.get("fecha", ""))
     except ValueError:
         dia = leido_dia
+    del_paciente = dia is not None and dia >= hoy
     if dia is None or dia < hoy:
         dia = hoy
     hora = pedido.get("hora") or leida_hora
     inicio = reglas.momento_local(dia, hora, zona) if hora else None
+    turnos = reglas.turnos_del_horario(dia, empresa.get("agenda") or {}, zona)
+    del_paciente = bool(del_paciente and inicio and inicio >= ahora
+                        and any(t["inicio"] <= inicio < t["fin"] for t in turnos))
     if inicio is None:
         sede = (pedido.get("sede") or "").casefold()
-        turnos = reglas.turnos_del_horario(dia, empresa.get("agenda") or {}, zona)
         turno = next((t for t in turnos if sede and sede in (t.get("sede") or "").casefold()), turnos[0] if turnos else None)
         inicio = turno["inicio"] if turno else reglas.momento_local(dia, "09:00", zona)
     if inicio < ahora:
         media_hora = ahora.astimezone(inicio.tzinfo).replace(second=0, microsecond=0)
         inicio = media_hora + timedelta(minutes=30 - media_hora.minute % 30)
-    return inicio
+    return inicio, del_paciente
 
 
 def cita_de_pedido(almacen, empresa: dict, numero: str, pedido: dict, ahora: datetime, zona: str,
@@ -287,12 +293,14 @@ def cita_de_pedido(almacen, empresa: dict, numero: str, pedido: dict, ahora: dat
         futuras = [c for c in almacen.citas_de_paciente(eid, paciente["id"]) if c["estado"] in ACTIVAS and c["fin"] > ahora]
         if any(c["estado"] != POR_CONFIRMAR for c in futuras):
             return None
-        inicio = _cuando(empresa, pedido, desde or reglas.dia_local(ahora, zona), ahora, zona)
+        inicio, del_paciente = _cuando(empresa, pedido, desde or reglas.dia_local(ahora, zona), ahora, zona)
         duracion = int((empresa.get("agenda") or {}).get("duracion") or reglas.DURACION_POR_DEFECTO)
         datos = {"inicio": inicio, "fin": inicio + timedelta(minutes=duracion), "sede": (pedido.get("sede") or "")[:60],
                  "servicio": (pedido.get("motivo") or "")[:120]}
         if futuras:
+            datos["avisos"] = {**(futuras[0].get("avisos") or {}), "hora_del_paciente": del_paciente}
             return almacen.actualizar_cita(eid, futuras[0]["id"], datos, ahora)
+        datos["avisos"] = {"hora_del_paciente": del_paciente}
         return almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
 
 
