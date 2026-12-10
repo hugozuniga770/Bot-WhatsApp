@@ -10,7 +10,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import aprendizaje, canales, clientes, coexistencia, reglas, reservas, ventas
+from . import aprendizaje, avisos, canales, clientes, coexistencia, reglas, reservas, ventas
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 
 log = logging.getLogger(__name__)
@@ -236,6 +236,11 @@ class Servicios:
             # v3.10: dijo que ya es paciente o que ya habló con la dueña: aviso fijo y el bot no vuelve a escribir
             if rafaga.get("paciente"):
                 return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
+            # v3.16: respuesta a un aviso de cita («Sí asistí», «Necesito reprogramar», «sin recordatorios»…)
+            if rafaga["tipos"] == ["text"] and canal == "whatsapp":
+                resultado = self._respuesta_a_aviso(empresa, msg, whatsapp, ahora)
+                if resultado:
+                    return resultado
             # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
             if rafaga["tipos"] == ["text"] and not msg.anuncio:
                 fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
@@ -599,6 +604,133 @@ class Servicios:
                 r = reservas.resumen(c, self._zona)
                 whatsapp.enviar_texto(c["paciente_telefono"], AVISO_VENCIDA[reglas.trato(empresa)].format(dia=r["dia"], hora=r["hora"], sede=r["sede"]))
         return len(liberadas)
+
+    # ------------------------------------------------------------------ avisos de cita (v3.16)
+    def whatsapp_de(self, empresa: dict):
+        return self._whatsapp(empresa)
+
+    def enviar_avisos(self, empresa: dict, ahora: datetime) -> list[tuple[int, str, str]]:
+        """Manda los avisos que tocan (confirmación, recordatorios, seguimiento). Devuelve (cita, tipo, resultado)."""
+        cfg = avisos.config(empresa)
+        if not cfg["activo"]:
+            return []
+        eid, hechos = empresa["id"], []
+        whatsapp = None
+        if cfg["plantillas"]:
+            whatsapp = self._whatsapp(empresa)
+            empresa = self._refrescar_plantillas(empresa, whatsapp, ahora)
+        for cita in self._almacen.citas(eid, ahora - timedelta(days=3), ahora + timedelta(days=15)):
+            tipos = avisos.que_toca(cita, cfg, ahora, self._zona)
+            if not tipos:
+                continue
+            whatsapp = whatsapp or self._whatsapp(empresa)
+            for tipo in tipos:
+                hechos.append((cita["id"], tipo, self._avisar(empresa, cfg, cita, tipo, whatsapp, ahora)))
+                cita = self._almacen.cita(eid, cita["id"]) or cita
+        return hechos
+
+    def _refrescar_plantillas(self, empresa: dict, whatsapp, ahora: datetime) -> dict:
+        """Cada 30 minutos pregunta a Meta qué plantillas están aprobadas (solo se usan esas)."""
+        guardado = empresa.get("avisos_plantillas") or {}
+        try:
+            revisado = datetime.fromisoformat(guardado.get("revisado", ""))
+        except ValueError:
+            revisado = None
+        if revisado and ahora - revisado < timedelta(minutes=30):
+            return empresa
+        waba = coexistencia.config_de(empresa)["waba_id"] or empresa.get("waba_id", "")
+        estados = whatsapp.plantillas(waba) if waba and hasattr(whatsapp, "plantillas") else None
+        if estados is None:
+            return empresa
+        propios = {p["nombre"]: estados.get(p["nombre"], "FALTA") for p in avisos.PLANTILLAS.values()}
+        return self._almacen.actualizar_empresa(empresa["id"], {"avisos_plantillas": {"estados": propios,
+                                                                                    "revisado": ahora.isoformat()}}, ahora)
+
+    def _avisar(self, empresa: dict, cfg: dict, cita: dict, tipo: str, whatsapp, ahora: datetime) -> str:
+        eid, numero = empresa["id"], cita.get("paciente_telefono", "")
+        estado = avisos.estado_avisos(cita)
+
+        def anotar(resultado: str) -> str:
+            estado["enviados"][tipo] = resultado
+            self._almacen.actualizar_cita(eid, cita["id"], {"avisos": estado}, ahora)
+            return resultado
+
+        paciente = self._almacen.paciente(eid, cita["paciente_id"]) or {}
+        if agenda_negocio._es_numero_de_prueba(numero) or numero == empresa.get("dueno_numero") or self.es_privado(empresa, numero):
+            return anotar("omitido: número que no recibe avisos")
+        if paciente.get("sin_recordatorios"):
+            return anotar("omitido: pidió no recibir recordatorios")
+        params = [avisos.limpiar_parametro(p) for p in avisos.parametros(tipo, cita, empresa, self._zona)]
+        texto = avisos.texto(tipo, params, cfg)
+        botones = avisos.PLANTILLAS[tipo]["botones"]
+        ultimo = self._almacen.ultimo_del_cliente(eid, numero)
+        if ultimo and ahora - ultimo < avisos.VENTANA:
+            envio = whatsapp.enviar_botones(numero, texto, botones) if botones else whatsapp.enviar_texto(numero, texto)
+            como = "mensaje"
+        elif cfg["plantillas"] and ((empresa.get("avisos_plantillas") or {}).get("estados") or {}) \
+                .get(avisos.PLANTILLAS[tipo]["nombre"]) == "APPROVED":
+            envio = whatsapp.enviar_plantilla(numero, avisos.PLANTILLAS[tipo]["nombre"], "es", params)
+            como = "plantilla"
+        elif cfg["plantillas"]:
+            self._almacen.registrar_evento(eid, "aviso", f"Aviso «{tipo}» de la cita #{cita['id']} sin mandar: la plantilla "
+                                                         f"{avisos.PLANTILLAS[tipo]['nombre']} todavía no está aprobada por Meta.", ahora)
+            return anotar("omitido: plantilla sin aprobar")
+        else:
+            self._almacen.registrar_evento(eid, "aviso", f"Aviso «{tipo}» de la cita #{cita['id']} sin mandar: el paciente "
+                                                         "no escribió en 24 horas y las plantillas están apagadas.", ahora)
+            return anotar("omitido: fuera de las 24 horas, sin plantillas")
+        if not envio:
+            self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el aviso «{tipo}» de la cita #{cita['id']} "
+                                                         f"(código {envio.codigo}): {envio.detalle or 'sin detalle'}.", ahora)
+            return anotar(f"error: {envio.codigo}")
+        self._almacen.agregar(eid, numero, "assistant", texto, ahora)  # así Claude sabe qué se le dijo
+        self._almacen.registrar_evento(eid, "aviso", f"📅 Aviso «{tipo}» ({como}) a ...{numero[-4:]} por la cita #{cita['id']}.", ahora)
+        return anotar(ahora.isoformat())
+
+    def _respuesta_a_aviso(self, empresa: dict, msg: MensajeEntrante, whatsapp, ahora: datetime) -> str | None:
+        """El paciente responde a un aviso de cita de los últimos 3 días: se contesta sin Claude y queda anotado."""
+        eid = empresa["id"]
+        telefono = reglas.normalizar_numero(msg.numero)
+        paciente = self._almacen.paciente_por_telefono(eid, telefono)
+        if not paciente:
+            return None
+        recientes = []
+        for cita in self._almacen.citas_de_paciente(eid, paciente["id"]):
+            estado = avisos.estado_avisos(cita)
+            for tipo, marca in estado["enviados"].items():
+                try:
+                    cuando = datetime.fromisoformat(marca)
+                except ValueError:
+                    continue
+                if ahora - cuando <= timedelta(days=3) and tipo in avisos.ESPERA:
+                    recientes.append((cuando, tipo, cita, estado))
+        esperando = set().union(*(avisos.ESPERA[t] for _, t, _, _ in recientes)) if recientes else set()
+        clave = avisos.leer_respuesta(msg.texto, esperando)
+        if not clave:
+            return None
+        nombre = avisos.primer_nombre(paciente["nombre"])
+        if clave == "baja":
+            self._almacen.actualizar_paciente(eid, paciente["id"], {"sin_recordatorios": True})
+            self._almacen.registrar_evento(eid, "aviso", f"...{msg.numero[-4:]} pidió no recibir más recordatorios.", ahora)
+        elif recientes:
+            _, tipo, cita, estado = max(recientes, key=lambda r: r[0])
+            estado["respuesta"] = clave
+            self._almacen.actualizar_cita(eid, cita["id"], {"avisos": estado}, ahora)
+            if clave in ("reprogramar", "ayuda", "no_asistio"):
+                r = reservas.resumen(cita, self._zona)
+                que = {"reprogramar": "pidió reprogramar", "ayuda": "pidió ayuda", "no_asistio": "dijo que no pudo asistir"}[clave]
+                aviso = f"📅 {paciente['nombre']} (...{msg.numero[-4:]}) {que} su cita del {r['dia']} a las {r['hora']}."
+                self._almacen.registrar_evento(eid, "pedido", aviso, ahora)
+                dueno = empresa.get("dueno_numero")
+                if dueno and dueno != msg.numero:
+                    whatsapp.enviar_texto(dueno, aviso)
+            if clave == "ayuda":
+                self._pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, float(empresa.get("pausa_horas") or 12)))
+        texto = avisos.RESPUESTAS[clave].format(nombre=nombre)
+        if whatsapp.enviar_texto(msg.numero, texto):
+            self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)
+            self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot", lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
+        return DERIVADO if clave == "ayuda" else RAPIDA
 
     # ------------------------------------------------------------------ coexistencia (v3.4)
     def registrar_eco(self, empresa: dict, eco: EcoDelNegocio, ahora: datetime) -> str:

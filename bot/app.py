@@ -308,6 +308,20 @@ def _vigilar_reservas(contexto, cada_segundos: int = 300):
             log.exception("Error al ordenar tarjetas de clientes o al aprender de la dueña")
 
 
+def _avisar_citas(contexto, cada_segundos: int = 60):
+    """v3.16: cada minuto manda los avisos de cita que tocan (confirmación, recordatorios, seguimiento)."""
+    import time
+
+    while True:
+        time.sleep(cada_segundos)
+        try:
+            for empresa in contexto.almacen.empresas():
+                if empresa.get("estado") in ("activa", "revision") and (empresa.get("avisos") or {}).get("activo"):
+                    contexto.servicios.enviar_avisos(empresa, contexto.ahora())
+        except Exception:
+            log.exception("Error al mandar avisos de cita")
+
+
 def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecutar=None, reloj=None, tareas=None,
               conector=None, registro=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -419,6 +433,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
 
     if tareas if tareas is not None else (config_venia_del_entorno):
         threading.Thread(target=_vigilar_reservas, args=(app.extensions["bot"],), daemon=True).start()
+        threading.Thread(target=_avisar_citas, args=(app.extensions["bot"],), daemon=True).start()
         if config.url_publica and os.environ.get("MANTENER_DESPIERTO", "1") != "0":
             threading.Thread(target=_mantener_despierto, args=(config.url_publica,), daemon=True).start()
 

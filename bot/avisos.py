@@ -1,0 +1,291 @@
+"""v3.16: avisos de cita por WhatsApp (pedido de la doctora del 10/12/2026).
+
+- **Confirmación** cuando la cita queda confirmada: sede, día, hora, cómo llegar y el mapa.
+- **Recordatorio del día** (09:00, o la víspera a las 19:00 si la cita es temprano) con «Sí, asistiré» /
+  «Necesito reprogramar».
+- **Una hora antes**: «¿ya estás en camino?», con las indicaciones de llegada.
+- **Después** (2 horas tras la cita, si sigue «confirmada»): «¿pudiste asistir?» con «Sí asistí» /
+  «No pude asistir» / «Necesito ayuda».
+- **No asistió / cancelada** (cuando la doctora la marca así): qué pasó y si quiere reagendar.
+
+Reglas: un aviso de cada tipo por cita (si la cita se mueve, los avisos se rehacen para la hora nueva);
+nada a quien pidió no recibir recordatorios; nunca se nombra el motivo de la consulta. Dentro de las 24
+horas desde el último mensaje del paciente va como mensaje normal; fuera, con la plantilla aprobada
+por Meta (si están activas) o no va (queda anotado por qué).
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from . import reglas
+
+CONFIG_POR_DEFECTO = {
+    "activo": False,           # el motor no manda nada hasta activarlo en el panel
+    "plantillas": False,       # fuera de las 24 h: usar plantillas de Meta (tienen costo)
+    "hora_dia": "09:00",       # recordatorio del mismo día
+    "temprano_hasta": "11:00",  # citas antes de esta hora: el recordatorio va la víspera
+    "hora_vispera": "19:00",
+    "horas_despues": 2,        # seguimiento de asistencia, horas después de terminar la cita
+    "doctora": "",             # «la Dra. Giovanna Daza» (si no, el nombre de la dueña)
+}
+VENTANA = timedelta(hours=23, minutes=30)  # margen antes de las 24 h de Meta
+HORARIO_AMABLE = (time(7, 30), time(21, 30))  # avisos que no dependen de la hora de la cita
+TIPOS = ("confirmacion", "dia", "hora", "despues", "no_asistio", "cancelada")
+
+# ------------------------------------------------------------------ plantillas (una sola fuente de texto)
+# {{n}} son los parámetros; {doctora} se fija al crear la plantilla. El mismo texto se usa como mensaje
+# normal dentro de las 24 horas.
+PLANTILLAS = {
+    "confirmacion": {
+        "nombre": "cita_confirmada",
+        "cuerpo": "Hola, {{1}}. Tu cita con {doctora} quedó agendada para el {{2}} a las {{3}}, en {{4}}. {{5}} "
+                  "Ubicación: {{6}} Si necesitas cambiarla, responde a este mensaje. Si no quieres recibir "
+                  "recordatorios, responde «sin recordatorios».",
+        "botones": [],
+        "ejemplo": ["Ana", "miércoles 9 de diciembre", "18:30", "Top Center", "Sube al piso 13, oficina B.",
+                    "https://maps.app.goo.gl/ejemplo"],
+    },
+    "dia": {
+        "nombre": "recordatorio_cita",
+        "cuerpo": "Hola, {{1}}. Te recordamos tu cita {{2}} a las {{3}} con {doctora}, en {{4}}. {{5}} "
+                  "Ubicación: {{6}} ¿Podrás asistir?",
+        "botones": ["Sí, asistiré", "Necesito reprogramar"],
+        "ejemplo": ["Ana", "de hoy", "18:30", "Top Center", "Sube al piso 13, oficina B.", "https://maps.app.goo.gl/ejemplo"],
+    },
+    "hora": {
+        "nombre": "cita_en_una_hora",
+        "cuerpo": "Hola, {{1}}. Tu cita con {doctora} es dentro de una hora, a las {{2}}, en {{3}}. {{4}} "
+                  "Ubicación: {{5}} ¿Ya estás en camino? ¡Te esperamos!",
+        "botones": [],
+        "ejemplo": ["Ana", "18:30", "Top Center", "Sube al piso 13, oficina B.", "https://maps.app.goo.gl/ejemplo"],
+    },
+    "despues": {
+        "nombre": "seguimiento_cita",
+        "cuerpo": "Hola, {{1}}. Queríamos saber si pudiste asistir a tu cita del {{2}} con {doctora}.",
+        "botones": ["Sí asistí", "No pude asistir", "Necesito ayuda"],
+        "ejemplo": ["Ana", "miércoles 9 de diciembre"],
+    },
+    "no_asistio": {
+        "nombre": "cita_no_asistio",
+        "cuerpo": "Hola, {{1}}. Vimos que no pudiste venir a tu cita del {{2}} con {doctora}. ¿Pasó algo? "
+                  "Si quieres, te ayudamos a buscar otro día.",
+        "botones": ["Quiero reagendar", "No, gracias"],
+        "ejemplo": ["Ana", "miércoles 9 de diciembre"],
+    },
+    "cancelada": {
+        "nombre": "cita_cancelada",
+        "cuerpo": "Hola, {{1}}. Tu cita del {{2}} con {doctora} quedó cancelada. ¿Pasó algo? "
+                  "Si quieres, te ayudamos a buscar otro día.",
+        "botones": ["Quiero reagendar", "No, gracias"],
+        "ejemplo": ["Ana", "miércoles 9 de diciembre"],
+    },
+}
+
+# ------------------------------------------------------------------ respuestas del paciente
+RESPUESTAS = {
+    "asistira": "¡Perfecto, {nombre}! Te esperamos. 😊",
+    "reprogramar": "Claro, {nombre}. ¿Qué día y horario te vendrían mejor? La doctora te confirma el nuevo horario.",
+    "asistio": "¡Gracias por confirmarlo, {nombre}! ¿Cómo te fue en la consulta? Si necesitas ayuda con tu próxima "
+               "cita, aquí estamos para orientarte.",
+    "no_asistio": "Gracias por avisarnos, {nombre}. No te preocupes. ¿Qué pasó? Podemos ayudarte a buscar otro "
+                  "horario: ¿qué día te vendría mejor?",
+    "ayuda": "Claro, {nombre}. Le aviso a la doctora para que te escriba. Si en unos minutos no te escribe, llámala.",
+    "no_gracias": "Entendido, {nombre}. Cuando quieras volver a agendar, escríbenos. 😊",
+    "baja": "Listo, {nombre}. No te enviaremos más recordatorios. Si necesitas algo, escríbenos.",
+}
+
+_FRASES = [
+    ("baja", r"\b(sin recordatorios|no (me )?(mande[ns]?|envie[ns]?|escriba[ns]?)( mas)? recordatorios|ya no (quiero|deseo) "
+             r"recordatorios|no quiero (mas )?recordatorios|stop|baja de recordatorios)\b"),
+    ("ayuda", r"\b(necesito ayuda|ayuda)\b"),
+    ("reprogramar", r"\b(necesito reprogramar|reprogramar|reagendar|quiero reagendar|cambiar (mi |la )?(cita|hora|fecha)|"
+                    r"otro dia|no (voy a )?pod(re|ria) (ir|asistir))\b"),
+    ("no_gracias", r"^(no gracias|no, gracias|no por ahora|no)$"),
+    ("no_asistio", r"\b(no pude (asistir|ir|venir|llegar)|no fui|no asisti|no llegue|no pude)\b"),
+    ("asistio", r"\b(si asisti|si fui|ya fui|asisti|fui a la cita|si pude)\b"),
+    ("asistira", r"\b(si,? asistire|asistire|si voy|ahi estare|alla estare|confirmo|si,? ire|ire|estoy en camino|"
+                 r"ya voy|en camino|voy saliendo)\b"),
+]
+
+
+def config(empresa: dict) -> dict:
+    cfg = {**CONFIG_POR_DEFECTO, **(empresa.get("avisos") or {})}
+    if not cfg["doctora"]:
+        cfg["doctora"] = empresa.get("dueno_nombre") or "la doctora"
+    return cfg
+
+
+def leer_respuesta(texto: str, esperando: set[str]) -> str | None:
+    """«Sí asistí», «no pude ir», «sin recordatorios»… -> la clave de RESPUESTAS que corresponde.
+
+    Solo se leen respuestas cortas (hasta 8 palabras) y de las que ese aviso espera; lo demás lo
+    contesta Claude con el aviso en el historial.
+    """
+    plano = reglas._plano(texto)
+    if not plano or len(plano.split()) > 8:
+        return None
+    for clave, patron in _FRASES:
+        if (clave == "baja" or clave in esperando) and re.search(patron, plano):
+            return clave
+    return None
+
+
+ESPERA = {"dia": {"asistira", "reprogramar"}, "hora": {"asistira", "reprogramar"},
+          "despues": {"asistio", "no_asistio", "ayuda", "reprogramar"},
+          "no_asistio": {"reprogramar", "no_gracias"}, "cancelada": {"reprogramar", "no_gracias"}}
+
+
+# ------------------------------------------------------------------ sedes: cómo llegar
+def leer_sedes(texto: str) -> list[dict]:
+    """Una sede por línea: «Nombre | otros nombres, separados, por comas | dirección | cómo llegar | mapa»."""
+    sedes = []
+    for linea in (texto or "").splitlines():
+        partes = [p.strip() for p in linea.split("|")]
+        if not partes[0] or partes[0].startswith("#"):
+            continue
+        partes += [""] * (5 - len(partes))
+        alias = [a.strip() for a in partes[1].split(",") if a.strip()]
+        sedes.append({"nombre": partes[0], "alias": alias, "direccion": partes[2], "indicaciones": partes[3],
+                      "mapa": partes[4]})
+    return sedes
+
+
+def sede_de(empresa: dict, sede: str) -> dict | None:
+    """La sede de la cita en la lista del panel (por nombre u otro nombre, sin importar mayúsculas)."""
+    texto = (sede or "").casefold()
+    if not texto:
+        return None
+    for s in leer_sedes(empresa.get("sedes_info", "")):
+        nombres = [s["nombre"], *s["alias"]]
+        if any(n.casefold() in texto or texto in n.casefold() for n in nombres if n):
+            return s
+    return None
+
+
+# ------------------------------------------------------------------ cuándo toca cada aviso
+def _local(momento: datetime, zona: str) -> datetime:
+    return momento.astimezone(ZoneInfo(zona))
+
+
+def _hhmm(texto: str, por_defecto: str) -> time:
+    try:
+        h, m = (texto or por_defecto).split(":")
+        return time(int(h), int(m))
+    except ValueError:
+        h, m = por_defecto.split(":")
+        return time(int(h), int(m))
+
+
+def momento_dia(cita: dict, cfg: dict, zona: str) -> tuple[datetime, bool]:
+    """Cuándo va el recordatorio del día y si es la víspera («mañana») o el mismo día («hoy»)."""
+    inicio = _local(cita["inicio"], zona)
+    if inicio.time() < _hhmm(cfg["temprano_hasta"], "11:00"):
+        vispera = inicio.date() - timedelta(days=1)
+        return datetime.combine(vispera, _hhmm(cfg["hora_vispera"], "19:00"), inicio.tzinfo), True
+    return datetime.combine(inicio.date(), _hhmm(cfg["hora_dia"], "09:00"), inicio.tzinfo), False
+
+
+def estado_avisos(cita: dict) -> dict:
+    """Los avisos de la cita, vacíos si la cita se movió de hora desde que se mandaron."""
+    avisos = cita.get("avisos") or {}
+    if avisos.get("para") != cita["inicio"].isoformat():
+        return {"para": cita["inicio"].isoformat(), "enviados": {}, "respuesta": ""}
+    return {"para": avisos["para"], "enviados": dict(avisos.get("enviados") or {}), "respuesta": avisos.get("respuesta", "")}
+
+
+def _enviado_hace_menos(marca: str | None, ahora: datetime, plazo: timedelta) -> bool:
+    try:
+        return bool(marca) and ahora - datetime.fromisoformat(marca) < plazo
+    except ValueError:
+        return False  # «omitido: …» o «error: …»
+
+
+def en_horario_amable(ahora: datetime, zona: str) -> bool:
+    desde, hasta = HORARIO_AMABLE
+    return desde <= _local(ahora, zona).time() <= hasta
+
+
+def que_toca(cita: dict, cfg: dict, ahora: datetime, zona: str) -> list[str]:
+    """Los avisos que corresponde mandar ahora a esta cita (puede ser ninguno)."""
+    enviados = estado_avisos(cita)["enviados"]
+    hecho = lambda t: t in enviados  # noqa: E731
+    reciente = (ahora - (cita.get("actualizada") or cita["inicio"])) <= timedelta(days=2)
+    amable = en_horario_amable(ahora, zona)
+    toca = []
+    if cita["estado"] == "confirmada":
+        falta = cita["inicio"] - ahora
+        if not hecho("confirmacion") and reciente and falta > timedelta(minutes=75) and amable:
+            toca.append("confirmacion")
+        cuando, _ = momento_dia(cita, cfg, zona)
+        # Si la confirmación salió hace menos de 6 horas, ya sabe de su cita: no hace falta el del día
+        if not hecho("dia") and cuando <= ahora and falta > timedelta(minutes=75) \
+                and not _enviado_hace_menos(enviados.get("confirmacion"), ahora, timedelta(hours=6)):
+            toca.append("dia")
+        if not hecho("hora") and timedelta(minutes=20) <= falta <= timedelta(minutes=60):
+            toca.append("hora")
+        despues = cita["fin"] + timedelta(hours=float(cfg["horas_despues"] or 2))
+        if not hecho("despues") and despues <= ahora <= despues + timedelta(hours=14) and amable:
+            toca.append("despues")
+    elif cita["estado"] == "no_asistio":
+        if not hecho("no_asistio") and not hecho("despues") and reciente and amable:
+            toca.append("no_asistio")
+    elif cita["estado"] == "cancelada":
+        if not hecho("cancelada") and reciente and cita["inicio"] > ahora - timedelta(hours=1) and amable:
+            toca.append("cancelada")
+    return toca
+
+
+# ------------------------------------------------------------------ textos
+def primer_nombre(nombre: str) -> str:
+    n = (nombre or "").strip().split()
+    if not n or n[0].casefold() in ("paciente", "cliente"):
+        return "qué tal"
+    return n[0][:1].upper() + n[0][1:]
+
+
+def parametros(tipo: str, cita: dict, empresa: dict, zona: str) -> list[str]:
+    """Los valores de {{1}}, {{2}}… para la plantilla (y para el mensaje normal)."""
+    from . import reservas
+
+    cfg = config(empresa)
+    nombre = primer_nombre(cita.get("paciente_nombre", ""))
+    dia = reservas.texto_dia(cita["inicio"], zona)
+    hora = f"{_local(cita['inicio'], zona):%H:%M}"
+    sede_info = sede_de(empresa, cita.get("sede", ""))
+    sede = (sede_info or {}).get("nombre") or cita.get("sede") or "el consultorio"
+    if sede_info and sede_info.get("direccion"):
+        sede = f"{sede} ({sede_info['direccion']})"
+    llegar = (sede_info or {}).get("indicaciones") or "La doctora te espera."
+    mapa = (sede_info or {}).get("mapa") or "pídela respondiendo a este mensaje."
+    if tipo == "confirmacion":
+        return [nombre, dia, hora, sede, llegar, mapa]
+    if tipo == "dia":
+        _, vispera = momento_dia(cita, cfg, zona)
+        return [nombre, "de mañana" if vispera else "de hoy", hora, sede, llegar, mapa]
+    if tipo == "hora":
+        return [nombre, hora, sede, llegar, mapa]
+    return [nombre, dia]
+
+
+def texto(tipo: str, params: list[str], cfg: dict) -> str:
+    cuerpo = PLANTILLAS[tipo]["cuerpo"].replace("{doctora}", cfg["doctora"])
+    for i, valor in enumerate(params, 1):
+        cuerpo = cuerpo.replace("{{%d}}" % i, valor)
+    return cuerpo
+
+
+def definicion_meta(tipo: str, cfg: dict) -> dict:
+    """La plantilla tal como se crea en WhatsApp Manager (categoría utilidad, español)."""
+    p = PLANTILLAS[tipo]
+    componentes = [{"type": "BODY", "text": p["cuerpo"].replace("{doctora}", cfg["doctora"]),
+                    "example": {"body_text": [p["ejemplo"]]}}]
+    if p["botones"]:
+        componentes.append({"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": b} for b in p["botones"]]})
+    return {"name": p["nombre"], "language": "es", "category": "UTILITY", "components": componentes}
+
+
+def limpiar_parametro(valor: str) -> str:
+    """Meta no acepta saltos de línea, tabulaciones ni más de 4 espacios seguidos en un parámetro."""
+    return re.sub(r"\s{2,}", " ", str(valor or "").replace("\n", " ").replace("\t", " ")).strip()[:900] or "-"

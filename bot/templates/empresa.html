@@ -123,6 +123,37 @@
   </details>
 </section>
 
+<section class="seccion" id="avisos" aria-labelledby="t-avisos">
+  <h2 id="t-avisos">Avisos de cita</h2>
+  {% set a = avisos_cfg.cfg %}
+  <p class="ayuda">Confirmación al confirmar la cita, recordatorio del día ({{ a.hora_dia }}, o la víspera a las {{ a.hora_vispera }} si la cita es antes de las {{ a.temprano_hasta }}), otro una hora antes, la pregunta «¿pudiste asistir?» {{ a.horas_despues|round(1) }} horas después, y «¿quieres reagendar?» a quien no asistió o se le canceló. Nunca se nombra el motivo de la consulta.</p>
+  <form method="post" action="{{ url_for('panel.guardar_avisos', eid=e.id) }}" style="display:grid;gap:10px">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label><input type="checkbox" name="activo" value="1" {{ 'checked' if a.activo }}> Mandar avisos de cita</label>
+    <label><input type="checkbox" name="plantillas" value="1" {{ 'checked' if a.plantillas }}> Fuera de las 24 horas, usar las plantillas de Meta (cuestan unos USD 0,011 cada una)</label>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <label>Recordatorio del día <input name="hora_dia" value="{{ a.hora_dia }}" size="5"></label>
+      <label>Citas temprano: antes de <input name="temprano_hasta" value="{{ a.temprano_hasta }}" size="5"></label>
+      <label>…van la víspera a las <input name="hora_vispera" value="{{ a.hora_vispera }}" size="5"></label>
+      <label>Seguimiento, horas después <input name="horas_despues" value="{{ a.horas_despues }}" size="3" inputmode="decimal"></label>
+    </div>
+    <label>Cómo se nombra a la doctora en los avisos <input name="doctora" value="{{ a.doctora }}" placeholder="la Dra. Giovanna Daza"></label>
+    <label>Cómo llegar, una sede por línea: <code>Nombre | otros nombres | dirección | indicaciones | enlace de Maps</code>
+      <textarea name="sedes_info" rows="5" spellcheck="false">{{ e.sedes_info or '' }}</textarea></label>
+    <button class="boton" type="submit">Guardar avisos</button>
+  </form>
+  <h3 style="margin-top:16px">Plantillas de Meta</h3>
+  <ul>
+    {% for nombre, estado in avisos_cfg.plantillas.items() %}<li><code>{{ nombre }}</code>: {{ {'APPROVED': '✅ aprobada', 'PENDING': '⏳ en revisión', 'REJECTED': '❌ rechazada', 'FALTA': 'falta crearla'}.get(estado, estado) }}</li>{% endfor %}
+  </ul>
+  {% if avisos_cfg.revisado %}<p class="ayuda">Revisado: {{ avisos_cfg.revisado[:16].replace('T', ' ') }} (UTC).</p>{% endif %}
+  <form method="post" action="{{ url_for('panel.plantillas_meta', eid=e.id) }}" style="display:flex;gap:8px;flex-wrap:wrap">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <button class="boton" type="submit" name="accion" value="crear" data-ocupado="Enviando a Meta…">Crear las que faltan en Meta</button>
+    <button class="boton secundario" type="submit" name="accion" value="revisar">Revisar estado</button>
+  </form>
+</section>
+
 <section class="seccion" aria-labelledby="t-uso">
   <h2 id="t-uso">Uso de los últimos 14 días</h2>
   {% set ancho = 20 %}

@@ -393,3 +393,23 @@ def test_RF44_pedido_de_cita_y_pausas_activas(almacen_contrato, dos, ahora):
     almacen_contrato.pausar(a["id"], "59170000050", ahora - timedelta(hours=1))  # ya venció
     almacen_contrato.pausar(b["id"], CLIENTE, ahora + timedelta(hours=1))
     assert almacen_contrato.pausas_activas(a["id"], ahora) == {CLIENTE: ahora + timedelta(hours=12)}
+
+
+def test_RF73_avisos_de_la_cita_baja_de_recordatorios_y_ultimo_mensaje_del_cliente(almacen_contrato, dos, ahora):
+    a, _ = dos
+    p = almacen_contrato.crear_paciente(a["id"], "Ana", CLIENTE, ahora)
+    assert p["sin_recordatorios"] is False
+    assert almacen_contrato.actualizar_paciente(a["id"], p["id"], {"sin_recordatorios": True})["sin_recordatorios"] is True
+    inicio = ahora + timedelta(days=1)
+    c = almacen_contrato.crear_cita(a["id"], {"paciente_id": p["id"], "inicio": inicio, "fin": inicio + timedelta(minutes=30),
+                                              "estado": "confirmada"}, ahora)
+    assert c["avisos"] == {}
+    avisos = {"para": inicio.isoformat(), "enviados": {"confirmacion": ahora.isoformat()}, "respuesta": "asistira"}
+    almacen_contrato.actualizar_cita(a["id"], c["id"], {"avisos": avisos}, ahora)
+    assert almacen_contrato.cita(a["id"], c["id"])["avisos"] == avisos
+    assert almacen_contrato.citas(a["id"], ahora, ahora + timedelta(days=2))[0]["avisos"]["respuesta"] == "asistira"
+    # La ventana de 24 h se mide con el último mensaje del cliente (no con los del bot)
+    assert almacen_contrato.ultimo_del_cliente(a["id"], CLIENTE) is None
+    almacen_contrato.agregar(a["id"], CLIENTE, "user", "hola", ahora - timedelta(hours=3))
+    almacen_contrato.agregar(a["id"], CLIENTE, "assistant", "¡Hola!", ahora)
+    assert almacen_contrato.ultimo_del_cliente(a["id"], CLIENTE) == ahora - timedelta(hours=3)

@@ -128,6 +128,45 @@ class WhatsApp:
         codigo, mensaje = error_de_meta(r)
         return Envio(False, codigo, mensaje)
 
+    def enviar_plantilla(self, numero: str, nombre: str, idioma: str, parametros: list[str]) -> Envio:
+        """v3.16: un mensaje de plantilla aprobada (lo único que Meta deja mandar fuera de las 24 horas)."""
+        cuerpo = {"messaging_product": "whatsapp", "recipient_type": "individual", "to": numero, "type": "template",
+                  "template": {"name": nombre, "language": {"code": idioma},
+                               "components": [{"type": "body", "parameters": [{"type": "text", "text": p} for p in parametros]}]}}
+        try:
+            r = self._sesion.post(self._url(f"{self._phone_id}/messages"), json=cuerpo, headers=self._headers, timeout=self._timeout)
+        except requests.RequestException as e:
+            return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
+        if r.ok:
+            log.info("Plantilla %s enviada a %s", nombre, ocultar_numero(numero))
+            return Envio(True)
+        codigo, mensaje = error_de_meta(r)
+        log.error("Meta rechazo la plantilla %s para %s: %s %s", nombre, ocultar_numero(numero), codigo, mensaje)
+        return Envio(False, codigo, mensaje)
+
+    def crear_plantilla(self, waba_id: str, definicion: dict) -> Envio:
+        """v3.16: manda una plantilla a revisión de Meta (queda en WhatsApp Manager de la cuenta)."""
+        try:
+            r = self._sesion.post(self._url(f"{waba_id}/message_templates"), json=definicion, headers=self._headers,
+                                  timeout=self._timeout)
+        except requests.RequestException as e:
+            return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
+        if r.ok:
+            return Envio(True)
+        codigo, mensaje = error_de_meta(r)
+        return Envio(False, codigo, mensaje)
+
+    def plantillas(self, waba_id: str) -> dict | None:
+        """v3.16: nombre -> estado (APPROVED, PENDING, REJECTED…) de las plantillas de la cuenta."""
+        try:
+            r = self._sesion.get(self._url(f"{waba_id}/message_templates"), params={"fields": "name,status,language", "limit": 200},
+                                 headers=self._headers, timeout=self._timeout)
+        except requests.RequestException:
+            return None
+        if not r.ok:
+            return None
+        return {p.get("name"): p.get("status") for p in (r.json().get("data") or []) if p.get("language", "es").startswith("es")}
+
     def marcar_escribiendo(self, mensaje_id: str) -> bool:
         """Marca el mensaje como leído y muestra «escribiendo…» al cliente (hasta 25 s o hasta la respuesta)."""
         cuerpo = {"messaging_product": "whatsapp", "status": "read", "message_id": mensaje_id, "typing_indicator": {"type": "text"}}

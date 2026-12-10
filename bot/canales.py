@@ -155,6 +155,18 @@ class Mensajeria:
             return canal.marcar_escribiendo(mensaje_id)
         return False
 
+    # v3.16: plantillas de WhatsApp (avisos de cita fuera de las 24 horas)
+    def enviar_plantilla(self, destino: str, nombre: str, idioma: str, parametros: list[str]) -> Envio:
+        if self._canal(destino) is not self._whatsapp:
+            return Envio(False, None, "Las plantillas son solo de WhatsApp.")
+        return self._whatsapp.enviar_plantilla(destino, nombre, idioma, parametros)
+
+    def crear_plantilla(self, waba_id: str, definicion: dict) -> Envio:
+        return self._whatsapp.crear_plantilla(waba_id, definicion)
+
+    def plantillas(self, waba_id: str):
+        return self._whatsapp.plantillas(waba_id)
+
     def descargar_media(self, media_id: str):
         if media_id.startswith("https://"):
             if self._messenger is None:

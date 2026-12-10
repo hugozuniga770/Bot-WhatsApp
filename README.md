@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.15
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.16
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 10/12/2026: la **v3.16** manda **avisos de cita** (pedido de la doctora del 10/12): confirmación con cómo llegar a la sede y el mapa, recordatorio del día (o la víspera si la cita es temprano), otro una hora antes («¿ya estás en camino?»), «¿pudiste asistir?» dos horas después, y «¿quieres reagendar?» a quien no asistió o se le canceló. Dentro de las 24 horas van como mensaje normal; fuera, con plantillas de Meta de utilidad (solo las aprobadas). Respuestas con botones o con frases naturales, baja de recordatorios, sin duplicados y sin nombrar el motivo de la consulta (BOT-RF-72 a 78, C-41). 339 pruebas.
 - Estado al 08/12/2026: la **v3.15** anota cada pedido de cita del bot en la agenda del negocio como **«Por confirmar»**, con el día y la hora que pidió el paciente (o una hora tentativa). No ocupa el horario; la dueña lo confirma o lo corrige desde la cita. Un botón del panel pasa los pedidos que ya estaban guardados (BOT-RF-67 a 71, C-40). 314 pruebas.
 - Estado al 28/11/2026 (15:30): la **v3.8** responde UNA vez a cada ráfaga de mensajes (antes, 11 fotos recibían 11 veces «solo puedo leer texto»), deja que Claude vea las fotos, nunca repite el mismo mensaje, no dice «no tenemos» (pide llamar a la dueña), reconoce a las pacientes y pasa a Claude Sonnet 5.5 (BOT-RF-51 a 53, C-32, D-51 y D-52). 250 pruebas.
 - Estado al 28/11/2026 (01:45): **el bot pasa a responder a todos** (pedido de Hugo). La **v3.7** suma la privacidad de familia y amigos, los anuncios de clic a WhatsApp, la empatía ante molestias con una guía de tratamientos, y el aprendizaje de las respuestas de la dueña (BOT-RF-48 a 50, C-30, D-50). 236 pruebas.
@@ -92,6 +93,13 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-69 | **Confirmar desde la cita**: la cita «Por confirmar» explica qué hacer y tiene el botón «Confirmar la cita»; al confirmarla, el pedido sale de «Pidieron cita» |
 | BOT-RF-70 | **Pasar los pedidos guardados**: el admin pasa a la agenda los pedidos sin confirmar de los últimos días; «hoy» y «mañana» se leen desde el día del pedido, lo que ya pasó queda hoy, y no se duplica |
 | BOT-RF-71 | **Se ve en la agenda**: la cita «Por confirmar» aparece en el día, la semana y el mes, con borde punteado |
+| BOT-RF-72 | **Cuándo va cada aviso**: confirmación al confirmar la cita; recordatorio del día a las 09:00 (la víspera a las 19:00 si la cita es antes de las 11:00, y no si la confirmación salió hace menos de 6 h); otro entre 60 y 20 minutos antes; «¿pudiste asistir?» 2 h después de la cita; los que no dependen de la hora, solo de 07:30 a 21:30 (hora de Bolivia) |
+| BOT-RF-73 | **Cómo se manda**: dentro de las 24 h desde el último mensaje del paciente, mensaje normal con botones; fuera, plantilla de utilidad de Meta, solo si está aprobada (el estado se revisa solo cada 30 min). Uno de cada tipo por cita; si la cita se mueve, se rehacen; queda en el historial para Claude y en la página de la cita |
+| BOT-RF-74 | **A quién no**: a quien pidió «sin recordatorios», a números de prueba, a la dueña ni a familia y amigos |
+| BOT-RF-75 | **Cómo llegar por sede**: en el panel, una sede por línea (nombre, otros nombres, dirección, indicaciones, Maps); cada aviso usa solo la de su sede y, si no la reconoce, no inventa datos. Nunca se nombra el motivo de la consulta |
+| BOT-RF-76 | **Respuestas**: «Sí, asistiré», «Necesito reprogramar», «Sí asistí», «No pude asistir», «Necesito ayuda», «Quiero reagendar», «No, gracias» y «sin recordatorios» (botones o frases cortas) se contestan sin Claude y quedan anotadas; reprogramar, no asistió y ayuda avisan a la dueña; ayuda pausa al bot |
+| BOT-RF-77 | **No asistió o cancelada**: cuando la dueña la marca así (en los últimos 2 días), se le pregunta qué pasó y si quiere reagendar, una sola vez |
+| BOT-RF-78 | **Panel**: activar los avisos y las plantillas, horarios, cómo se nombra a la doctora, cómo llegar a cada sede, y crear en Meta las plantillas que falten o revisar su estado |
 
 ## 2. Cómo funciona
 

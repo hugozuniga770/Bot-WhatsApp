@@ -130,6 +130,9 @@ CREATE INDEX IF NOT EXISTS citas_por_fecha ON citas (empresa_id, inicio);
 ALTER TABLE citas ADD COLUMN IF NOT EXISTS adelanto_pedido NUMERIC(10, 2) NOT NULL DEFAULT 0;
 ALTER TABLE citas ADD COLUMN IF NOT EXISTS reserva_vence TIMESTAMPTZ;
 ALTER TABLE citas ADD COLUMN IF NOT EXISTS comprobante_id INT;
+-- v3.16: avisos de cita (confirmación, recordatorios, seguimiento) y baja de recordatorios
+ALTER TABLE citas ADD COLUMN IF NOT EXISTS avisos JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE pacientes ADD COLUMN IF NOT EXISTS sin_recordatorios BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS archivos (
     id          SERIAL PRIMARY KEY,
@@ -182,12 +185,12 @@ ALTER TABLE uso ADD COLUMN IF NOT EXISTS costo NUMERIC(14, 6) NOT NULL DEFAULT 0
 
 CAMPOS_USUARIO = ("id", "empresa_id", "usuario", "nombre", "rol", "clave_hash", "debe_cambiar", "activo",
                   "creado", "ultimo_ingreso")
-CAMPOS_PACIENTE = ("id", "empresa_id", "nombre", "telefono", "creado")
+CAMPOS_PACIENTE = ("id", "empresa_id", "nombre", "telefono", "creado", "sin_recordatorios")
 CAMPOS_CITA = ("id", "empresa_id", "paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto",
                "cobrado", "metodo_pago", "origen", "creada", "actualizada",
-               "adelanto_pedido", "reserva_vence", "comprobante_id")
+               "adelanto_pedido", "reserva_vence", "comprobante_id", "avisos")
 EDITABLES_USUARIO = ("nombre", "rol", "clave_hash", "debe_cambiar", "activo", "ultimo_ingreso")
-EDITABLES_PACIENTE = ("nombre", "telefono")
+EDITABLES_PACIENTE = ("nombre", "telefono", "sin_recordatorios")
 CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nombre_perfil", "en_agenda", "etapa",
                    "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto", "primer_contacto",
                    "ultimo_contacto", "ultimo_de", "mensajes", "por_clasificar", "clasificado", "creado",
@@ -197,7 +200,7 @@ EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "re
 LINEAS_EXTRACTO = 12
 ESTADOS_PROXIMOS = ("pendiente_pago", "por_revisar", "confirmada")
 EDITABLES_CITA = ("paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto", "cobrado", "metodo_pago",
-                  "adelanto_pedido", "reserva_vence", "comprobante_id")
+                  "adelanto_pedido", "reserva_vence", "comprobante_id", "avisos")
 
 
 
@@ -395,6 +398,13 @@ class AlmacenMemoria:
     def agregar(self, empresa_id: int, numero: str, rol: str, texto: str, ahora: datetime) -> None:
         with self._lock:
             self._mensajes.setdefault((empresa_id, numero), []).append({"role": rol, "content": texto})
+            if rol == "user":
+                self.__dict__.setdefault("_ultimo_cliente", {})[(empresa_id, numero)] = ahora
+
+    def ultimo_del_cliente(self, empresa_id: int, numero: str) -> datetime | None:
+        """v3.16: cuándo escribió el cliente por última vez (la ventana de 24 horas de Meta)."""
+        with self._lock:
+            return self.__dict__.get("_ultimo_cliente", {}).get((empresa_id, numero))
 
     def pausado_hasta(self, empresa_id: int, numero: str) -> datetime | None:
         with self._lock:
@@ -480,7 +490,8 @@ class AlmacenMemoria:
     def crear_paciente(self, empresa_id: int, nombre: str, telefono: str, ahora: datetime) -> dict:
         with self._lock:
             id_ = max(self._pacientes, default=0) + 1
-            self._pacientes[id_] = {"id": id_, "empresa_id": empresa_id, "nombre": nombre, "telefono": telefono, "creado": ahora}
+            self._pacientes[id_] = {"id": id_, "empresa_id": empresa_id, "nombre": nombre, "telefono": telefono, "creado": ahora,
+                                    "sin_recordatorios": False}
             return dict(self._pacientes[id_])
 
     def paciente(self, empresa_id: int, paciente_id: int) -> dict | None:
@@ -521,14 +532,14 @@ class AlmacenMemoria:
     # ------------------------------------------------ agenda: citas
     def _con_paciente(self, c: dict) -> dict:
         p = self._pacientes.get(c["paciente_id"], {})
-        return {**c, "paciente_nombre": p.get("nombre", ""), "paciente_telefono": p.get("telefono", "")}
+        return {**copy.deepcopy(c), "paciente_nombre": p.get("nombre", ""), "paciente_telefono": p.get("telefono", "")}
 
     def crear_cita(self, empresa_id: int, datos: dict, ahora: datetime) -> dict:
         with self._lock:
             id_ = max(self._citas, default=0) + 1
             cita = {"sede": "", "servicio": "", "adelanto": 0.0, "cobrado": None, "metodo_pago": "", "origen": "panel",
-                    "adelanto_pedido": 0.0, "reserva_vence": None, "comprobante_id": None}
-            cita.update({k: v for k, v in datos.items() if k in CAMPOS_CITA})
+                    "adelanto_pedido": 0.0, "reserva_vence": None, "comprobante_id": None, "avisos": {}}
+            cita.update({k: copy.deepcopy(v) for k, v in datos.items() if k in CAMPOS_CITA})
             cita.update(id=id_, empresa_id=empresa_id, creada=ahora, actualizada=ahora)
             cita["adelanto"] = float(cita["adelanto"] or 0)
             cita["adelanto_pedido"] = float(cita["adelanto_pedido"] or 0)
@@ -557,7 +568,7 @@ class AlmacenMemoria:
             c = self._citas.get(cita_id)
             if not c or c["empresa_id"] != empresa_id:
                 return None
-            c.update({k: v for k, v in cambios.items() if k in EDITABLES_CITA})
+            c.update({k: copy.deepcopy(v) for k, v in cambios.items() if k in EDITABLES_CITA})
             for campo in ("adelanto", "cobrado", "adelanto_pedido"):
                 if c.get(campo) is not None:
                     c[campo] = float(c[campo])
@@ -851,6 +862,12 @@ class AlmacenPostgres:
         self._ejecutar("INSERT INTO mensajes (empresa_id, numero, rol, texto, fecha) VALUES (%s, %s, %s, %s, %s)",
                        (empresa_id, numero, rol, texto, ahora))
 
+    def ultimo_del_cliente(self, empresa_id: int, numero: str) -> datetime | None:
+        """v3.16: cuándo escribió el cliente por última vez (la ventana de 24 horas de Meta)."""
+        fila = self._uno("SELECT max(fecha) FROM mensajes WHERE empresa_id = %s AND numero = %s AND rol = 'user'",
+                         (empresa_id, numero))
+        return fila[0] if fila else None
+
     def pausado_hasta(self, empresa_id: int, numero: str) -> datetime | None:
         fila = self._uno("SELECT hasta FROM pausas WHERE empresa_id = %s AND numero = %s", (empresa_id, numero))
         return fila[0] if fila else None
@@ -990,12 +1007,16 @@ class AlmacenPostgres:
         cita["adelanto"] = float(cita["adelanto"])
         cita["adelanto_pedido"] = float(cita["adelanto_pedido"] or 0)
         cita["cobrado"] = float(cita["cobrado"]) if cita["cobrado"] is not None else None
+        cita["avisos"] = cita.get("avisos") or {}
         return cita
 
     def crear_cita(self, empresa_id: int, datos: dict, ahora: datetime) -> dict:
+        from psycopg.types.json import Jsonb
+
         valores = {"sede": "", "servicio": "", "adelanto": 0, "cobrado": None, "metodo_pago": "", "origen": "panel",
-                   "adelanto_pedido": 0, "reserva_vence": None, "comprobante_id": None}
+                   "adelanto_pedido": 0, "reserva_vence": None, "comprobante_id": None, "avisos": {}}
         valores.update({k: v for k, v in datos.items() if k in CAMPOS_CITA and k not in ("id", "empresa_id", "creada", "actualizada")})
+        valores["avisos"] = Jsonb(valores["avisos"] or {})
         columnas = list(valores) + ["empresa_id", "creada", "actualizada"]
         fila = self._uno(f"INSERT INTO citas ({', '.join(columnas)}) VALUES ({', '.join(['%s'] * len(columnas))}) RETURNING id",
                          (*valores.values(), empresa_id, ahora, ahora))
@@ -1016,7 +1037,9 @@ class AlmacenPostgres:
         return [self._cita_de_fila(f) for f in filas]
 
     def actualizar_cita(self, empresa_id: int, cita_id: int, cambios: dict, ahora: datetime) -> dict | None:
-        cambios = {k: v for k, v in cambios.items() if k in EDITABLES_CITA}
+        from psycopg.types.json import Jsonb
+
+        cambios = {k: (Jsonb(v) if k == "avisos" else v) for k, v in cambios.items() if k in EDITABLES_CITA}
         sets = [f"{k} = %s" for k in cambios] + ["actualizada = %s"]
         fila = self._uno(f"UPDATE citas SET {', '.join(sets)} WHERE empresa_id = %s AND id = %s RETURNING id",
                          (*cambios.values(), ahora, empresa_id, cita_id))

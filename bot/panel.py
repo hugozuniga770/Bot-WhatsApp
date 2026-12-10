@@ -126,7 +126,16 @@ def _detalle(eid: int, acceso_nuevo: dict | None = None):
         roles=reglas.ROLES,
         agenda_url=f"{url_base()}/negocio/entrar",
         acceso_nuevo=acceso_nuevo,
+        avisos_cfg=_config_avisos(empresa),
     )
+
+
+def _config_avisos(empresa: dict) -> dict:
+    from . import avisos as V
+
+    return {"cfg": V.config(empresa), "sedes": V.leer_sedes(empresa.get("sedes_info", "")),
+            "plantillas": (empresa.get("avisos_plantillas") or {}).get("estados") or {p["nombre"]: "SIN REVISAR" for p in V.PLANTILLAS.values()},
+            "revisado": (empresa.get("avisos_plantillas") or {}).get("revisado", "")}
 
 
 def _usuario_de(eid: int, uid: int) -> dict:
@@ -234,6 +243,69 @@ def prueba(eid):
         c.almacen.registrar_evento(eid, "error", f"No se pudo enviar la prueba (código {envio.codigo}).", c.ahora())
         flash(explicacion, "error")
     return redirect(url_for(".detalle", eid=eid))
+
+
+@panel.post("/empresas/<int:eid>/avisos")
+@requiere_admin
+def guardar_avisos(eid):
+    """v3.16: avisos de cita (activar, horarios, plantillas) y cómo llegar a cada sede."""
+    from . import avisos as V
+
+    c = ctx()
+    _empresa_o_404(eid)
+    f = request.form
+    hora = lambda k, d: f.get(k, d) if _re.fullmatch(r"\d{1,2}:\d{2}", f.get(k, "")) else d  # noqa: E731
+    try:
+        horas_despues = max(1.0, min(12.0, float(f.get("horas_despues", "2"))))
+    except ValueError:
+        horas_despues = 2.0
+    cfg = {"activo": f.get("activo") == "1", "plantillas": f.get("plantillas") == "1",
+           "hora_dia": hora("hora_dia", "09:00"), "temprano_hasta": hora("temprano_hasta", "11:00"),
+           "hora_vispera": hora("hora_vispera", "19:00"), "horas_despues": horas_despues,
+           "doctora": f.get("doctora", "").strip()[:80]}
+    sedes = "\n".join(l.strip() for l in f.get("sedes_info", "").strip().splitlines() if l.strip())[:4000]
+    c.almacen.actualizar_empresa(eid, {"avisos": cfg, "sedes_info": sedes}, c.ahora())
+    flash(f"Avisos de cita {'activados' if cfg['activo'] else 'guardados (apagados)'}; {len(V.leer_sedes(sedes))} sedes con indicaciones.", "ok")
+    return redirect(url_for(".detalle", eid=eid) + "#avisos")
+
+
+@panel.post("/empresas/<int:eid>/plantillas")
+@requiere_admin
+def plantillas_meta(eid):
+    """v3.16: crea en Meta las plantillas de los avisos que falten, o revisa su estado."""
+    from . import avisos as V
+    from . import coexistencia as X2
+
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    waba = X2.config_de(empresa)["waba_id"] or empresa.get("waba_id", "")
+    if not waba:
+        flash("Falta el id de la cuenta de WhatsApp Business (WABA): conecta la coexistencia primero.", "error")
+        return redirect(url_for(".detalle", eid=eid) + "#avisos")
+    whatsapp = c.servicios.whatsapp_de(empresa)
+    estados = whatsapp.plantillas(waba)
+    if estados is None:
+        flash("Meta no respondió al pedir las plantillas: revisa que el token tenga permiso de administrar la cuenta.", "error")
+        return redirect(url_for(".detalle", eid=eid) + "#avisos")
+    creadas, errores = [], []
+    if request.form.get("accion") == "crear":
+        cfg = V.config(empresa)
+        for tipo, p in V.PLANTILLAS.items():
+            if p["nombre"] in estados:
+                continue
+            envio = whatsapp.crear_plantilla(waba, V.definicion_meta(tipo, cfg))
+            (creadas if envio else errores).append(p["nombre"] if envio else f"{p['nombre']} ({envio.detalle or envio.codigo})")
+        estados = whatsapp.plantillas(waba) or estados
+    propios = {p["nombre"]: estados.get(p["nombre"], "FALTA") for p in V.PLANTILLAS.values()}
+    c.almacen.actualizar_empresa(eid, {"avisos_plantillas": {"estados": propios, "revisado": c.ahora().isoformat()}}, c.ahora())
+    if creadas:
+        c.almacen.registrar_evento(eid, "aviso", f"Plantillas enviadas a revisión de Meta: {', '.join(creadas)}.", c.ahora())
+        flash(f"Enviadas a revisión de Meta: {', '.join(creadas)}.", "ok")
+    if errores:
+        flash(f"Meta no aceptó: {'; '.join(errores)}", "error")
+    if not creadas and not errores:
+        flash("Estado de las plantillas actualizado.", "ok")
+    return redirect(url_for(".detalle", eid=eid) + "#avisos")
 
 
 @panel.post("/empresas/<int:eid>/pedidos-a-agenda")

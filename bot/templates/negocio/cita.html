@@ -80,6 +80,20 @@
 </section>
 {% endif %}
 
+{% set av = cita.avisos or {} %}
+{% if av.enviados %}
+<section class="seccion caja" aria-labelledby="t-avisos">
+  <h2 id="t-avisos">Avisos al paciente</h2>
+  <ul>
+    {% for tipo, marca in av.enviados.items() %}
+    <li>{{ {'confirmacion': 'Confirmación', 'dia': 'Recordatorio del día', 'hora': 'Una hora antes', 'despues': '¿Pudiste asistir?', 'no_asistio': '¿Quieres reagendar? (no asistió)', 'cancelada': '¿Quieres reagendar? (cancelada)'}.get(tipo, tipo) }}:
+      {% if marca[:4]|int(0) > 2000 %}enviado{% else %}{{ marca }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if av.respuesta %}<p><strong>Respondió:</strong> {{ {'asistira': 'Sí, asistirá', 'reprogramar': 'Quiere reprogramar', 'asistio': 'Sí asistió', 'no_asistio': 'No pudo asistir', 'ayuda': 'Necesita ayuda', 'no_gracias': 'No quiere reagendar'}.get(av.respuesta, av.respuesta) }}</p>{% endif %}
+</section>
+{% endif %}
+
 <section class="seccion" aria-labelledby="t-termino">
   <h2 id="t-termino">¿Cómo terminó?</h2>
   {% if cita.estado != 'atendida' %}
