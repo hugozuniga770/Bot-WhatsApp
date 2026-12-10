@@ -318,6 +318,12 @@ def pedidos_a_agenda(eid):
         dias = max(1, min(30, int(request.form.get("dias", "4"))))
     except ValueError:
         dias = 4
+    if request.form.get("solo_marcar") == "1":  # v3.17: solo marcar las que ya estaban, sin crear ni mover
+        marcadas = A.marcar_horas_del_paciente(c.almacen, empresa, c.ahora(), c.config.zona_horaria)
+        if request.form.get("formato") == "json":
+            return {"marcadas": [{"nombre": x["paciente_nombre"], "inicio": x["inicio"].isoformat()} for x in marcadas]}
+        flash(f"{len(marcadas)} citas «Por confirmar» con la hora del paciente recibirán avisos.", "ok")
+        return redirect(url_for(".detalle", eid=eid))
     r = A.pedidos_a_agenda(c.almacen, empresa, c.ahora(), c.config.zona_horaria, dias=dias)
     c.almacen.registrar_evento(eid, "pedido", f"{len(r['creadas'])} pedidos pasados a la agenda como «Por confirmar».", c.ahora())
     if request.form.get("formato") == "json":

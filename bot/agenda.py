@@ -331,6 +331,27 @@ def pedidos_a_agenda(almacen, empresa: dict, ahora: datetime, zona: str, dias: i
     return {"creadas": creadas, "saltadas": saltadas}
 
 
+def marcar_horas_del_paciente(almacen, empresa: dict, ahora: datetime, zona: str) -> list[dict]:
+    """v3.17: a las «Por confirmar» que ya estaban (anteriores a la marca), les pone `hora_del_paciente` si su
+    día y hora salen del pedido guardado en la tarjeta. No mueve ni crea citas."""
+    eid, marcadas = empresa["id"], []
+    conocidas = sedes(empresa) + ["Top Center", "Clínica INCOR", "INCOR", "CIES"]
+    for cita in almacen.citas(eid, ahora, ahora + timedelta(days=60)):
+        avisos = cita.get("avisos") or {}
+        if cita["estado"] != POR_CONFIRMAR or "hora_del_paciente" in avisos:
+            continue
+        tarjeta = almacen.contacto_por_numero(eid, cita.get("paciente_telefono", ""))
+        if not tarjeta or not tarjeta.get("pedido") or not tarjeta.get("pedido_fecha"):
+            continue
+        pedido = leer_pedido_guardado(tarjeta["pedido"], conocidas)
+        inicio, del_paciente = _cuando(empresa, pedido, reglas.dia_local(tarjeta["pedido_fecha"], zona), ahora, zona)
+        marca = bool(del_paciente and inicio == cita["inicio"])
+        almacen.actualizar_cita(eid, cita["id"], {"avisos": {**avisos, "hora_del_paciente": marca}}, ahora)
+        if marca:
+            marcadas.append(cita)
+    return marcadas
+
+
 def sedes(empresa: dict) -> list[str]:
     vistas = []
     for t in (empresa.get("agenda") or {}).get("turnos", []):

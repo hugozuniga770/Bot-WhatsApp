@@ -331,3 +331,21 @@ def test_RF79_si_la_hora_la_puso_el_bot_o_no_hay_atencion_no_se_avisa(almacen, c
     cita = A.cita_de_pedido(almacen, con_horario, CLIENTE, _pedido(preferencia), ahora, ZONA)
     assert cita["avisos"]["hora_del_paciente"] is False
     assert _servicios(almacen, WhatsAppAvisos()).enviar_avisos(almacen.empresa(con_horario["id"]), ahora) == []
+
+
+def test_RF79_marcar_las_que_ya_estaban_sin_crear_ni_mover(almacen, con_horario, ahora):
+    from bot import agenda as A
+
+    def vieja(numero, texto, inicio_local):
+        t = almacen.anotar_contacto(con_horario["id"], numero, ahora)
+        almacen.actualizar_contacto(con_horario["id"], t["id"], {"pedido": texto, "pedido_fecha": ahora - timedelta(hours=1)})
+        c = _cita(almacen, con_horario, ahora, inicio_local, estado="por_confirmar", telefono=numero, nombre=texto.split(":")[0])
+        return almacen.actualizar_cita(con_horario["id"], c["id"], {"avisos": {}}, ahora)
+
+    olivia = vieja("59171111111", "Olivia: Tirse · Top Center · Viernes, de 18:30 a 22:00", datetime(2026, 11, 13, 18, 30))
+    nelsy = vieja("59172222222", "Nelsy: Piso pélvico · que la doctora la llame", datetime(2026, 11, 7, 16, 30))
+    antes = len(almacen.citas(con_horario["id"], ahora - timedelta(days=5), ahora + timedelta(days=30)))
+    marcadas = A.marcar_horas_del_paciente(almacen, con_horario, ahora, ZONA)
+    assert [c["id"] for c in marcadas] == [olivia["id"]]
+    assert almacen.cita(con_horario["id"], nelsy["id"])["avisos"]["hora_del_paciente"] is False
+    assert len(almacen.citas(con_horario["id"], ahora - timedelta(days=5), ahora + timedelta(days=30))) == antes
