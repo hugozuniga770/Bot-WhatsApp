@@ -263,10 +263,13 @@ def guardar_avisos(eid):
            "hora_dia": hora("hora_dia", "09:00"), "temprano_hasta": hora("temprano_hasta", "11:00"),
            "hora_vispera": hora("hora_vispera", "19:00"), "horas_despues": horas_despues,
            "doctora": f.get("doctora", "").strip()[:80],
-           "telefono": _re.sub(r"[^\d+ ]", "", f.get("telefono", "")).strip()[:20]}
+           "telefono": _re.sub(r"[^\d+ ]", "", f.get("telefono", "")).strip()[:20],
+           "copias": "\n".join(l.strip() for l in f.get("copias", "").splitlines() if l.strip())[:1000]}
     sedes = "\n".join(l.strip() for l in f.get("sedes_info", "").strip().splitlines() if l.strip())[:4000]
     c.almacen.actualizar_empresa(eid, {"avisos": cfg, "sedes_info": sedes}, c.ahora())
-    flash(f"Avisos de cita {'activados' if cfg['activo'] else 'guardados (apagados)'}; {len(V.leer_sedes(sedes))} sedes con indicaciones.", "ok")
+    copias = V.copias({**_empresa_o_404(eid), "avisos": cfg})
+    flash(f"Avisos de cita {'activados' if cfg['activo'] else 'guardados (apagados)'}; {len(V.leer_sedes(sedes))} sedes con indicaciones"
+          + (f"; los avisos de pacientes también le llegan a {', '.join(c['nombre'] for c in copias)}" if copias else "") + ".", "ok")
     return redirect(url_for(".detalle", eid=eid) + "#avisos")
 
 

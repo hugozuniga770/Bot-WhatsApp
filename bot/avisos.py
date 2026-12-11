@@ -30,6 +30,7 @@ CONFIG_POR_DEFECTO = {
     "horas_despues": 2,        # seguimiento de asistencia, horas después de terminar la cita
     "doctora": "",             # «la Dra. Giovanna Daza» (si no, el nombre de la dueña)
     "telefono": "",            # v3.18: al que llamar si tiene un problema (va en el aviso de 1 hora antes)
+    "copias": "",              # v3.19: otras personas que reciben los avisos de pacientes: «Nombre | número | a quién llamar»
 }
 VENTANA = timedelta(hours=23, minutes=30)  # margen antes de las 24 h de Meta
 HORARIO_AMABLE = (time(7, 30), time(21, 30))  # avisos que no dependen de la hora de la cita
@@ -84,6 +85,13 @@ PLANTILLAS = {
                   "Si quieres, te ayudamos a buscar otro día.",
         "botones": ["Quiero reagendar", "No, gracias"],
         "ejemplo": ["Ana", "miércoles 9 de diciembre"],
+    },
+    # v3.19: la copia de un aviso de paciente para el equipo, cuando no escribió al negocio en 24 horas
+    "equipo": {
+        "nombre": "aviso_para_equipo",
+        "cuerpo": "Hola, {{1}}. Hay un aviso de un paciente: {{2}} Llámale a {{3}} y avísale para no perder al paciente.",
+        "botones": [],
+        "ejemplo": ["Jorge", "Pedido de cita en WhatsApp: Ana (+591 70000000). Prefiere: viernes 18:30.", "Giovanna"],
     },
 }
 
@@ -309,6 +317,30 @@ def plantilla_aprobada(tipo: str, estados: dict) -> str | None:
         if nombre and (estados or {}).get(nombre) == "APPROVED":
             return nombre
     return None
+
+
+def _llamar_por_defecto(cfg: dict) -> str:
+    """«la Dra. Giovanna Daza» -> «Giovanna»."""
+    palabras = [p for p in (cfg.get("doctora") or "").split() if p.lower().strip(".") not in ("la", "el", "dra", "dr", "doctora", "doctor", "lic")]
+    return palabras[0] if palabras else "la doctora"
+
+
+def copias(empresa: dict) -> list[dict]:
+    """v3.19: quién más recibe los avisos de pacientes. Una persona por línea: «Nombre | número | a quién llamar»."""
+    cfg = config(empresa)
+    gente = []
+    for linea in str(cfg.get("copias") or "").splitlines():
+        partes = [p.strip() for p in linea.split("|")]
+        numero = reglas.normalizar_numero(partes[1]) if len(partes) > 1 else ""
+        if not partes[0] or not 8 <= len(numero) <= 15:
+            continue
+        gente.append({"nombre": partes[0].split()[0], "numero": numero,
+                      "llamar": (partes[2] if len(partes) > 2 and partes[2] else _llamar_por_defecto(cfg))})
+    return gente
+
+
+def texto_para_copia(copia: dict, aviso: str) -> str:
+    return f"{copia['nombre']}, {aviso.strip()} 👉 Llámale a {copia['llamar']} y avísale para no perder al paciente."
 
 
 def mensaje_para_confirmar(cita: dict, empresa: dict, zona: str) -> str:

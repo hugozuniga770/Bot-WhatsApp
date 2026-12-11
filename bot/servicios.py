@@ -340,9 +340,8 @@ class Servicios:
                 # que el admin copia para borrar los datos si esa persona lo pide (BOT-RF-20, C-20).
                 quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
                 self._almacen.registrar_evento(eid, "derivado", f"Chat {quien} pasado a {empresa.get('dueno_nombre') or 'la dueña'}.", ahora)
-                dueno = empresa.get("dueno_numero")
-                if dueno and dueno != msg.numero:
-                    whatsapp.enviar_texto(dueno, AVISO_DUENO.format(cliente=reglas.etiqueta_contacto(msg.numero), horas=horas))
+                self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO.format(
+                    cliente=reglas.etiqueta_contacto(msg.numero), horas=horas), msg.numero, ahora)
                 return DERIVADO
 
             return RESPONDIDO if texto or notas else VACIO
@@ -376,9 +375,8 @@ class Servicios:
         quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
         self._almacen.registrar_evento(eid, "derivado", f"Chat {quien}: dice que ya es paciente. Pasó a {dueno} y el bot ya no "
                                        "le responde (para que vuelva a responder, borra ese chat en el panel).", ahora)
-        numero_dueno = empresa.get("dueno_numero")
-        if numero_dueno and numero_dueno != msg.numero:
-            whatsapp.enviar_texto(numero_dueno, AVISO_DUENO_PACIENTE.format(cliente=reglas.etiqueta_contacto(msg.numero)))
+        self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO_PACIENTE.format(
+            cliente=reglas.etiqueta_contacto(msg.numero)), msg.numero, ahora)
         return PACIENTE
 
     def simulador(self, capturador) -> "Servicios":
@@ -400,6 +398,32 @@ class Servicios:
         cr = reglas.resumen_credito(empresa.get("saldo_usd"), desde, uso, hoy, pe, ps)
         semana = sum(reglas.costo_del_dia(u, pe, ps) for u in uso if u["dia"] > hoy - timedelta(days=7))
         return {"credito": cr, "semana": semana, "mes": semana / 7 * 30}
+
+    def _avisar_del_paciente(self, empresa: dict, whatsapp, texto: str, paciente: str, ahora: datetime) -> None:
+        """Avisos de pacientes (pedido de cita, quiere hablar con la doctora…): a la dueña y a las copias (v3.19).
+
+        A las copias se les agrega «llámale a … y avísale». Si no escribieron al negocio en 24 horas, Meta no deja
+        mandarles texto libre: entonces va la plantilla aviso_para_equipo, si está aprobada.
+        """
+        dueno = empresa.get("dueno_numero")
+        if dueno and dueno != paciente:
+            whatsapp.enviar_texto(dueno, texto)
+        estados = (empresa.get("avisos_plantillas") or {}).get("estados") or {}
+        for copia in avisos.copias(empresa):
+            if copia["numero"] in (paciente, dueno):
+                continue
+            try:
+                envio = whatsapp.enviar_texto(copia["numero"], avisos.texto_para_copia(copia, texto))
+                if not envio and envio.codigo == 131047 and (plantilla := avisos.plantilla_aprobada("equipo", estados)):
+                    envio = whatsapp.enviar_plantilla(copia["numero"], plantilla, "es", [
+                        avisos.limpiar_parametro(copia["nombre"]), avisos.limpiar_parametro(texto),
+                        avisos.limpiar_parametro(copia["llamar"])])
+                if not envio:
+                    self._almacen.registrar_evento(empresa["id"], "error", f"No se pudo pasar el aviso a {copia['nombre']} "
+                                                   f"(código {envio.codigo}): si no le escribió al negocio en 24 horas, "
+                                                   "hace falta la plantilla aviso_para_equipo aprobada.", ahora)
+            except Exception:
+                log.exception("No se pudo pasar el aviso a una copia de %s", empresa.get("slug"))
 
     def _avisar_al_dueno(self, empresa: dict, whatsapp, clave: str, texto: str, ahora: datetime) -> None:
         dueno = empresa.get("dueno_numero")
@@ -482,12 +506,10 @@ class Servicios:
                 agenda_negocio.cita_de_pedido(self._almacen, empresa, numero, p, ahora, self._zona)
             except Exception:
                 log.exception("No se pudo pasar a la agenda el pedido de %s", ocultar_numero(numero))
-            dueno = empresa.get("dueno_numero")
-            if dueno and dueno != numero:
-                whatsapp.enviar_texto(dueno, ventas.AVISO_PEDIDO.format(
-                    nombre=p["nombre"], telefono=reglas.etiqueta_contacto(numero), motivo=p["motivo"],
-                    sede=f"Sede: {p['sede']}. " if p["sede"] else "", preferencia=p["preferencia"],
-                    notas=f" Nota: {p['notas']}." if p["notas"] else ""))
+            self._avisar_del_paciente(empresa, whatsapp, ventas.AVISO_PEDIDO.format(
+                nombre=p["nombre"], telefono=reglas.etiqueta_contacto(numero), motivo=p["motivo"],
+                sede=f"Sede: {p['sede']}. " if p["sede"] else "", preferencia=p["preferencia"],
+                notas=f" Nota: {p['notas']}." if p["notas"] else ""), numero, ahora)
             notas.append(f"[Anotaste el pedido de cita: {texto}]")
             quien = empresa.get("dueno_nombre") or "la dueña"
             return {"ok": True, "registrado": True,
@@ -721,9 +743,7 @@ class Servicios:
                 que = {"reprogramar": "pidió reprogramar", "ayuda": "pidió ayuda", "no_asistio": "dijo que no pudo asistir"}[clave]
                 aviso = f"📅 {paciente['nombre']} (...{msg.numero[-4:]}) {que} su cita del {r['dia']} a las {r['hora']}."
                 self._almacen.registrar_evento(eid, "pedido", aviso, ahora)
-                dueno = empresa.get("dueno_numero")
-                if dueno and dueno != msg.numero:
-                    whatsapp.enviar_texto(dueno, aviso)
+                self._avisar_del_paciente(empresa, whatsapp, aviso, msg.numero, ahora)
             if clave == "ayuda":
                 self._pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, float(empresa.get("pausa_horas") or 12)))
         texto = avisos.RESPUESTAS[clave].format(nombre=nombre)

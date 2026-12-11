@@ -289,6 +289,9 @@ def test_RF78_el_admin_configura_los_avisos_y_crea_las_plantillas(admin, almacen
     for metodo in ("crear_plantilla", "plantillas"):
         setattr(whatsapp, metodo, getattr(falso, metodo))
     almacen.actualizar_empresa(empresa["id"], {"coexistencia": {"waba_id": "123456"}}, ahora)
+    web.post(f"/panel/empresas/{empresa['id']}/avisos", data={"csrf": csrf, "activo": "1", "plantillas": "1", "sedes_info": SEDES,
+                                                         "copias": "Jorge Alvarez | 591 60222780 | Giovanna\n\n"})
+    assert almacen.empresa(empresa["id"])["avisos"]["copias"] == "Jorge Alvarez | 591 60222780 | Giovanna"
     web.post(f"/panel/empresas/{empresa['id']}/plantillas", data={"csrf": csrf, "accion": "crear"})
     assert sorted(d["name"] for _, d in falso.creadas) == sorted(p["nombre"] for p in V.PLANTILLAS.values())
     assert all(w == "123456" for w, _ in falso.creadas)
@@ -393,3 +396,42 @@ def test_RF80_escribirle_desde_la_agenda_abre_el_chat_con_el_mensaje_listo(web, 
     assert f'href="https://wa.me/{cita["paciente_telefono"]}?text=' in dia and "Me%20confirmas%20tu%20cita" in dia
     assert "Escribirle por WhatsApp" in web.get(f"/negocio/citas/{cita['id']}").get_data(as_text=True)
     assert "Escribirle por WhatsApp" not in web.get(f"/negocio/citas/{cancelada['id']}").get_data(as_text=True)
+
+
+# ------------------------------------------------------------------ BOT-RF-81: copia de los avisos de pacientes (v3.19)
+JORGE = "59160222780"
+
+
+def test_RF81_las_copias_se_leen_de_una_linea_por_persona(almacen, con_avisos, ahora):
+    e = {**con_avisos, "avisos": {**con_avisos["avisos"], "copias": "Jorge Alvarez | +591 60222780 | Giovanna\n"
+                                                                     "Sin número | 123\nRosa | 591 70000001"}}
+    assert V.copias(e) == [{"nombre": "Jorge", "numero": JORGE, "llamar": "Giovanna"},
+                           {"nombre": "Rosa", "numero": "59170000001", "llamar": "Giovanna"}]  # por defecto, de «la Dra. Giovanna Daza»
+    assert V.texto_para_copia(V.copias(e)[0], "📅 Ana pidió reprogramar.") == \
+        "Jorge, 📅 Ana pidió reprogramar. 👉 Llámale a Giovanna y avísale para no perder al paciente."
+
+
+class SinVentanaParaJorge(WhatsAppAvisos):
+    def enviar_texto(self, numero, texto):
+        self.enviados.append((numero, texto))
+        return Envio(numero != JORGE, None if numero != JORGE else 131047)
+
+
+def test_RF81_jorge_recibe_el_aviso_y_si_no_hay_ventana_va_la_plantilla(almacen, con_avisos, ahora):
+    almacen.actualizar_empresa(con_avisos["id"], {"avisos": {**con_avisos["avisos"], "copias": "Jorge Alvarez | 591 60222780 | Giovanna"}}, ahora)
+    e = almacen.empresa(con_avisos["id"])
+    cita = _cita(almacen, e, ahora, datetime(2026, 11, 9, 19, 0))
+    almacen.actualizar_cita(e["id"], cita["id"], {"avisos": {"para": cita["inicio"].isoformat(), "enviados": {"dia": ahora.isoformat()}}}, ahora)
+    whatsapp = WhatsAppAvisos()
+    _responder(almacen, e, whatsapp, "Necesito reprogramar", ahora)
+    a_jorge = [t for n, t in whatsapp.enviados if n == JORGE]
+    assert len(a_jorge) == 1 and a_jorge[0].startswith("Jorge, 📅 Ana Pérez") and "pidió reprogramar" in a_jorge[0]
+    assert a_jorge[0].endswith("Llámale a Giovanna y avísale para no perder al paciente.")
+    assert any(n == DUENO for n, _ in whatsapp.enviados)  # la dueña lo sigue recibiendo, sin agregado
+
+    # Jorge no escribió al negocio en 24 horas: va la plantilla aprobada
+    sin = SinVentanaParaJorge()
+    almacen.actualizar_cita(e["id"], cita["id"], {"avisos": {"para": cita["inicio"].isoformat(), "enviados": {"dia": ahora.isoformat()}}}, ahora)
+    _responder(almacen, e, sin, "reprogramar", ahora + timedelta(minutes=5))  # otro texto: otro id de mensaje
+    [(numero, nombre, _, params)] = sin.plantillas_enviadas
+    assert (numero, nombre, params[0], params[2]) == (JORGE, "aviso_para_equipo", "Jorge", "Giovanna") and "pidió reprogramar" in params[1]
