@@ -89,6 +89,8 @@ def test_RF72_cita_temprano_recordatorio_la_vispera_y_confirmacion_reciente(alma
     hoy = _cita(almacen, con_avisos, ahora, datetime(2026, 11, 7, 19, 0), telefono="59171111111")
     reciente = {**hoy, "avisos": {"para": hoy["inicio"].isoformat(), "enviados": {"confirmacion": _bo("2026-11-07 10:00").isoformat()}}}
     assert V.que_toca(reciente, cfg, _bo("2026-11-07 12:00"), ZONA) == []
+    # Y si las dos tocan en la misma vuelta (se encendieron los avisos el mismo día), sale solo la confirmación
+    assert V.que_toca(hoy, cfg, _bo("2026-11-07 12:00"), ZONA) == ["confirmacion"]
 
 
 # ------------------------------------------------------------------ BOT-RF-73: cómo se manda, sin duplicar

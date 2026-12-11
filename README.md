@@ -1,7 +1,7 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.17
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.17.2
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
 - Estado al 10/12/2026 (19:30): la **v3.17** trata como confirmadas, para los avisos, las citas «Por confirmar» cuyo día y hora pidió el paciente dentro del horario de atención (pedido de Hugo). Las que tienen una hora puesta por el bot no reciben avisos (BOT-RF-79, C-42). 345 pruebas.
 - Estado al 10/12/2026: la **v3.16** manda **avisos de cita** (pedido de la doctora del 10/12): confirmación con cómo llegar a la sede y el mapa, recordatorio del día (o la víspera si la cita es temprano), otro una hora antes («¿ya estás en camino?»), «¿pudiste asistir?» dos horas después, y «¿quieres reagendar?» a quien no asistió o se le canceló. Dentro de las 24 horas van como mensaje normal; fuera, con plantillas de Meta de utilidad (solo las aprobadas). Respuestas con botones o con frases naturales, baja de recordatorios, sin duplicados y sin nombrar el motivo de la consulta (BOT-RF-72 a 78, C-41). 339 pruebas.

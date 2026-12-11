@@ -229,7 +229,9 @@ def que_toca(cita: dict, cfg: dict, ahora: datetime, zona: str) -> list[str]:
             toca.append("confirmacion")
         cuando, _ = momento_dia(cita, cfg, zona)
         # Si la confirmación salió hace menos de 6 horas, ya sabe de su cita: no hace falta el del día
+        # (y si la confirmación va en esta misma vuelta, tampoco: serían dos mensajes seguidos)
         if not hecho("dia") and cuando <= ahora and falta > timedelta(minutes=75) \
+                and "confirmacion" not in toca \
                 and not _enviado_hace_menos(enviados.get("confirmacion"), ahora, timedelta(hours=6)):
             toca.append("dia")
         if not hecho("hora") and timedelta(minutes=20) <= falta <= timedelta(minutes=60):
