@@ -82,3 +82,55 @@ def test_RF57_aprende_de_los_errores_del_bot_y_de_como_habla_la_duena():
     assert "El bot había respondido: No tenemos ese servicio" in texto and "Respuesta a mano:" in texto
     assert "Correcciones" in a.SISTEMA and "Forma de hablar" in a.SISTEMA
     assert len(a.leer('{"datos": ["uno uno uno", "dos dos dos", "tres tres", "cuatro cuatro", "cinco cinco", "seis seis seis", "siete siete"]}')) == 6
+
+
+# ------------------------------------------------------------------ BOT-RF-82: sin límite y repaso de todo lo guardado (v3.20)
+def test_RF82_no_hay_limite_y_lo_viejo_solo_sale_si_se_reemplaza(ahora):
+    from bot import aprendizaje as a
+    datos = {"pendientes": [], "datos": [{"texto": f"Regla número {i}", "fecha": ahora.isoformat()} for i in range(1, 46)]}
+    assert a.sumar(datos, ["El piso pélvico cuesta Bs 250 la sesión."], ahora) == 1 and len(datos["datos"]) == 46
+    assert datos["datos"][0]["texto"] == "Regla número 1"  # no se borró nada
+    # Cambió el precio: la regla vieja (número 46 en la lista que vio Claude) se reemplaza
+    respuesta = '{"datos": ["El piso pélvico cuesta Bs 280 la sesión."], "quitar": [46, 999, "x"]}'
+    quitar = a.leer_quitar(respuesta, datos["datos"])
+    assert quitar == ["El piso pélvico cuesta Bs 250 la sesión."]
+    a.sumar(datos, a.leer(respuesta), ahora, quitar)
+    textos = [d["texto"] for d in datos["datos"]]
+    assert "El piso pélvico cuesta Bs 280 la sesión." in textos and "El piso pélvico cuesta Bs 250 la sesión." not in textos
+    assert len(textos) == 46
+    # Sin nada nuevo no se quita nada
+    assert a.sumar(datos, [], ahora, ["Regla número 1"]) == 0 and len(datos["datos"]) == 46
+    assert "1. Regla número 1" in a.texto_para_aprender(datos) and '"quitar"' in a.SISTEMA
+
+
+def test_RF82_repasa_todas_las_respuestas_a_mano_y_recupera_lo_perdido(servicios, almacen, empresa, asistente, mensaje, ahora):
+    from bot import aprendizaje as a
+    almacen.actualizar_empresa(empresa["id"], {"pausa_horas": 2}, ahora)
+    charla = [("59170000301", "¿Atienden sábados?", ["Sí, los sábados atendemos de 9 a 13 en Top Center",
+                                                    "Y si quieres te anoto para este sábado mismo"]),
+              ("59170000302", "¿Aceptan QR?", ["Sí, aceptamos QR, efectivo y transferencia bancaria"])]
+    t = ahora
+    for numero, pregunta, respuestas in charla:
+        servicios.atender(empresa, mensaje(pregunta, numero=numero), t)
+        for j, r in enumerate(respuestas):
+            t += timedelta(minutes=10)
+            servicios.registrar_eco(almacen.empresa(empresa["id"]), EcoDelNegocio(f"eco{numero}{j}", numero, "text", r), t)
+    # El viejo límite había borrado todo
+    almacen.actualizar_empresa(empresa["id"], {"aprendido": {"pendientes": [], "datos": []}}, t)
+    eventos, chats = almacen.chats_con_respuestas_a_mano(empresa["id"])
+    pares = a.emparejar(eventos, chats, timedelta(hours=2))
+    assert [p["r"] for p in pares] == ["Sí, los sábados atendemos de 9 a 13 en Top Center",
+                                       "Y si quieres te anoto para este sábado mismo",  # la segunda, sin evento propio
+                                       "Sí, aceptamos QR, efectivo y transferencia bancaria"]
+    assert pares[0]["p"] == "¿Atienden sábados?" and pares[0]["b"]  # con lo que había dicho el bot
+    asistente.respuestas = ['{"datos": ["Los sábados se atiende de 9 a 13 en Top Center.", "Se acepta QR, efectivo y transferencia."]}']
+    r = servicios.reaprender(almacen.empresa(empresa["id"]), t + timedelta(minutes=5))
+    assert r == {"respuestas": 3, "sumados": 2, "quitados": 0, "total": 2}
+    assert "Repaso de las 3 respuestas a mano guardadas" in almacen.eventos(empresa["id"], 1)[0]["detalle"]
+
+
+def test_RF82_el_admin_lanza_el_repaso_desde_el_panel(admin, almacen, empresa, ahora):
+    web, csrf = admin
+    r = web.post(f"/panel/empresas/{empresa['id']}/aprendido/reaprender", data={"csrf": csrf, "formato": "json", "solo_contar": "1"})
+    assert r.get_json() == {"respuestas": 0, "sabe": 0}
+    assert "Volver a aprender de todas sus respuestas guardadas" in web.get(f"/panel/empresas/{empresa['id']}").get_data(as_text=True)

@@ -9,6 +9,7 @@ mezcla con lo de otra (BOT-RF-12).
 """
 import copy
 import logging
+import re
 import threading
 from datetime import date, datetime, timedelta
 
@@ -398,6 +399,7 @@ class AlmacenMemoria:
     def agregar(self, empresa_id: int, numero: str, rol: str, texto: str, ahora: datetime) -> None:
         with self._lock:
             self._mensajes.setdefault((empresa_id, numero), []).append({"role": rol, "content": texto})
+            self.__dict__.setdefault("_fechas", {}).setdefault((empresa_id, numero), []).append(ahora)
             if rol == "user":
                 self.__dict__.setdefault("_ultimo_cliente", {})[(empresa_id, numero)] = ahora
 
@@ -445,6 +447,19 @@ class AlmacenMemoria:
         with self._lock:
             self._eventos.append({"id": len(self._eventos) + 1, "empresa_id": empresa_id,
                                   "tipo": tipo, "detalle": detalle, "fecha": ahora})
+
+    def chats_con_respuestas_a_mano(self, empresa_id: int) -> tuple[list[tuple], dict]:
+        """v3.20: ([(fecha, últimos 4 dígitos)] de los eventos «manual», {número: [mensajes con fecha]} de esos chats)."""
+        with self._lock:
+            eventos = [(e["fecha"], m.group(1)) for e in self._eventos
+                       if e["empresa_id"] == empresa_id and e["tipo"] == "manual" and (m := re.search(r"\.\.\.(\d{4})", e["detalle"]))]
+            finales = {u for _, u in eventos}
+            chats = {}
+            for (eid, numero), mensajes in self._mensajes.items():
+                if eid == empresa_id and numero[-4:] in finales:
+                    fechas = self.__dict__.get("_fechas", {}).get((eid, numero), [])
+                    chats[numero] = [{"rol": m["role"], "texto": m["content"], "fecha": f} for m, f in zip(mensajes, fechas)]
+            return eventos, chats
 
     def eventos(self, empresa_id: int, limite: int = 20) -> list[dict]:
         with self._lock:
@@ -913,6 +928,20 @@ class AlmacenPostgres:
     def registrar_evento(self, empresa_id: int, tipo: str, detalle: str, ahora: datetime) -> None:
         self._ejecutar("INSERT INTO eventos (empresa_id, tipo, detalle, fecha) VALUES (%s, %s, %s, %s)",
                        (empresa_id, tipo, detalle, ahora))
+
+    def chats_con_respuestas_a_mano(self, empresa_id: int) -> tuple[list[tuple], dict]:
+        """v3.20: ([(fecha, últimos 4 dígitos)] de los eventos «manual», {número: [mensajes con fecha]} de esos chats)."""
+        eventos = [(f, u) for f, u in self._todos(
+            "SELECT fecha, substring(detalle from '\\.\\.\\.([0-9]{4})') FROM eventos"
+            " WHERE empresa_id = %s AND tipo = 'manual' ORDER BY id", (empresa_id,)) if u]
+        finales = sorted({u for _, u in eventos})
+        chats: dict[str, list[dict]] = {}
+        if finales:
+            for numero, rol, texto, fecha in self._todos(
+                    "SELECT numero, rol, texto, fecha FROM mensajes WHERE empresa_id = %s AND right(numero, 4) = ANY(%s)"
+                    " ORDER BY id", (empresa_id, finales)):
+                chats.setdefault(numero, []).append({"rol": rol, "texto": texto, "fecha": fecha})
+        return eventos, chats
 
     def eventos(self, empresa_id: int, limite: int = 20) -> list[dict]:
         filas = self._todos(

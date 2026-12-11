@@ -397,6 +397,37 @@ def cambiar_estado(eid):
     return redirect(url_for(".detalle", eid=eid))
 
 
+@panel.post("/empresas/<int:eid>/aprendido/reaprender")
+@requiere_admin
+def reaprender(eid):
+    """v3.20: repasa todas las respuestas a mano guardadas (en segundo plano: tarda unos minutos)."""
+    import threading
+
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    from datetime import timedelta as _td
+
+    from . import aprendizaje
+    eventos, chats = c.almacen.chats_con_respuestas_a_mano(eid)
+    cuantas = len(aprendizaje.emparejar(eventos, chats, _td(hours=float(empresa.get("pausa_horas") or 12))))
+    if request.form.get("formato") == "json" and request.form.get("solo_contar") == "1":
+        return jsonify({"respuestas": cuantas, "sabe": len((empresa.get("aprendido") or {}).get("datos") or [])})
+    servicios, ahora = c.servicios, c.ahora()
+
+    def correr():
+        try:
+            servicios.reaprender(empresa, ahora)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Falló el repaso de lo aprendido")
+
+    threading.Thread(target=correr, name=f"reaprender-{eid}", daemon=True).start()
+    flash(f"Repasando {cuantas} respuestas a mano guardadas. Tarda unos minutos; al terminar queda anotado en la actividad.", "ok")
+    if request.form.get("formato") == "json":
+        return jsonify({"respuestas": cuantas, "empezado": True})
+    return redirect(url_for(".detalle", eid=eid) + "#aprendido")
+
+
 @panel.post("/empresas/<int:eid>/aprendido/borrar")
 @requiere_admin
 def borrar_aprendido(eid):

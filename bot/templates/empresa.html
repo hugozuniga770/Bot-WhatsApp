@@ -328,6 +328,11 @@
   {% else %}
   <p class="suave chico">Todavía no aprendió nada.</p>
   {% endif %}
+  <p class="suave chico">Sabe {{ (apr.datos or []) | length }} cosa(s); no hay límite. Si una regla nueva reemplaza a una vieja (por ejemplo, cambió un precio), la vieja se quita.</p>
+  <form method="post" action="{{ url_for('panel.reaprender', eid=e.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <button class="boton" type="submit">Volver a aprender de todas sus respuestas guardadas</button>
+  </form>
 </section>
 
 <section class="seccion">

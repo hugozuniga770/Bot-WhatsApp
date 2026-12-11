@@ -807,20 +807,55 @@ class Servicios:
         datos = aprendizaje.config_de(empresa)
         if len(datos["pendientes"]) < minimo:
             return 0
-        respuesta = self._economica(empresa).responder(
-            [{"role": "user", "content": aprendizaje.texto_para_aprender(datos)}],
-            extra_sistema=aprendizaje.SISTEMA.format(dueno=empresa.get("dueno_nombre") or "la dueña"))
-        self._almacen.sumar_uso(empresa["id"], reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida,
-                                   getattr(respuesta, "costo", None))
-        nuevos = aprendizaje.leer(respuesta.texto)
+        sumados, quitados = self._aprender_de(empresa, datos["pendientes"], ahora)
         datos = aprendizaje.config_de(self._almacen.empresa(empresa["id"]))
-        sumados = aprendizaje.sumar(datos, nuevos, ahora)
         datos["pendientes"] = []
         self._almacen.actualizar_empresa(empresa["id"], {"aprendido": datos}, ahora)
         if sumados:
             self._almacen.registrar_evento(empresa["id"], "aprendido", f"El bot aprendió {sumados} dato(s) de las respuestas de "
-                                           f"{empresa.get('dueno_nombre') or 'la dueña'}. Se ven y se borran en el panel.", ahora)
+                                           f"{empresa.get('dueno_nombre') or 'la dueña'}"
+                                           + (f" (reemplazó {quitados} que ya no valían)" if quitados else "")
+                                           + ". Se ven y se borran en el panel.", ahora)
         return sumados
+
+    def _aprender_de(self, empresa: dict, pares: list[dict], ahora: datetime) -> tuple[int, int]:
+        """Una pasada de Claude sobre `pares` (pregunta / respuesta a mano). Guarda y devuelve (sumados, quitados)."""
+        datos = aprendizaje.config_de(self._almacen.empresa(empresa["id"]))
+        visto = list(datos["datos"])
+        respuesta = self._economica(empresa).responder(
+            [{"role": "user", "content": aprendizaje.texto_para_aprender({"datos": visto, "pendientes": pares})}],
+            extra_sistema=aprendizaje.SISTEMA.format(dueno=empresa.get("dueno_nombre") or "la dueña"))
+        self._almacen.sumar_uso(empresa["id"], reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida,
+                                   getattr(respuesta, "costo", None))
+        nuevos = aprendizaje.leer(respuesta.texto)
+        quitar = aprendizaje.leer_quitar(respuesta.texto, visto) if nuevos else []
+        datos = aprendizaje.config_de(self._almacen.empresa(empresa["id"]))  # por si se borró algo en el panel mientras tanto
+        antes = len(datos["datos"])
+        sumados = aprendizaje.sumar(datos, nuevos, ahora, quitar)
+        self._almacen.actualizar_empresa(empresa["id"], {"aprendido": datos}, ahora)
+        return sumados, max(0, antes + sumados - len(datos["datos"]))
+
+    def reaprender(self, empresa: dict, ahora: datetime, por_tanda: int = 10) -> dict:
+        """v3.20: vuelve a aprender de TODAS las respuestas a mano guardadas (recupera lo que borró el viejo límite de 40)."""
+        eventos, chats = self._almacen.chats_con_respuestas_a_mano(empresa["id"])
+        pausa = timedelta(hours=float(empresa.get("pausa_horas") or 12))
+        pares = [p for p in aprendizaje.emparejar(eventos, chats, pausa)
+                 if len((p["r"] or "").strip()) >= 12 and p["p"] and not p["r"].startswith("[")
+                 and not self.es_privado(empresa, p["numero"])]
+        sumados = quitados = 0
+        for i in range(0, len(pares), por_tanda):
+            tanda = [{k: v for k, v in p.items() if k in ("p", "r", "b") and v} for p in pares[i:i + por_tanda]]
+            try:
+                s_, q_ = self._aprender_de(empresa, tanda, ahora)
+            except Exception:
+                log.exception("Falló una tanda al reaprender de %s", empresa.get("slug"))
+                continue
+            sumados, quitados = sumados + s_, quitados + q_
+        total = len(aprendizaje.config_de(self._almacen.empresa(empresa["id"]))["datos"])
+        self._almacen.registrar_evento(empresa["id"], "aprendido", f"Repaso de las {len(pares)} respuestas a mano guardadas: "
+                                       f"{sumados} dato(s) nuevos o recuperados"
+                                       + (f", {quitados} reemplazados" if quitados else "") + f". Ahora sabe {total}.", ahora)
+        return {"respuestas": len(pares), "sumados": sumados, "quitados": quitados, "total": total}
 
     def registrar_aviso_coexistencia(self, empresa: dict, aviso: dict, ahora: datetime) -> str:
         """Historial, contactos y avisos de la cuenta: quedan en la Actividad, sin guardar su contenido (D-42)."""

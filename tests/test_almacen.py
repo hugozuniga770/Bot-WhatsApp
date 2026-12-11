@@ -413,3 +413,19 @@ def test_RF73_avisos_de_la_cita_baja_de_recordatorios_y_ultimo_mensaje_del_clien
     almacen_contrato.agregar(a["id"], CLIENTE, "user", "hola", ahora - timedelta(hours=3))
     almacen_contrato.agregar(a["id"], CLIENTE, "assistant", "¡Hola!", ahora)
     assert almacen_contrato.ultimo_del_cliente(a["id"], CLIENTE) == ahora - timedelta(hours=3)
+
+
+def test_RF82_chats_con_respuestas_a_mano(almacen_contrato, dos, ahora):
+    a, b = dos
+    almacen_contrato.agregar(a["id"], "59170000301", "user", "¿Atienden sábados?", ahora)
+    almacen_contrato.agregar(a["id"], "59170000301", "assistant", "Sí, de 9 a 13", ahora + timedelta(minutes=1))
+    almacen_contrato.registrar_evento(a["id"], "manual", "La Dra. respondió a mano a ...0301 desde el celular: el bot no le responde por 2 h.",
+                                      ahora + timedelta(minutes=1))
+    almacen_contrato.agregar(a["id"], "59170000999", "user", "otro chat sin respuestas a mano", ahora)
+    almacen_contrato.agregar(b["id"], "59170000301", "user", "mismo número en otra empresa", ahora)
+    eventos, chats = almacen_contrato.chats_con_respuestas_a_mano(a["id"])
+    assert [u for _, u in eventos] == ["0301"] and eventos[0][0] == ahora + timedelta(minutes=1)
+    assert list(chats) == ["59170000301"]
+    assert [(m["rol"], m["texto"]) for m in chats["59170000301"]] == [("user", "¿Atienden sábados?"), ("assistant", "Sí, de 9 a 13")]
+    assert chats["59170000301"][1]["fecha"] == ahora + timedelta(minutes=1)
+    assert almacen_contrato.chats_con_respuestas_a_mano(b["id"]) == ([], {})
