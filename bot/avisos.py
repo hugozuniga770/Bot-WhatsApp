@@ -29,6 +29,7 @@ CONFIG_POR_DEFECTO = {
     "hora_vispera": "19:00",
     "horas_despues": 2,        # seguimiento de asistencia, horas después de terminar la cita
     "doctora": "",             # «la Dra. Giovanna Daza» (si no, el nombre de la dueña)
+    "telefono": "",            # v3.18: al que llamar si tiene un problema (va en el aviso de 1 hora antes)
 }
 VENTANA = timedelta(hours=23, minutes=30)  # margen antes de las 24 h de Meta
 HORARIO_AMABLE = (time(7, 30), time(21, 30))  # avisos que no dependen de la hora de la cita
@@ -55,9 +56,12 @@ PLANTILLAS = {
         "ejemplo": ["Ana", "de hoy", "18:30", "Top Center", "Sube al piso 13, oficina B.", "https://maps.app.goo.gl/ejemplo"],
     },
     "hora": {
-        "nombre": "cita_en_una_hora",
+        # v3.18: con «llama a la doctora». Mientras Meta no la apruebe se usa la anterior (mismos parámetros)
+        "nombre": "cita_una_hora_llamar",
+        "antes": "cita_en_una_hora",
         "cuerpo": "Hola, {{1}}. Tu cita con {doctora} es dentro de una hora, a las {{2}}, en {{3}}. {{4}} "
-                  "Ubicación: {{5}} ¿Ya estás en camino? ¡Te esperamos!",
+                  "Ubicación: {{5}} ¿Ya estás en camino? Si tienes algún problema, llama a la doctora por "
+                  "favor{telefono}. ¡Te esperamos!",
         "botones": [],
         "ejemplo": ["Ana", "18:30", "Top Center", "Sube al piso 13, oficina B.", "https://maps.app.goo.gl/ejemplo"],
     },
@@ -280,8 +284,48 @@ def parametros(tipo: str, cita: dict, empresa: dict, zona: str) -> list[str]:
     return [nombre, dia]
 
 
+def cuerpo_fijo(tipo: str, cfg: dict) -> str:
+    """El texto de la plantilla con lo que se fija al crearla (la doctora y el teléfono)."""
+    telefono = re.sub(r"[^\d+ ]", "", str(cfg.get("telefono") or "")).strip()
+    return PLANTILLAS[tipo]["cuerpo"].replace("{doctora}", cfg["doctora"]) \
+        .replace("{telefono}", f" al {telefono}" if telefono else "")
+
+
+def nombres_de_plantillas() -> list[str]:
+    """Todas las plantillas que se miran en Meta: las actuales y las anteriores que siguen sirviendo."""
+    return [n for p in PLANTILLAS.values() for n in (p["nombre"], p.get("antes")) if n]
+
+
+def estados_propios(estados: dict) -> dict:
+    """De todas las plantillas de la cuenta, las de los avisos (las anteriores solo si existen)."""
+    actuales = {p["nombre"] for p in PLANTILLAS.values()}
+    return {n: estados.get(n, "FALTA") for n in nombres_de_plantillas() if n in actuales or n in estados}
+
+
+def plantilla_aprobada(tipo: str, estados: dict) -> str | None:
+    """El nombre de la plantilla aprobada para este aviso: la actual o, mientras tanto, la anterior."""
+    p = PLANTILLAS[tipo]
+    for nombre in (p["nombre"], p.get("antes")):
+        if nombre and (estados or {}).get(nombre) == "APPROVED":
+            return nombre
+    return None
+
+
+def mensaje_para_confirmar(cita: dict, empresa: dict, zona: str) -> str:
+    """v3.18: el mensaje que la doctora manda ella misma desde la agenda (botón «Escribirle»)."""
+    from . import reservas
+
+    cfg = config(empresa)
+    nombre = primer_nombre(cita.get("paciente_nombre", ""))
+    saludo = f"Hola, {nombre}." if nombre != "qué tal" else "Hola, ¿qué tal?"
+    quien = cfg["doctora"]  # «la Dra. Giovanna Daza» -> «Soy la Dra. Giovanna Daza»
+    sede = (sede_de(empresa, cita.get("sede", "")) or {}).get("nombre") or cita.get("sede") or ""
+    return (f"{saludo} Soy {quien}. ¿Me confirmas tu cita del {reservas.texto_dia(cita['inicio'], zona)} a las "
+            f"{_local(cita['inicio'], zona):%H:%M}{' en ' + sede if sede else ''}? Te espero.")
+
+
 def texto(tipo: str, params: list[str], cfg: dict) -> str:
-    cuerpo = PLANTILLAS[tipo]["cuerpo"].replace("{doctora}", cfg["doctora"])
+    cuerpo = cuerpo_fijo(tipo, cfg)
     for i, valor in enumerate(params, 1):
         cuerpo = cuerpo.replace("{{%d}}" % i, valor)
     return cuerpo
@@ -290,7 +334,7 @@ def texto(tipo: str, params: list[str], cfg: dict) -> str:
 def definicion_meta(tipo: str, cfg: dict) -> dict:
     """La plantilla tal como se crea en WhatsApp Manager (categoría utilidad, español)."""
     p = PLANTILLAS[tipo]
-    componentes = [{"type": "BODY", "text": p["cuerpo"].replace("{doctora}", cfg["doctora"]),
+    componentes = [{"type": "BODY", "text": cuerpo_fijo(tipo, cfg),
                     "example": {"body_text": [p["ejemplo"]]}}]
     if p["botones"]:
         componentes.append({"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": b} for b in p["botones"]]})

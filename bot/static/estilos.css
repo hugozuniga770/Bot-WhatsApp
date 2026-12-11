@@ -233,6 +233,12 @@ input[type=date], input[type=time], input[type=search] {
 .agenda { list-style: none; margin: .4rem 0 0; padding: 0; border-top: 1px solid var(--linea); }
 .agenda li a { display: grid; grid-template-columns: 3.6rem 1fr auto; gap: .6rem; align-items: center; min-height: 52px;
   padding: .6rem .2rem; border-bottom: 1px solid var(--linea); color: var(--tinta); text-decoration: none; }
+.agenda li.cita { display: flex; align-items: stretch; border-bottom: 1px solid var(--linea); }
+.agenda li.cita > a:first-child { flex: 1; min-width: 0; border-bottom: 0; }
+.agenda li a.wa-cita { display: flex; align-items: center; justify-content: center; min-width: 5.6rem; min-height: 44px;
+  margin: .45rem 0 .45rem .4rem; padding: 0 .7rem; border: 0; border-radius: 999px; font-size: .85rem; font-weight: 700;
+  color: #fff; background: #1f8f4e; }
+.agenda li a.wa-cita:hover { background: #17733e; }
 .agenda li a:hover { background: color-mix(in srgb, var(--superficie) 60%, transparent); }
 .agenda time { font-weight: 700; font-variant-numeric: tabular-nums; }
 .agenda .quien { display: flex; flex-direction: column; min-width: 0; }

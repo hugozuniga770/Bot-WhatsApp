@@ -642,7 +642,7 @@ class Servicios:
         estados = whatsapp.plantillas(waba) if waba and hasattr(whatsapp, "plantillas") else None
         if estados is None:
             return empresa
-        propios = {p["nombre"]: estados.get(p["nombre"], "FALTA") for p in avisos.PLANTILLAS.values()}
+        propios = avisos.estados_propios(estados)
         return self._almacen.actualizar_empresa(empresa["id"], {"avisos_plantillas": {"estados": propios,
                                                                                     "revisado": ahora.isoformat()}}, ahora)
 
@@ -667,9 +667,9 @@ class Servicios:
         if ultimo and ahora - ultimo < avisos.VENTANA:
             envio = whatsapp.enviar_botones(numero, texto, botones) if botones else whatsapp.enviar_texto(numero, texto)
             como = "mensaje"
-        elif cfg["plantillas"] and ((empresa.get("avisos_plantillas") or {}).get("estados") or {}) \
-                .get(avisos.PLANTILLAS[tipo]["nombre"]) == "APPROVED":
-            envio = whatsapp.enviar_plantilla(numero, avisos.PLANTILLAS[tipo]["nombre"], "es", params)
+        elif cfg["plantillas"] and (aprobada := avisos.plantilla_aprobada(
+                tipo, (empresa.get("avisos_plantillas") or {}).get("estados") or {})):
+            envio = whatsapp.enviar_plantilla(numero, aprobada, "es", params)
             como = "plantilla"
         elif cfg["plantillas"]:
             self._almacen.registrar_evento(eid, "aviso", f"Aviso «{tipo}» de la cita #{cita['id']} sin mandar: la plantilla "

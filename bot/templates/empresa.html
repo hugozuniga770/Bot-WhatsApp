@@ -138,6 +138,7 @@
       <label>Seguimiento, horas después <input name="horas_despues" value="{{ a.horas_despues }}" size="3" inputmode="decimal"></label>
     </div>
     <label>Cómo se nombra a la doctora en los avisos <input name="doctora" value="{{ a.doctora }}" placeholder="la Dra. Giovanna Daza"></label>
+    <label>Teléfono al que llamar si la paciente tiene un problema (va en el aviso de 1 hora antes) <input name="telefono" value="{{ a.telefono }}" placeholder="75013150" inputmode="tel" size="14"></label>
     <label>Cómo llegar, una sede por línea: <code>Nombre | otros nombres | dirección | indicaciones | enlace de Maps</code>
       <textarea name="sedes_info" rows="5" spellcheck="false">{{ e.sedes_info or '' }}</textarea></label>
     <button class="boton" type="submit">Guardar avisos</button>

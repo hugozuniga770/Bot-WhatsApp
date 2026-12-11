@@ -351,3 +351,45 @@ def test_RF79_marcar_las_que_ya_estaban_sin_crear_ni_mover(almacen, con_horario,
     assert [c["id"] for c in marcadas] == [olivia["id"]]
     assert almacen.cita(con_horario["id"], nelsy["id"])["avisos"]["hora_del_paciente"] is False
     assert len(almacen.citas(con_horario["id"], ahora - timedelta(days=5), ahora + timedelta(days=30))) == antes
+
+
+# ------------------------------------------------------------------ BOT-RF-80: «llama a la doctora» y «Escribirle» (v3.18)
+def test_RF80_el_aviso_de_una_hora_dice_a_que_numero_llamar(almacen, con_avisos, ahora):
+    cfg = {**V.config(con_avisos), "telefono": "75013150"}
+    definicion = V.definicion_meta("hora", cfg)
+    assert definicion["name"] == "cita_una_hora_llamar"
+    assert "Si tienes algún problema, llama a la doctora por favor al 75013150." in definicion["components"][0]["text"]
+    sin_numero = V.cuerpo_fijo("hora", V.config(con_avisos))
+    assert "llama a la doctora por favor. ¡Te esperamos!" in sin_numero and "{telefono}" not in sin_numero
+
+
+def test_RF80_mientras_meta_no_aprueba_la_nueva_usa_la_anterior(almacen, con_avisos, ahora):
+    cita = _cita(almacen, con_avisos, ahora, datetime(2026, 11, 9, 19, 0))
+    almacen.actualizar_cita(con_avisos["id"], cita["id"], {"avisos": {"para": cita["inicio"].isoformat(), "enviados": {
+        "confirmacion": "enviado", "dia": "enviado"}}}, ahora)
+    whatsapp = WhatsAppAvisos()
+    whatsapp.estados = {"cita_en_una_hora": "APPROVED", "cita_una_hora_llamar": "PENDING"}
+    s = _servicios(almacen, whatsapp)
+    s.enviar_avisos(almacen.empresa(con_avisos["id"]), _bo("2026-11-09 18:15"))
+    assert [n for _, n, _, _ in whatsapp.plantillas_enviadas] == ["cita_en_una_hora"]
+    assert almacen.empresa(con_avisos["id"])["avisos_plantillas"]["estados"] == {
+        **{p["nombre"]: "FALTA" for p in V.PLANTILLAS.values()}, "cita_una_hora_llamar": "PENDING", "cita_en_una_hora": "APPROVED"}
+    assert V.plantilla_aprobada("hora", {"cita_en_una_hora": "APPROVED", "cita_una_hora_llamar": "APPROVED"}) == "cita_una_hora_llamar"
+    assert V.plantilla_aprobada("hora", {}) is None
+
+
+def test_RF80_escribirle_desde_la_agenda_abre_el_chat_con_el_mensaje_listo(web, almacen, con_avisos, ahora):
+    from test_negocio import _sesion
+
+    cita = _cita(almacen, con_avisos, ahora, datetime(2026, 11, 9, 19, 0), servicio="Valoración")
+    cancelada = _cita(almacen, con_avisos, ahora, datetime(2026, 11, 9, 20, 0), estado="cancelada", telefono="59171111111")
+    texto = V.mensaje_para_confirmar(cita, con_avisos, ZONA)
+    assert texto.startswith("Hola, ") and "Soy la Dra. Giovanna Daza." in texto
+    assert "¿Me confirmas tu cita del lunes 9 de noviembre a las 19:00 en Top Center? Te espero." in texto
+    assert "Valoración" not in texto  # el motivo no va en el mensaje
+    _sesion(web, almacen, con_avisos, ahora)
+    dia = web.get("/negocio/dia?d=2026-11-09").get_data(as_text=True)
+    assert dia.count('class="wa-cita"') == 1  # la cancelada no tiene botón
+    assert f'href="https://wa.me/{cita["paciente_telefono"]}?text=' in dia and "Me%20confirmas%20tu%20cita" in dia
+    assert "Escribirle por WhatsApp" in web.get(f"/negocio/citas/{cita['id']}").get_data(as_text=True)
+    assert "Escribirle por WhatsApp" not in web.get(f"/negocio/citas/{cancelada['id']}").get_data(as_text=True)

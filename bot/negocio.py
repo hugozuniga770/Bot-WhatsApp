@@ -422,6 +422,24 @@ RECHAZO = {
 
 
 @negocio.app_context_processor
+def enlaces_whatsapp():
+    """v3.18: «Escribirle» en cada cita: abre el chat de la paciente con el mensaje de la doctora ya escrito."""
+    if not g.get("empresa") or not request.path.startswith("/negocio"):
+        return {}
+    from urllib.parse import quote
+
+    from . import avisos as V
+
+    def escribirle(cita: dict) -> str:
+        numero = "".join(ch for ch in str(cita.get("paciente_telefono") or "") if ch.isdigit())
+        if not numero or cita.get("estado") in ("cancelada", "atendida", "no_asistio"):
+            return ""
+        return f"https://wa.me/{numero}?text={quote(V.mensaje_para_confirmar(cita, g.empresa, _zona()))}"
+
+    return {"escribirle": escribirle}
+
+
+@negocio.app_context_processor
 def pagos_pendientes():
     """Cantidad de comprobantes por revisar, para la pestaña Pagos."""
     if not g.get("empresa") or not request.path.startswith("/negocio"):

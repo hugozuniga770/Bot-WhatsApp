@@ -31,7 +31,7 @@
         <time datetime="{{ c.inicio.isoformat() }}">{{ c.inicio | hora }}</time>
         <span class="quien"><strong>{{ c.paciente_nombre }}</strong><span class="suave chico">{{ c.servicio or 'Sin detalle' }}{% if c.sede %} · {{ c.sede }}{% endif %}</span></span>
         <span class="estado-cita">{{ c.estado | estado_cita }}</span>
-      </a></li>
+      </a>{% set wa = escribirle(c) %}{% if wa %}<a class="wa-cita" href="{{ wa }}" target="_blank" rel="noopener noreferrer" aria-label="Escribirle a {{ c.paciente_nombre }} por WhatsApp">Escribirle</a>{% endif %}</li>
       {% else %}{% set t = it.turno %}
       <li class="libre"><a href="{{ url_for('negocio.nueva_cita', fecha=d.dia.isoformat(), hora=t.inicio | hora, sede=t.sede) }}">
         <time datetime="{{ t.inicio.isoformat() }}">{{ t.inicio | hora }}</time>

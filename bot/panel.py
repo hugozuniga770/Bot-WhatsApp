@@ -134,7 +134,7 @@ def _config_avisos(empresa: dict) -> dict:
     from . import avisos as V
 
     return {"cfg": V.config(empresa), "sedes": V.leer_sedes(empresa.get("sedes_info", "")),
-            "plantillas": (empresa.get("avisos_plantillas") or {}).get("estados") or {p["nombre"]: "SIN REVISAR" for p in V.PLANTILLAS.values()},
+            "plantillas": (empresa.get("avisos_plantillas") or {}).get("estados") or {n: "SIN REVISAR" for n in V.nombres_de_plantillas()},
             "revisado": (empresa.get("avisos_plantillas") or {}).get("revisado", "")}
 
 
@@ -262,7 +262,8 @@ def guardar_avisos(eid):
     cfg = {"activo": f.get("activo") == "1", "plantillas": f.get("plantillas") == "1",
            "hora_dia": hora("hora_dia", "09:00"), "temprano_hasta": hora("temprano_hasta", "11:00"),
            "hora_vispera": hora("hora_vispera", "19:00"), "horas_despues": horas_despues,
-           "doctora": f.get("doctora", "").strip()[:80]}
+           "doctora": f.get("doctora", "").strip()[:80],
+           "telefono": _re.sub(r"[^\d+ ]", "", f.get("telefono", "")).strip()[:20]}
     sedes = "\n".join(l.strip() for l in f.get("sedes_info", "").strip().splitlines() if l.strip())[:4000]
     c.almacen.actualizar_empresa(eid, {"avisos": cfg, "sedes_info": sedes}, c.ahora())
     flash(f"Avisos de cita {'activados' if cfg['activo'] else 'guardados (apagados)'}; {len(V.leer_sedes(sedes))} sedes con indicaciones.", "ok")
@@ -296,7 +297,7 @@ def plantillas_meta(eid):
             envio = whatsapp.crear_plantilla(waba, V.definicion_meta(tipo, cfg))
             (creadas if envio else errores).append(p["nombre"] if envio else f"{p['nombre']} ({envio.detalle or envio.codigo})")
         estados = whatsapp.plantillas(waba) or estados
-    propios = {p["nombre"]: estados.get(p["nombre"], "FALTA") for p in V.PLANTILLAS.values()}
+    propios = V.estados_propios(estados)
     c.almacen.actualizar_empresa(eid, {"avisos_plantillas": {"estados": propios, "revisado": c.ahora().isoformat()}}, c.ahora())
     if creadas:
         c.almacen.registrar_evento(eid, "aviso", f"Plantillas enviadas a revisión de Meta: {', '.join(creadas)}.", c.ahora())
