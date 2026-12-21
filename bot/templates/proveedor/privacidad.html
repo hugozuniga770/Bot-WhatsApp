@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Política de privacidad · Hugo Zuniga Automatizaciones{% endblock %}
+{% block barra %}{% endblock %}
+{% block contenido %}
+<article class="legal">
+  <h1>Política de privacidad</h1>
+  <p class="suave">Hugo Zuniga Automatizaciones · Actualizada el 21 de diciembre de 2026</p>
+
+  <h2>Quiénes somos</h2>
+  <p>Hugo Zuniga Automatizaciones (Bolivia) da a negocios un asistente automático para WhatsApp. Cada negocio cliente es responsable de las conversaciones con sus propios clientes y tiene su propia política de privacidad.</p>
+
+  <h2>Qué datos usamos</h2>
+  <p>De los negocios que se conectan: el nombre del negocio, los identificadores de su cuenta de WhatsApp Business y de su número, y la información que nos dan para el asistente. De las personas que escriben a esos negocios: su número de WhatsApp y los mensajes de texto de la conversación. No pedimos contraseñas ni datos de tarjetas.</p>
+
+  <h2>Para qué los usamos</h2>
+  <p>Solo para que el asistente responda en nombre del negocio, agende citas y pase la conversación a una persona del negocio. No vendemos datos ni los usamos para publicidad.</p>
+
+  <h2>Quién más los procesa</h2>
+  <p>Meta (WhatsApp) transmite los mensajes. Anthropic (Claude) procesa el texto para redactar respuestas. Los datos se guardan en Neon (Estados Unidos) y el servicio funciona en Render.</p>
+
+  <h2>Cuánto tiempo los guardamos y tus derechos</h2>
+  <p>Hasta que el negocio deje de usar el servicio o hasta que se pida borrarlos. Para ver o borrar tus datos, escríbenos por WhatsApp a <a href="https://wa.me/{{ contacto }}">+{{ contacto[:3] }} {{ contacto[3:] }}</a>.</p>
+</article>
+{% endblock %}
