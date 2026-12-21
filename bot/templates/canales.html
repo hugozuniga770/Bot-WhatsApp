@@ -87,6 +87,60 @@
 </section>
 {% endif %}
 
+<section class="seccion" id="tiktok" aria-labelledby="t-tiktok">
+  <h2 id="t-tiktok">TikTok</h2>
+  <p class="suave chico">Mensajes directos: el bot conversa igual que en Messenger y manda a WhatsApp para agendar. Comentarios: solo responde los que piden información (precio, dónde, cita…), con el texto de abajo, una vez por persona y por video. Nunca responde en público con datos de salud.</p>
+  {% if not tt_app_lista %}
+  <p class="chico">Falta la app de TikTok: en Render agrega TIKTOK_APP_ID, TIKTOK_SECRET y TIKTOK_URL_AUTORIZACION (están en TikTok for Business → My Apps → la app). En la app, la «TikTok account holder redirect URL» tiene que ser {{ tt_vuelta }}.</p>
+  {% else %}
+  <ul class="lista-simple">
+    <li>
+      <div><strong>Cuenta</strong><p class="suave chico">{% if tt_conectada %}Conectada{% if tt.conectado %} el {{ tt.conectado[:10] }}{% endif %}. {% if tt_ultimo %}Último aviso de TikTok {{ hace(tt_ultimo) }}.{% else %}Todavía no llegó ningún aviso.{% endif %}{% else %}Sin conectar.{% endif %}</p></div>
+      {% if tt_enlace %}<a class="boton {{ '' if tt_conectada else 'principal' }}" href="{{ tt_enlace }}" rel="noopener">{{ 'Volver a conectar' if tt_conectada else 'Conectar TikTok' }}</a>
+      {% else %}<span class="etiqueta revision">Falta TIKTOK_URL_AUTORIZACION</span>{% endif %}
+    </li>
+    {% if tt_conectada %}
+    {% for accion, nombre in [('mensajes', 'Mensajes directos'), ('comentarios', 'Responder comentarios')] %}
+    <li>
+      <div><strong>{{ nombre }}</strong></div>
+      <form class="en-linea" method="post" action="{{ url_for('panel.tiktok_ajustes', eid=e.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf() }}">
+        <input type="hidden" name="accion" value="{{ accion }}">
+        <input type="hidden" name="activo" value="{{ '0' if tt[accion] else '1' }}">
+        <span class="etiqueta {{ 'activa' if tt[accion] else 'pausada' }}">{{ 'Encendido' if tt[accion] else 'Apagado' }}</span>
+        <button class="boton" type="submit">{{ 'Apagar' if tt[accion] else 'Encender' }}</button>
+      </form>
+    </li>
+    {% endfor %}
+    {% endif %}
+  </ul>
+  {% if tt_conectada %}
+  <form method="post" action="{{ url_for('panel.tiktok_ajustes', eid=e.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="accion" value="texto">
+    <div class="campo">
+      <label for="tt-respuesta">Respuesta a los comentarios<span class="ayuda">Corta (hasta 150 letras), sin precios de tratamientos ni datos de salud. Puedes poner el enlace wa.me del negocio.</span></label>
+      <input id="tt-respuesta" name="respuesta" maxlength="150" value="{{ tt_respuesta }}">
+    </div>
+    <div class="acciones"><button class="boton" type="submit">Guardar texto</button></div>
+  </form>
+  <div class="acciones">
+    <form class="en-linea" method="post" action="{{ url_for('panel.tiktok_ajustes', eid=e.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="accion" value="webhook">
+      <button class="boton" type="submit">Registrar el webhook en TikTok</button>
+    </form>
+    <form class="en-linea" method="post" action="{{ url_for('panel.tiktok_ajustes', eid=e.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <input type="hidden" name="accion" value="desconectar">
+      <button class="boton texto" type="submit">Desconectar TikTok</button>
+    </form>
+  </div>
+  <p class="suave chico">El webhook ({{ tt_webhook }}) es uno solo para todas las empresas: se registra una vez. TikTok deja mandar hasta 10 mensajes en las 48 horas siguientes a cada mensaje de la persona.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
 <section class="seccion" id="conectar" aria-labelledby="t-conectar">
   <h2 id="t-conectar">{% if k.pagina_id %}Volver a conectar o cambiar de página{% else %}Conectar Messenger e Instagram{% endif %}</h2>
   <ol class="chico">
@@ -106,7 +160,7 @@
 </section>
 
 {% macro cuenta(x) -%}
-  {%- if x.startswith('fb:') or x.startswith('ig:') -%}{{ nombres['messenger' if x.startswith('fb:') else 'instagram'] }} · cuenta …{{ x[-4:] }}
+  {%- if x.startswith('fb:') or x.startswith('ig:') or x.startswith('tt:') -%}{{ nombres['messenger' if x.startswith('fb:') else ('tiktok' if x.startswith('tt:') else 'instagram')] }} · cuenta …{{ x[-4:] }}
   {%- else -%}WhatsApp · …{{ x[-4:] }}{% if perfiles.get(x) %} ({{ perfiles[x] }}){% endif %}{%- endif -%}
 {%- endmacro %}
 <section class="seccion" id="probadores" aria-labelledby="t-probadores">

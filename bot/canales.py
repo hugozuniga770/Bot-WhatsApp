@@ -119,32 +119,42 @@ class Messenger:
 class Mensajeria:
     """Manda cada mensaje por su canal. Tiene la misma forma que `WhatsApp`."""
 
-    def __init__(self, whatsapp, messenger=None):
+    def __init__(self, whatsapp, messenger=None, tiktok=None):
         self._whatsapp = whatsapp
         self._messenger = messenger
+        self._tiktok = tiktok  # v3.22
 
     def _canal(self, destino: str):
-        if reglas.canal_de(destino) == "whatsapp":
+        canal = reglas.canal_de(destino)
+        if canal == "whatsapp":
             return self._whatsapp
+        if canal == "tiktok":
+            return self._tiktok
         return self._messenger
+
+    @staticmethod
+    def _sin_canal(destino: str) -> Envio:
+        if reglas.canal_de(destino) == "tiktok":
+            return Envio(False, None, "TikTok no está conectado en Canales.")
+        return Envio(False, None, "Messenger e Instagram no están conectados en Canales.")
 
     def enviar_texto(self, destino: str, texto: str) -> Envio:
         canal = self._canal(destino)
         if canal is None:
-            return Envio(False, None, "Messenger e Instagram no están conectados en Canales.")
+            return self._sin_canal(destino)
         return canal.enviar_texto(destino, texto)
 
     def enviar_imagen(self, destino: str, enlace: str, texto: str = "") -> Envio:
         canal = self._canal(destino)
         if canal is None:
-            return Envio(False, None, "Messenger e Instagram no están conectados en Canales.")
+            return self._sin_canal(destino)
         return canal.enviar_imagen(destino, enlace, texto)
 
     def enviar_botones(self, destino: str, texto: str, opciones: list[str]) -> Envio:
         """En WhatsApp van botones; en Messenger e Instagram, el texto con las opciones (v3.6)."""
         canal = self._canal(destino)
         if canal is None:
-            return Envio(False, None, "Messenger e Instagram no están conectados en Canales.")
+            return self._sin_canal(destino)
         if canal is self._whatsapp and hasattr(canal, "enviar_botones"):
             return canal.enviar_botones(destino, texto, opciones)
         return canal.enviar_texto(destino, texto + "\n" + "\n".join(f"• {o}" for o in opciones))
@@ -335,6 +345,9 @@ def canales_conectados(empresa: dict) -> list[str]:
         conectados.append("messenger")
         if c["ig_id"]:
             conectados.append("instagram")
+    from . import tiktok
+    if tiktok.conectada(empresa):
+        conectados.append("tiktok")
     return conectados
 
 
@@ -342,6 +355,9 @@ def canal_encendido(empresa: dict, canal: str) -> bool:
     """WhatsApp siempre; Messenger e Instagram solo si se conectaron y están encendidos."""
     if canal == "whatsapp":
         return True
+    if canal == "tiktok":  # v3.22
+        from . import tiktok
+        return tiktok.conectada(empresa) and bool(tiktok.config_de(empresa)["mensajes"])
     c = config_de(empresa)
     if not c["pagina_id"] or not empresa.get("pagina_token_cif"):
         return False

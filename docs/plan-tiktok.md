@@ -1,6 +1,6 @@
 # Plan: que el bot responda en TikTok (mensajes y comentarios)
 
-Fecha: 29/11/2026 · Estado: **plan, todavía sin código** · Empresa piloto: Sentirse Única (@sentirseunica)
+Fecha: 29/11/2026 · Estado: **código listo en la v3.22 (C-48); falta que TikTok apruebe la app** · Al 21/12/2026: perfil de desarrollador y app «Bots Hugo Zuniga» enviados, @sentirseunica en verificación. Comment-to-Message (DM a quien comenta) no está disponible en Bolivia: solo EE. UU., Vietnam, Indonesia y Tailandia · Empresa piloto: Sentirse Única (@sentirseunica)
 
 ## Resumen
 

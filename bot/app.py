@@ -4,6 +4,7 @@ Las dependencias externas (almacen, Meta, Claude, verificaciones, reloj) se
 pueden reemplazar al crear la app: asi los tests no tocan la red.
 """
 import hmac
+import json
 import logging
 import os
 import threading
@@ -37,6 +38,8 @@ class Contexto:
     reloj: object
     conector: object = None  # v3.3: conexión guiada de Messenger e Instagram
     registro: object = None  # v3.4: coexistencia del número del WhatsApp Business
+    tiktok_app: object = None  # v3.22: la app de desarrollador de TikTok (AppTikTok)
+    tiktok_api: object = None  # v3.22: ApiTikTok (en los tests, un doble)
 
 
     def ahora(self) -> datetime:
@@ -129,6 +132,70 @@ def recibir(slug):
     if agenda or historial:
         c.ejecutar(_registrar_tarjetas_seguro, c, empresa["id"], agenda, historial)
     return "ok", 200
+
+
+# ------------------------------------------------------------------ TikTok (v3.22)
+@webhook.post("/webhook/tiktok")
+def recibir_tiktok():
+    """Un solo webhook para todas las empresas: el aviso dice de qué cuenta de TikTok es."""
+    from . import tiktok as T
+    c = ctx()
+    cuerpo = request.get_data()
+    if not T.firma_valida(cuerpo, request.headers.get("Tiktok-Signature"), c.tiktok_app.secreto, c.ahora()):
+        log.warning("Aviso de TikTok con firma inválida o vieja; se ignora")
+        abort(403)
+    try:
+        aviso = json.loads(cuerpo)  # sin mirar el Content-Type: lo que vale es el cuerpo firmado
+    except ValueError:
+        aviso = None
+    cuenta, mensajes, comentarios = T.extraer(aviso)
+    empresa = T.empresa_de_cuenta(c.almacen.empresas(), cuenta)
+    if empresa is None:
+        log.warning("Aviso de TikTok de una cuenta que ninguna empresa conectó; se ignora")
+        return "ok", 200
+    c.almacen.marcar_actividad(empresa["id"], "webhook_tiktok", c.ahora())
+    for msg in mensajes:
+        c.ejecutar(_atender_seguro, c, empresa["id"], msg)
+    for comentario in comentarios:
+        c.ejecutar(_comentario_tiktok_seguro, c, empresa["id"], comentario)
+    return "ok", 200
+
+
+def _comentario_tiktok_seguro(contexto: Contexto, empresa_id: int, comentario):
+    from . import tiktok as T
+    try:
+        empresa = contexto.almacen.empresa(empresa_id)
+        cuenta = T.CuentaTikTok(empresa, contexto.almacen, contexto.cifrador, contexto.tiktok_api, contexto.reloj)
+        resultado = T.atender_comentario(empresa, comentario, cuenta, contexto.almacen, contexto.ahora())
+        log.info("[%s] comentario de TikTok: %s", empresa["slug"], resultado)
+    except Exception:
+        log.exception("Error inesperado con un comentario de TikTok de la empresa %s", empresa_id)
+
+
+@webhook.get("/tiktok/vuelta")
+def vuelta_tiktok():
+    """TikTok vuelve aquí cuando la dueña autoriza la app: se cambia el código por los tokens."""
+    from flask import render_template
+    from . import tiktok as T
+    c = ctx()
+    eid = T.empresa_del_estado(request.args.get("state", ""), c.config.secret_key, c.ahora())
+    empresa = c.almacen.empresa(eid) if eid else None
+    codigo = request.args.get("code", "")
+    if empresa is None or not codigo:
+        return render_template("aviso.html", titulo="No se pudo conectar TikTok",
+                               texto="El enlace venció o está incompleto. Vuelve a tocar «Conectar TikTok» en Canales."), 400
+    ok, datos = c.tiktok_api.canjear_codigo(codigo, f"{c.config.url_publica or request.host_url.rstrip('/')}/tiktok/vuelta")
+    if not ok or not datos.get("open_id"):
+        c.almacen.registrar_evento(empresa["id"], "canales", f"TikTok: no se pudo conectar ({datos}).", c.ahora())
+        return render_template("aviso.html", titulo="No se pudo conectar TikTok",
+                               texto=f"TikTok no aceptó la autorización: {datos}. Vuelve a probar desde Canales."), 400
+    config = T.config_de(empresa)
+    config.update({"open_id": str(datos["open_id"]), "conectado": c.ahora().isoformat(), "permisos": str(datos.get("scope") or "")})
+    tokens = T.tokens_de_respuesta(datos, c.ahora())
+    c.almacen.actualizar_empresa(empresa["id"], {"tiktok": config, "tiktok_token_cif": c.cifrador.cifrar(json.dumps(tokens))}, c.ahora())
+    c.almacen.registrar_evento(empresa["id"], "canales", "TikTok conectado. Enciende mensajes o comentarios en Canales.", c.ahora())
+    return render_template("aviso.html", titulo="TikTok conectado",
+                           texto="Listo: la cuenta de TikTok quedó conectada al bot. Ya puedes cerrar esta página."), 200
 
 
 def _registrar_tarjetas_seguro(contexto: Contexto, empresa_id: int, agenda: list, historial: list):
@@ -333,7 +400,7 @@ def _una_vuelta(contexto, vigilante) -> None:
 
 
 def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecutar=None, reloj=None, tareas=None,
-              conector=None, registro=None):
+              conector=None, registro=None, tiktok_app=None, tiktok_api=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     config_venia_del_entorno = config is None
     if config is None:
@@ -350,8 +417,12 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
     from .whatsapp import WhatsApp
     from .empresas import secretos_de
 
+    from . import tiktok as T
+
     cifrador = Cifrador(config.clave_maestra)
     almacen = almacen or crear_almacen(config)
+    tiktok_app = tiktok_app or T.app_del_entorno()
+    tiktok_api = tiktok_api or T.ApiTikTok(tiktok_app)
     if servicios is None:
         def fabrica_whatsapp(empresa):
             # v3.3: devuelve una Mensajeria que manda cada mensaje por su canal (WhatsApp,
@@ -362,7 +433,8 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             pagina = config_de(empresa)["pagina_id"]
             if pagina and empresa.get("pagina_token_cif"):
                 messenger = Messenger(pagina, cifrador.descifrar(empresa["pagina_token_cif"]), config.graph_version)
-            return Mensajeria(whatsapp, messenger)
+            cuenta_tiktok = T.CuentaTikTok(empresa, almacen, cifrador, tiktok_api) if T.conectada(empresa) else None
+            return Mensajeria(whatsapp, messenger, cuenta_tiktok)
 
         def fabrica_asistente(empresa):
             s = secretos_de(empresa, cifrador)
@@ -403,6 +475,8 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
         reloj=reloj or (lambda: datetime.now(timezone.utc)),
         conector=conector or Conector(config.graph_version),
         registro=registro or Registro(config.graph_version),
+        tiktok_app=tiktok_app,
+        tiktok_api=tiktok_api,
     )
 
     from .panel import panel
