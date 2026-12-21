@@ -308,6 +308,7 @@ class Servicios:
             if es_paciente:
                 return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
             texto, pide_humano = reglas.separar_marca(texto)
+            texto = reglas.cierre_redes(texto, empresa, canal)  # v3.23: siempre manda al WhatsApp del negocio
             if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
                 # v3.8: nunca el mismo mensaje dos veces seguidas
                 log.warning("[%s] respuesta igual a la anterior para %s: no se manda", empresa.get("slug"), ocultar_numero(msg.numero))

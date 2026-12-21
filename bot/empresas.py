@@ -15,7 +15,7 @@ CAMPOS_PUBLICOS = ("nombre", "dueno_nombre", "dueno_numero", "trato", "modelo", 
                    "meta_app_id", "phone_number_id")
 # Campos que solo ve y cambia el admin.
 CAMPOS_ADMIN = ("precio_entrada", "precio_salida", "numeros_ignorados",
-                "pausa_horas", "historial_limite", "instrucciones_extra", "respuestas_rapidas")
+                "pausa_horas", "historial_limite", "instrucciones_extra", "respuestas_rapidas", "whatsapp_redes")
 
 
 def nuevo_token_verificacion() -> str:
@@ -72,6 +72,8 @@ def leer_formulario(form, es_admin: bool) -> tuple[dict, dict, dict]:
         if campo in form:
             cambios[campo] = form.get(campo, "").strip()
     cambios["dueno_numero"] = reglas.normalizar_numero(cambios.get("dueno_numero", ""))
+    if "whatsapp_redes" in cambios:
+        cambios["whatsapp_redes"] = reglas.normalizar_numero(cambios["whatsapp_redes"])  # v3.23
     cambios["trato"] = "tu" if cambios.get("trato") == "tu" else "usted"
     if "modelo" in cambios and not cambios["modelo"]:
         del cambios["modelo"]  # sin elegir: queda el que tenía

@@ -974,6 +974,27 @@ def tipo_de_archivo(datos: bytes) -> str | None:
     return None
 
 
+# v3.23: regla de Hugo: en las redes, cada respuesta lleva a la gente al WhatsApp del negocio.
+CIERRE_REDES = "Escríbenos aquí y seguimos tu conversación 👉 wa.me/{numero}"
+
+
+def cierre_redes(texto: str, empresa: dict, canal: str) -> str:
+    """Agrega al final la invitación al WhatsApp del negocio en Messenger, Instagram y TikTok.
+    No la repite si el texto ya trae el enlace, y respeta el largo máximo del canal."""
+    numero = normalizar_numero((empresa or {}).get("whatsapp_redes", ""))
+    if canal == "whatsapp" or not numero or not (texto or "").strip():
+        return texto
+    if f"wa.me/{numero}" in texto.replace("https://", ""):
+        return texto
+    cierre = CIERRE_REDES.format(numero=numero)
+    limite = LIMITE_TEXTO.get(canal, 1000)
+    cuerpo = texto.rstrip()
+    sobra = len(cuerpo) + 2 + len(cierre) - limite
+    if sobra > 0:
+        cuerpo = cuerpo[: max(0, len(cuerpo) - sobra - 1)].rstrip() + "…"
+    return f"{cuerpo}\n\n{cierre}"
+
+
 def trato(empresa: dict) -> str:
     """'usted' o 'tu', según lo que eligió el negocio (por defecto, usted)."""
     return "tu" if (empresa or {}).get("trato") == "tu" else "usted"
