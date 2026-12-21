@@ -59,6 +59,10 @@ SIN_BOT = "sin_bot"  # v3.5: la tarjeta dice familia o proveedor: el bot no le r
 EN_AGENDA = "en_agenda"  # v3.10: está guardado en los contactos del celular del negocio: el bot no le responde
 PACIENTE = "paciente"    # v3.10: dijo que ya es paciente: se le avisa que la dueña le escribe y el bot se calla para siempre
 
+# v3.22: TikTok deja mandar pocos mensajes (10 en 48 horas): respuestas cortas que llevan a WhatsApp.
+EXTRA_TIKTOK = ("\nEn TikTok las respuestas son cortas: dos o tres frases como máximo, en un solo mensaje. Responde lo que "
+                "pregunta con lo esencial y ofrece seguir por el WhatsApp del negocio para más detalles o para agendar.")
+
 # v3.3: en Messenger e Instagram el bot conversa, pero las reservas y los pagos siguen por WhatsApp.
 EXTRA_SOCIAL = {
     "usted": ("\n\n# Canal de esta conversación\nEsta conversación es por {canal}, no por WhatsApp. Responda igual, "
@@ -271,6 +275,8 @@ class Servicios:
                 fotos = {"imagenes": imagenes} if imagenes else {}
                 if canal != "whatsapp":
                     extra = EXTRA_SOCIAL[reglas.trato(empresa)].format(canal=reglas.NOMBRES_CANAL[canal])
+                    if canal == "tiktok":
+                        extra += EXTRA_TIKTOK  # v3.22: corto y directo al WhatsApp
                     respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra)
                 else:
                     # v3.6: en WhatsApp siempre hay herramientas de venta (pedir cita, botones, imagen de

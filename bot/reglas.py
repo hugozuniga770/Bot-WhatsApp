@@ -204,10 +204,10 @@ def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntran
 # número lleva un prefijo y el id que Meta le da a esa persona en esa página: "fb:<PSID>"
 # o "ig:<IGSID>". Así las tablas no cambian y no se mezcla con un número de teléfono.
 OBJETOS_SOCIALES = {"page": "messenger", "instagram": "instagram"}
-PREFIJOS = {"messenger": "fb:", "instagram": "ig:"}
-NOMBRES_CANAL = {"whatsapp": "WhatsApp", "messenger": "Messenger", "instagram": "Instagram"}
+PREFIJOS = {"messenger": "fb:", "instagram": "ig:", "tiktok": "tt:"}  # v3.22: "tt:<conversación>"
+NOMBRES_CANAL = {"whatsapp": "WhatsApp", "messenger": "Messenger", "instagram": "Instagram", "tiktok": "TikTok"}
 # Lo más largo que acepta cada canal en un mensaje de texto (documentación de Meta, 09/11/2026)
-LIMITE_TEXTO = {"whatsapp": 4096, "messenger": 2000, "instagram": 1000}
+LIMITE_TEXTO = {"whatsapp": 4096, "messenger": 2000, "instagram": 1000, "tiktok": 1000}  # TikTok acepta 6000; corto es mejor
 
 
 def canal_de(destino: str) -> str:

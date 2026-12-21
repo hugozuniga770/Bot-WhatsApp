@@ -486,11 +486,11 @@ def saldo(eid):
 def borrar_cliente(eid):
     c = ctx()
     _empresa_o_404(eid)
-    crudo = "".join(request.form.get("numero", "").split()).lower()
+    crudo = _id_escrito(request.form.get("numero", ""))
     # Un chat de Messenger o Instagram se guarda como fb:<PSID> o ig:<IGSID> (D-36): también se borra (C-20)
     numero = crudo if ID_SOCIAL.fullmatch(crudo) else reglas.normalizar_numero(crudo)
     if not (ID_SOCIAL.fullmatch(numero) or 8 <= len(numero) <= 15):
-        flash("Escribe el número del cliente con código de país, por ejemplo 591 70000000, o su cuenta de Messenger o Instagram (fb:… o ig:…).", "error")
+        flash("Escribe el número del cliente con código de país, por ejemplo 591 70000000, o su cuenta de Messenger, Instagram o TikTok (fb:…, ig:… o tt:…).", "error")
     else:
         n = c.almacen.borrar_cliente(eid, numero)
         c.almacen.registrar_evento(eid, "borrado", f"Datos del cliente ...{numero[-4:]} borrados ({n} mensajes).", c.ahora())
@@ -568,7 +568,15 @@ import re as _re
 from . import canales as K
 
 CANALES_SOCIALES = ("messenger", "instagram")
-ID_SOCIAL = _re.compile(r"(fb|ig):\d{5,40}")
+ID_SOCIAL = _re.compile(r"(fb|ig):\d{5,40}|tt:[\w\-.:=+/]{5,120}")  # v3.22: tt:<conversación de TikTok>
+
+
+def _id_escrito(texto: str) -> str:
+    """Sin espacios; el prefijo en minúsculas. El id de TikTok distingue mayúsculas, así que no se toca."""
+    crudo = "".join((texto or "").split())
+    if crudo[:3].lower() == "tt:":
+        return "tt:" + crudo[3:]
+    return crudo.lower()
 
 
 def _token_para_canales(empresa: dict) -> str:
@@ -588,7 +596,67 @@ def _vista_canales(empresa: dict, busqueda: dict | None = None):
         ahora=c.ahora(), permisos=K.PERMISOS, nombres=reglas.NOMBRES_CANAL,
         webhook_url=f"{url_base()}/webhook/{empresa['slug']}",
         perfiles=_nombres_de_tarjetas(empresa),
+        **_vista_tiktok(empresa, actividad),
     )
+
+
+# ------------------------------------------------------------------ TikTok (v3.22)
+def _vista_tiktok(empresa: dict, actividad: dict) -> dict:
+    from . import tiktok as T
+    c = ctx()
+    enlace = ""
+    if c.tiktok_app and c.tiktok_app.lista:
+        enlace = T.enlace_de_autorizacion(c.tiktok_app, T.estado_firmado(empresa["id"], c.config.secret_key, c.ahora()))
+    return {"tt": T.config_de(empresa), "tt_conectada": T.conectada(empresa), "tt_enlace": enlace,
+            "tt_app_lista": bool(c.tiktok_app and c.tiktok_app.lista), "tt_ultimo": actividad.get("webhook_tiktok"),
+            "tt_respuesta": T.texto_para_comentario(empresa), "tt_vuelta": f"{url_base()}/tiktok/vuelta",
+            "tt_webhook": f"{url_base()}/webhook/tiktok"}
+
+
+@panel.post("/empresas/<int:eid>/tiktok")
+@requiere_admin
+def tiktok_ajustes(eid):
+    """Encender o apagar mensajes y comentarios de TikTok, cambiar el texto de los comentarios o desconectar."""
+    from . import tiktok as T
+    c = ctx()
+    empresa = _empresa_o_404(eid)
+    config = T.config_de(empresa)
+    accion = request.form.get("accion", "")
+    if accion in ("mensajes", "comentarios"):
+        if not T.conectada(empresa):
+            flash("Primero conecta TikTok.", "error")
+            return redirect(url_for(".canales", eid=eid))
+        config[accion] = request.form.get("activo") == "1"
+        que = "Mensajes de TikTok" if accion == "mensajes" else "Respuestas a comentarios de TikTok"
+        texto = f"{que}: {'encendido' if config[accion] else 'apagado'}."
+    elif accion == "texto":
+        config["respuesta_comentario"] = " ".join(request.form.get("respuesta", "").split())[:T.LIMITE_COMENTARIO]
+        texto = "Texto de las respuestas a comentarios de TikTok guardado."
+    elif accion == "desconectar":
+        config.update({"open_id": "", "mensajes": False, "comentarios": False, "conectado": "", "permisos": ""})
+        c.almacen.actualizar_empresa(eid, {"tiktok": config, "tiktok_token_cif": ""}, c.ahora())
+        c.almacen.registrar_evento(eid, "canales", "TikTok desconectado.", c.ahora())
+        flash("TikTok desconectado: el bot ya no lee ni responde ahí.", "ok")
+        return redirect(url_for(".canales", eid=eid))
+    elif accion == "webhook":
+        if not (c.tiktok_app and c.tiktok_app.lista):
+            flash("Faltan TIKTOK_APP_ID y TIKTOK_SECRET en Render.", "error")
+            return redirect(url_for(".canales", eid=eid))
+        partes = []
+        for tipo, nombre in (("DIRECT_MESSAGE", "mensajes"), ("COMMENT", "comentarios")):
+            ok, datos = c.tiktok_api.registrar_webhook(tipo, f"{url_base()}/webhook/tiktok")
+            partes.append(f"{nombre}: {'listo' if ok else datos}")
+        texto = "Webhook de TikTok · " + " · ".join(partes)
+        c.almacen.registrar_evento(eid, "canales", texto, c.ahora())
+        flash(texto, "ok")
+        return redirect(url_for(".canales", eid=eid))
+    else:
+        flash("Acción desconocida.", "error")
+        return redirect(url_for(".canales", eid=eid))
+    c.almacen.actualizar_empresa(eid, {"tiktok": config}, c.ahora())
+    c.almacen.registrar_evento(eid, "canales", texto, c.ahora())
+    flash(texto, "ok")
+    return redirect(url_for(".canales", eid=eid))
 
 
 def _nombres_de_tarjetas(empresa: dict) -> dict:
@@ -724,7 +792,7 @@ def canales_probador(eid):
     """En prueba, en Messenger e Instagram el bot solo responde a las cuentas marcadas aquí."""
     c = ctx()
     empresa = _empresa_o_404(eid)
-    destino = "".join(request.form.get("id", "").split()).lower()
+    destino = _id_escrito(request.form.get("id", ""))
     if not ID_SOCIAL.fullmatch(destino):
         destino = reglas.normalizar_numero(destino)  # v3.6.1: también números de WhatsApp
         if not 8 <= len(destino) <= 15:
