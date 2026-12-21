@@ -461,6 +461,10 @@ def test_RF89_un_mensaje_que_meta_entrega_mas_de_24_horas_tarde_no_se_responde(a
     s = _servicios(almacen, WhatsAppAvisos())
     viejo = MensajeEntrante("w.viejo", CLIENTE, "text", "hola", enviado=int((ahora - timedelta(hours=30)).timestamp()))
     assert s.atender(con_avisos, viejo, ahora) == "viejo"
+    otro_viejo = MensajeEntrante("w.viejo2", CLIENTE, "text", "?", enviado=int((ahora - timedelta(hours=29)).timestamp()))
+    assert s.atender(con_avisos, otro_viejo, ahora) == "viejo"
+    pendientes = [e for e in almacen.eventos(con_avisos["id"]) if "escríbele tú desde el celular" in e["detalle"]]
+    assert len(pendientes) == 1  # queda en la Actividad para que la dueña le escriba (una vez por día)
     reciente = MensajeEntrante("w.nuevo", CLIENTE, "text", "hola", enviado=int((ahora - timedelta(minutes=2)).timestamp()))
     assert s.atender(con_avisos, reciente, ahora) != "viejo"
     sin_hora = MensajeEntrante("w.sin", CLIENTE, "text", "hola otra vez")

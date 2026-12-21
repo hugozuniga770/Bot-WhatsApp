@@ -165,6 +165,13 @@ class Servicios:
         if canal != "whatsapp" and not canales.canal_encendido(empresa, canal):
             return CANAL_APAGADO
         if canal == "whatsapp" and reglas.es_mensaje_viejo(msg, ahora):
+            # La respuesta del bot ya no llegaría, pero la dueña sí puede escribirle desde la app del celular
+            # (coexistencia): queda en la Actividad para que nadie se quede sin respuesta.
+            if self._almacen.es_nuevo(eid, f"viejo:{msg.numero}:{reglas.dia_local(ahora, self._zona)}", ahora):
+                nombre = ((tarjeta or {}).get("nombre") or msg.nombre or "").strip()
+                quien = f"{nombre} ({reglas.etiqueta_contacto(msg.numero)})" if nombre else reglas.etiqueta_contacto(msg.numero)
+                self._almacen.registrar_evento(eid, "derivado", f"{quien} escribió hace más de 24 horas y el mensaje llegó "
+                                               "tarde. WhatsApp ya no deja que el bot le responda: escríbele tú desde el celular.", ahora)
             return VIEJO
         if msg.numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", "")):
             return IGNORADO
