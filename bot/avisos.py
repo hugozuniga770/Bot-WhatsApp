@@ -93,6 +93,14 @@ PLANTILLAS = {
         "botones": [],
         "ejemplo": ["Jorge", "Pedido de cita en WhatsApp: Ana (+591 70000000). Prefiere: viernes 18:30.", "Giovanna"],
     },
+    # v3.21: aviso técnico para Hugo (por ejemplo, la base de Neon por agotar sus horas gratis)
+    "tecnico": {
+        "nombre": "aviso_tecnico_bot",
+        "cuerpo": "Hola, {{1}}. Tienes un aviso técnico del sistema de atención por WhatsApp: {{2}} "
+                  "Revísalo cuando puedas, por favor.",
+        "botones": [],
+        "ejemplo": ["Hugo", "la base de datos del bot ya usó 95 de sus 100 horas gratis de este mes."],
+    },
 }
 
 # ------------------------------------------------------------------ respuestas del paciente

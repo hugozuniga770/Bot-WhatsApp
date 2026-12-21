@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.20
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.21
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 21/12/2026: el 17/12 la base de Neon agotó sus 100 horas gratis del mes y el bot dejó de responder (los avisos consultaban la base cada minuto y no la dejaban dormir). Los datos se pasaron a un proyecto nuevo de Neon. La **v3.21** junta las tareas de fondo cada 15 minutos para que la base duerma y avisa a Hugo por WhatsApp cuando Neon pasa las 95 horas del mes (BOT-RF-83, C-47). 340 pruebas.
 - Estado al 10/12/2026 (19:30): la **v3.17** trata como confirmadas, para los avisos, las citas «Por confirmar» cuyo día y hora pidió el paciente dentro del horario de atención (pedido de Hugo). Las que tienen una hora puesta por el bot no reciben avisos (BOT-RF-79, C-42). 345 pruebas.
 - Estado al 10/12/2026: la **v3.16** manda **avisos de cita** (pedido de la doctora del 10/12): confirmación con cómo llegar a la sede y el mapa, recordatorio del día (o la víspera si la cita es temprano), otro una hora antes («¿ya estás en camino?»), «¿pudiste asistir?» dos horas después, y «¿quieres reagendar?» a quien no asistió o se le canceló. Dentro de las 24 horas van como mensaje normal; fuera, con plantillas de Meta de utilidad (solo las aprobadas). Respuestas con botones o con frases naturales, baja de recordatorios, sin duplicados y sin nombrar el motivo de la consulta (BOT-RF-72 a 78, C-41). 339 pruebas.
 - Estado al 08/12/2026: la **v3.15** anota cada pedido de cita del bot en la agenda del negocio como **«Por confirmar»**, con el día y la hora que pidió el paciente (o una hora tentativa). No ocupa el horario; la dueña lo confirma o lo corrige desde la cita. Un botón del panel pasa los pedidos que ya estaban guardados (BOT-RF-67 a 71, C-40). 314 pruebas.
@@ -102,6 +103,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-77 | **No asistió o cancelada**: cuando la dueña la marca así (en los últimos 2 días), se le pregunta qué pasó y si quiere reagendar, una sola vez |
 | BOT-RF-78 | **Panel**: activar los avisos y las plantillas, horarios, cómo se nombra a la doctora, cómo llegar a cada sede, y crear en Meta las plantillas que falten o revisar su estado |
 | BOT-RF-79 | **«Por confirmar» con la hora del paciente cuenta como confirmada**: si el día y la hora salen del pedido del paciente, todavía no pasaron y caen dentro de un turno del horario, la cita recibe todos los avisos; si la hora la puso el bot (no dijo hora, el día ya pasó o no hay atención), no recibe ninguno |
+| BOT-RF-83 | **La base puede dormir y avisa antes de quedarse sin horas**: las tareas de fondo (reservas vencidas, avisos de cita, tarjetas y aprendizaje) corren juntas cada 15 minutos (`MINUTOS_TAREAS`). Con `NEON_API_KEY`, `NEON_PROYECTO` y `AVISO_NEON_NUMERO`, cada 6 horas se lee en la API de Neon cuántas horas de cómputo van en el mes; desde 95 (`AVISO_NEON_HORAS`) se avisa por WhatsApp una vez por día (texto, o la plantilla `aviso_tecnico_bot` si pasaron 24 horas) |
 
 ## 2. Cómo funciona
 
@@ -226,6 +228,7 @@ render.yaml         cómo Render crea y arranca el servicio
 ## 9. Lo que no se hizo o queda provisional
 
 - **El número de tu mamá: pendiente** (D-05). Hoy cada empresa conecta un número de Meta. Para el número que ya usa la app de WhatsApp Business falta decidir entre un proveedor con coexistencia o un número aparte.
+- **Neon gratis: 100 horas de cómputo por proyecto al mes** (C-47). Si se agotan, la base se apaga y el bot no responde. El bot avisa desde las 95 horas (BOT-RF-83); entonces se pasan los datos a un proyecto nuevo con «Import data» de Neon y se cambia `DATABASE_URL` en Render.
 - **Saldo estimado, no leído** (D-15). Anthropic no deja leer el saldo por API en cuentas individuales. El panel cuenta los tokens y resta del saldo que cargaste; actualízalo cuando recargues.
 - **Solo texto** (D-08): audios, fotos y stickers reciben un aviso fijo.
 - **Las respuestas que el dueño escribe desde su celular no entran al historial.** Depende de la coexistencia (D-05).

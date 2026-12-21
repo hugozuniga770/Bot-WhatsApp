@@ -631,6 +631,10 @@ class Servicios:
     def whatsapp_de(self, empresa: dict):
         return self._whatsapp(empresa)
 
+    @property
+    def zona_horaria(self) -> str:
+        return self._zona
+
     def enviar_avisos(self, empresa: dict, ahora: datetime) -> list[tuple[int, str, str]]:
         """Manda los avisos que tocan (confirmación, recordatorios, seguimiento). Devuelve (cita, tipo, resultado)."""
         cfg = avisos.config(empresa)

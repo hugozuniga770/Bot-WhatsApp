@@ -280,46 +280,56 @@ def _mantener_despierto(url_publica: str, cada_segundos: int = 600):
             log.warning("No se pudo visitar /salud para mantener despierto el bot: %s", e.__class__.__name__)
 
 
-def _vigilar_reservas(contexto, cada_segundos: int = 300):
-    """Cada 5 minutos libera las reservas sin comprobante a tiempo (v3.1) y ordena con la IA
-    unas pocas tarjetas de clientes con mensajes nuevos (v3.5).
+def _tareas_de_fondo(contexto, cada_minutos: int | None = None, vigilante=None):
+    """Todas las tareas que tocan la base, juntas y cada 15 minutos (v3.21, C-47), para que Neon pueda dormir:
+    liberar reservas vencidas (v3.1), ordenar tarjetas y aprender de la dueña (v3.5, v3.7), mandar los avisos
+    de cita (v3.16) y, cada 6 horas, revisar cuántas horas gratis de Neon van.
 
-    Corre en un hilo del proceso. Si Render duerme el servicio, se retoma al despertar,
-    y además cada mensaje que llega revisa las de su empresa.
+    Antes los avisos corrían cada minuto y las reservas cada 5: la base nunca dormía y se agotaron las 100
+    horas del mes. El aviso de 1 hora antes tiene una ventana de 40 minutos, así que no se pierde. Además
+    cada mensaje que llega revisa las reservas de su empresa.
     """
     import time
 
+    from . import vigilancia
+
+    cada = (cada_minutos or vigilancia.minutos_tareas()) * 60
+    vigilante = vigilante or vigilancia.VigilanteNeon()
+    while True:
+        time.sleep(cada)
+        _una_vuelta(contexto, vigilante)
+
+
+def _una_vuelta(contexto, vigilante) -> None:
     from . import reservas
 
-    while True:
-        time.sleep(cada_segundos)
+    try:
+        empresas = [e for e in contexto.almacen.empresas() if e.get("estado") in ("activa", "revision")]
+    except Exception:
+        log.exception("No se pudieron leer las empresas para las tareas de fondo")
+        return
+    ahora = contexto.ahora()
+    for empresa in empresas:
         try:
-            for empresa in contexto.almacen.empresas():
-                if empresa.get("estado") in ("activa", "revision") and reservas.activo(empresa):
-                    contexto.servicios.vencer_reservas(empresa, contexto.ahora())
+            if reservas.activo(empresa):
+                contexto.servicios.vencer_reservas(empresa, ahora)
         except Exception:
             log.exception("Error al liberar reservas vencidas")
         try:
-            for empresa in contexto.almacen.empresas():
-                if empresa.get("estado") in ("activa", "revision") and empresa.get("anthropic_key_cif"):
-                    contexto.servicios.clasificar_pendientes(empresa, contexto.ahora())
-                    contexto.servicios.aprender(empresa, contexto.ahora())  # v3.7
-        except Exception:
-            log.exception("Error al ordenar tarjetas de clientes o al aprender de la dueña")
-
-
-def _avisar_citas(contexto, cada_segundos: int = 60):
-    """v3.16: cada minuto manda los avisos de cita que tocan (confirmación, recordatorios, seguimiento)."""
-    import time
-
-    while True:
-        time.sleep(cada_segundos)
-        try:
-            for empresa in contexto.almacen.empresas():
-                if empresa.get("estado") in ("activa", "revision") and (empresa.get("avisos") or {}).get("activo"):
-                    contexto.servicios.enviar_avisos(empresa, contexto.ahora())
+            if (empresa.get("avisos") or {}).get("activo"):
+                contexto.servicios.enviar_avisos(empresa, ahora)
         except Exception:
             log.exception("Error al mandar avisos de cita")
+        try:
+            if empresa.get("anthropic_key_cif"):
+                contexto.servicios.clasificar_pendientes(empresa, ahora)
+                contexto.servicios.aprender(empresa, ahora)  # v3.7
+        except Exception:
+            log.exception("Error al ordenar tarjetas de clientes o al aprender de la dueña")
+    try:
+        vigilante.revisar(contexto, ahora)
+    except Exception:
+        log.exception("Error al revisar el uso de Neon")
 
 
 def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecutar=None, reloj=None, tareas=None,
@@ -432,8 +442,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
         return respuesta
 
     if tareas if tareas is not None else (config_venia_del_entorno):
-        threading.Thread(target=_vigilar_reservas, args=(app.extensions["bot"],), daemon=True).start()
-        threading.Thread(target=_avisar_citas, args=(app.extensions["bot"],), daemon=True).start()
+        threading.Thread(target=_tareas_de_fondo, args=(app.extensions["bot"],), daemon=True).start()
         if config.url_publica and os.environ.get("MANTENER_DESPIERTO", "1") != "0":
             threading.Thread(target=_mantener_despierto, args=(config.url_publica,), daemon=True).start()
 
