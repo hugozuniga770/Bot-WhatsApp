@@ -124,3 +124,12 @@ def test_RF12_slug_y_numeros_se_normalizan():
     assert reglas.crear_slug("Sentirse Única S.R.L.") == "sentirse-unica-s-r-l"
     assert reglas.normalizar_numero("+591 700-00001") == "59170000001"
     assert reglas.lista_de_numeros("+591 7000 0001, 59170000002\n") == {"59170000001", "59170000002"}
+
+
+def test_RF89_la_hora_del_mensaje_se_lee_del_aviso_de_meta():
+    from bot import reglas as R
+    payload = {"entry": [{"changes": [{"field": "messages", "value": {"messages": [
+        {"id": "wamid.a", "from": "59170000000", "type": "text", "text": {"body": "hola"}, "timestamp": "1797800000"},
+        {"id": "wamid.b", "from": "59170000000", "type": "text", "text": {"body": "hola"}, "timestamp": "raro"}]}}]}]}
+    a, b = R.extraer_mensajes(payload)
+    assert a.enviado == 1797800000 and b.enviado == 0

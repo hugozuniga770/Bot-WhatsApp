@@ -435,3 +435,37 @@ def test_RF81_jorge_recibe_el_aviso_y_si_no_hay_ventana_va_la_plantilla(almacen,
     _responder(almacen, e, sin, "reprogramar", ahora + timedelta(minutes=5))  # otro texto: otro id de mensaje
     [(numero, nombre, _, params)] = sin.plantillas_enviadas
     assert (numero, nombre, params[0], params[2]) == (JORGE, "aviso_para_equipo", "Jorge", "Giovanna") and "pidió reprogramar" in params[1]
+
+
+# ------------------------------------------------------------------ BOT-RF-89: avisos que Meta no entregó después (v3.25)
+def test_RF89_si_meta_avisa_despues_que_no_entrego_el_aviso_a_jorge_va_la_plantilla(almacen, con_avisos, ahora):
+    from bot.reglas import FallaDeEntrega
+    almacen.actualizar_empresa(con_avisos["id"], {"avisos": {**con_avisos["avisos"], "copias": "Jorge Alvarez | 591 60222780 | Giovanna"}}, ahora)
+    e = almacen.empresa(con_avisos["id"])
+    cita = _cita(almacen, e, ahora, datetime(2026, 11, 9, 19, 0))
+    almacen.actualizar_cita(e["id"], cita["id"], {"avisos": {"para": cita["inicio"].isoformat(), "enviados": {"dia": ahora.isoformat()}}}, ahora)
+    whatsapp = WhatsAppAvisos()  # Meta acepta el texto...
+    s, _ = _responder(almacen, e, whatsapp, "Necesito reprogramar", ahora)
+    assert not whatsapp.plantillas_enviadas
+    # ...y unos segundos después avisa que no lo entregó (131047): el aviso va con la plantilla
+    assert s.registrar_falla(e, FallaDeEntrega("wamid.1", JORGE, 131047), ahora) == "aviso_rescatado"
+    [(numero, nombre, _, params)] = whatsapp.plantillas_enviadas
+    assert (numero, nombre, params[0], params[2]) == (JORGE, "aviso_para_equipo", "Jorge", "Giovanna") and "pidió reprogramar" in params[1]
+    # otra falla a Jorge sin aviso pendiente, o de otro código, queda registrada como siempre
+    assert s.registrar_falla(e, FallaDeEntrega("wamid.2", JORGE, 131047), ahora) == "falla_registrada"
+    assert s.registrar_falla(e, FallaDeEntrega("wamid.3", CLIENTE, 131047), ahora) == "falla_registrada"
+    assert len(whatsapp.plantillas_enviadas) == 1
+
+
+def test_RF89_un_mensaje_que_meta_entrega_mas_de_24_horas_tarde_no_se_responde(almacen, con_avisos, ahora):
+    s = _servicios(almacen, WhatsAppAvisos())
+    viejo = MensajeEntrante("w.viejo", CLIENTE, "text", "hola", enviado=int((ahora - timedelta(hours=30)).timestamp()))
+    assert s.atender(con_avisos, viejo, ahora) == "viejo"
+    otro_viejo = MensajeEntrante("w.viejo2", CLIENTE, "text", "?", enviado=int((ahora - timedelta(hours=29)).timestamp()))
+    assert s.atender(con_avisos, otro_viejo, ahora) == "viejo"
+    pendientes = [e for e in almacen.eventos(con_avisos["id"]) if "escríbele tú desde el celular" in e["detalle"]]
+    assert len(pendientes) == 1  # queda en la Actividad para que la dueña le escriba (una vez por día)
+    reciente = MensajeEntrante("w.nuevo", CLIENTE, "text", "hola", enviado=int((ahora - timedelta(minutes=2)).timestamp()))
+    assert s.atender(con_avisos, reciente, ahora) != "viejo"
+    sin_hora = MensajeEntrante("w.sin", CLIENTE, "text", "hola otra vez")
+    assert s.atender(con_avisos, sin_hora, ahora) != "viejo"
