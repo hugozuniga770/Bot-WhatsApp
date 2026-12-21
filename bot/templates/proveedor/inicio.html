@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Hugo Zuniga Automatizaciones · Asistentes de WhatsApp para negocios{% endblock %}
+{% block barra %}{% endblock %}
+{% block contenido %}
+<article class="legal">
+  <h1>Hugo Zuniga Automatizaciones</h1>
+  <p class="suave">Asistentes de WhatsApp para negocios · Bolivia</p>
+
+  <h2>Qué hacemos</h2>
+  <p>Conectamos el número de WhatsApp Business de tu negocio a un asistente automático que responde las consultas de tus clientes, agenda citas y te pasa la conversación cuando hace falta una persona. Usamos la plataforma oficial de WhatsApp Business de Meta.</p>
+
+  <h2>Cómo funciona</h2>
+  <ol>
+    <li>Conectas tu número desde nuestro registro con Meta (Embedded Signup). Tu número y tu cuenta de WhatsApp Business siguen siendo tuyos.</li>
+    <li>Cargamos la información de tu negocio: servicios, precios, horarios y dirección.</li>
+    <li>El asistente responde a tus clientes. Tú sigues pudiendo contestar desde la app de WhatsApp Business, y cuando lo haces el asistente se pausa en ese chat.</li>
+  </ol>
+
+  <h2>Para quién es</h2>
+  <p>Consultorios, centros de salud y estética, y pequeños negocios que reciben muchas consultas por WhatsApp.</p>
+
+  <h2>Contacto</h2>
+  <p>WhatsApp: <a href="https://wa.me/{{ contacto }}">+{{ contacto[:3] }} {{ contacto[3:] }}</a></p>
+
+  <p class="suave"><a href="{{ url_for('webhook.proveedor_privacidad') }}">Política de privacidad</a></p>
+</article>
+{% endblock %}

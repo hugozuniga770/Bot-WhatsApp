@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
-from flask import Blueprint, Flask, abort, current_app, redirect, request, url_for
+from flask import Blueprint, Flask, abort, current_app, redirect, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import reglas
@@ -257,6 +257,22 @@ def salud_base():
     """Comprueba (y despierta) la base. El formulario la llama antes de guardar."""
     ctx().almacen.ping()
     return {"ok": True}, 200
+
+
+CONTACTO_PROVEEDOR = "59169246105"
+
+
+@webhook.get("/automatizaciones")
+def proveedor_inicio():
+    """Página pública del negocio de Hugo (Hugo Zuniga Automatizaciones), para la verificación del
+    negocio y la revisión de la app de Meta como Tech Provider (BOT-RF-88)."""
+    return render_template("proveedor/inicio.html", contacto=CONTACTO_PROVEEDOR)
+
+
+@webhook.get("/automatizaciones/privacidad")
+def proveedor_privacidad():
+    """Política de privacidad del proveedor (la de cada empresa sigue en /privacidad/<slug>)."""
+    return render_template("proveedor/privacidad.html", contacto=CONTACTO_PROVEEDOR)
 
 
 @webhook.get("/")
