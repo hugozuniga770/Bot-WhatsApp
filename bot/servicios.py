@@ -50,6 +50,7 @@ DERIVADO = "derivado"
 ERROR = "error"
 VACIO = "vacio"
 FALLA_REGISTRADA = "falla_registrada"
+AVISO_RESCATADO = "aviso_rescatado"  # v3.25: el aviso a una copia no llegó como texto y se mandó con plantilla
 COMPROBANTE = "comprobante"
 COMPROBANTE_FALLIDO = "comprobante_fallido"
 CANAL_APAGADO = "canal_apagado"
@@ -57,6 +58,7 @@ ECO = "eco"        # v3.4: la dueña respondió a mano desde el celular
 AVISO = "aviso"    # v3.4: historial, contactos o aviso de la cuenta (coexistencia)
 SIN_BOT = "sin_bot"  # v3.5: la tarjeta dice familia o proveedor: el bot no le responde
 EN_AGENDA = "en_agenda"  # v3.10: está guardado en los contactos del celular del negocio: el bot no le responde
+VIEJO = "viejo"          # v3.25: Meta lo entregó más de 24 horas tarde: la respuesta ya no llegaría
 PACIENTE = "paciente"    # v3.10: dijo que ya es paciente: se le avisa que la dueña le escribe y el bot se calla para siempre
 
 # v3.3: en Messenger e Instagram el bot conversa, pero las reservas y los pagos siguen por WhatsApp.
@@ -134,6 +136,9 @@ class Servicios:
         # v3.6: firma las direcciones de las imágenes que arma el bot (/img/<slug>/<id>?f=…)
         self._firmar = firmar
         self._imagenes: dict[tuple, int] = {}  # misma imagen en el mismo día: se reusa
+        # v3.25: el último aviso de paciente mandado como texto a cada copia, por si Meta avisa después
+        # que no lo entregó (código 131047) y hay que mandarlo con la plantilla aviso_para_equipo.
+        self._ultimo_aviso: dict[tuple, str] = {}
         self._zona = zona_horaria
         self._locks: dict[tuple, threading.Lock] = {}
         self._guardia = threading.Lock()
@@ -159,6 +164,8 @@ class Servicios:
         canal = reglas.canal_de(msg.numero)
         if canal != "whatsapp" and not canales.canal_encendido(empresa, canal):
             return CANAL_APAGADO
+        if canal == "whatsapp" and reglas.es_mensaje_viejo(msg, ahora):
+            return VIEJO
         if msg.numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", "")):
             return IGNORADO
         if tarjeta and tarjeta.get("etapa_manual") and tarjeta.get("etapa") in clientes.ETAPAS_SIN_BOT:
@@ -414,17 +421,39 @@ class Servicios:
             if copia["numero"] in (paciente, dueno):
                 continue
             try:
+                self._ultimo_aviso[(empresa["id"], copia["numero"])] = texto
                 envio = whatsapp.enviar_texto(copia["numero"], avisos.texto_para_copia(copia, texto))
                 if not envio and envio.codigo == 131047 and (plantilla := avisos.plantilla_aprobada("equipo", estados)):
-                    envio = whatsapp.enviar_plantilla(copia["numero"], plantilla, "es", [
-                        avisos.limpiar_parametro(copia["nombre"]), avisos.limpiar_parametro(texto),
-                        avisos.limpiar_parametro(copia["llamar"])])
+                    envio = self._aviso_con_plantilla(whatsapp, copia, plantilla, texto)
                 if not envio:
                     self._almacen.registrar_evento(empresa["id"], "error", f"No se pudo pasar el aviso a {copia['nombre']} "
                                                    f"(código {envio.codigo}): si no le escribió al negocio en 24 horas, "
                                                    "hace falta la plantilla aviso_para_equipo aprobada.", ahora)
             except Exception:
                 log.exception("No se pudo pasar el aviso a una copia de %s", empresa.get("slug"))
+
+    @staticmethod
+    def _aviso_con_plantilla(whatsapp, copia: dict, plantilla: str, texto: str):
+        return whatsapp.enviar_plantilla(copia["numero"], plantilla, "es", [
+            avisos.limpiar_parametro(copia["nombre"]), avisos.limpiar_parametro(texto),
+            avisos.limpiar_parametro(copia["llamar"])])
+
+    def _rescatar_aviso(self, empresa: dict, falla: FallaDeEntrega) -> bool:
+        """v3.25: Meta suele aceptar el texto y avisar DESPUÉS que no lo entregó (131047: la copia no le
+        escribió al negocio en 24 horas). Entonces el aviso va de nuevo con la plantilla aviso_para_equipo."""
+        if falla.codigo != 131047:
+            return False
+        texto = self._ultimo_aviso.pop((empresa["id"], falla.numero), None)
+        copia = next((c for c in avisos.copias(empresa) if c["numero"] == falla.numero), None)
+        estados = (empresa.get("avisos_plantillas") or {}).get("estados") or {}
+        plantilla = avisos.plantilla_aprobada("equipo", estados)
+        if not (texto and copia and plantilla):
+            return False
+        try:
+            return bool(self._aviso_con_plantilla(self._whatsapp(empresa), copia, plantilla, texto))
+        except Exception:
+            log.exception("No se pudo mandar con plantilla el aviso de %s", empresa.get("slug"))
+            return False
 
     def _avisar_al_dueno(self, empresa: dict, whatsapp, clave: str, texto: str, ahora: datetime) -> None:
         dueno = empresa.get("dueno_numero")
@@ -992,5 +1021,7 @@ class Servicios:
         eid = empresa["id"]
         if not self._almacen.es_nuevo(eid, f"falla:{falla.id}", ahora):
             return DUPLICADO
+        if self._rescatar_aviso(empresa, falla):
+            return AVISO_RESCATADO
         self._almacen.registrar_evento(eid, "error", reglas.texto_de_falla(falla), ahora)
         return FALLA_REGISTRADA

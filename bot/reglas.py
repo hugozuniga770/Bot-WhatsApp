@@ -124,6 +124,7 @@ class MensajeEntrante:
     media_id: str = ""  # foto o documento (por ejemplo, un comprobante de pago)
     nombre: str = ""    # nombre de perfil de WhatsApp de quien escribe (para su tarjeta, v3.5)
     anuncio: str = ""   # si llegó desde un anuncio de Meta (clic a WhatsApp): título y texto del anuncio (v3.7)
+    enviado: int = 0    # v3.25: cuándo lo mandó la persona (segundos Unix, del aviso de Meta); 0 si no vino
 
 
 def _es_ajena(cuentas: dict | None, canal: str, recibida) -> bool:
@@ -194,8 +195,12 @@ def extraer_mensajes(payload, cuentas: dict | None = None) -> list[MensajeEntran
                 elif tipo == "reaction":
                     # v3.8: una reacción (👍 a un mensaje) no se responde
                     texto = str((m.get("reaction") or {}).get("emoji") or "")
+                try:
+                    enviado = int(m.get("timestamp") or 0)
+                except (TypeError, ValueError):
+                    enviado = 0
                 mensajes.append(MensajeEntrante(m["id"], m["from"], tipo, texto, media_id, perfiles.get(str(m["from"]), "")[:80],
-                                                texto_de_anuncio(m.get("referral"))))
+                                                texto_de_anuncio(m.get("referral")), enviado))
     return mensajes
 
 
@@ -432,6 +437,17 @@ def extraer_historial(payload, cuentas: dict | None = None, numero_negocio: str 
                     chats.append({"numero": numero, "primero": filas[0][0], "ultimo": filas[-1][0], "ultimo_de": filas[-1][1],
                                   "mensajes": len(filas), "lineas": lineas})
     return chats
+
+
+# v3.25: WhatsApp solo deja contestar con texto libre dentro de las 24 horas del último mensaje de la persona.
+# Si Meta entrega tarde un mensaje (por ejemplo, reintentos después de que el bot estuvo caído), ya no se responde.
+VENTANA_WHATSAPP = 24 * 3600
+
+
+def es_mensaje_viejo(msg, ahora) -> bool:
+    """True si el mensaje de WhatsApp se mandó hace más de 24 horas (la respuesta no llegaría)."""
+    enviado = getattr(msg, "enviado", 0) or 0
+    return bool(enviado) and ahora.timestamp() - enviado > VENTANA_WHATSAPP
 
 
 @dataclass(frozen=True)
