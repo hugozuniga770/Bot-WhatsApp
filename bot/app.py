@@ -490,6 +490,11 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
         return respuesta
 
     if tareas if tareas is not None else (config_venia_del_entorno):
+        from .encendido import encender
+        try:
+            encender(almacen, app.extensions["bot"].ahora())
+        except Exception:
+            log.exception("No se pudo encender lo pedido al publicar")
         threading.Thread(target=_tareas_de_fondo, args=(app.extensions["bot"],), daemon=True).start()
         if config.url_publica and os.environ.get("MANTENER_DESPIERTO", "1") != "0":
             threading.Thread(target=_mantener_despierto, args=(config.url_publica,), daemon=True).start()

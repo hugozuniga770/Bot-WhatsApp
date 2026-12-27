@@ -20,6 +20,8 @@ CONFIG_POR_DEFECTO = {
     "whatsapp": False,   # además de la notificación del panel, mandarlos por WhatsApp (Meta los cobra)
     "numero": "",        # a qué WhatsApp (vacío: el personal de la dueña)
     "minutos": 60,       # cuánto puede esperar un paciente antes del recordatorio
+    "automatico": False,  # v3.27: encuesta al paciente, la cita se marca sola y todo le llega a la dueña por WhatsApp
+    "google": "",        # v3.27: enlace para dejar una reseña en Google (va al final de la encuesta)
 }
 DIAS_PEDIDO = 7          # en la pantalla; los más viejos siguen en Clientes → Pidieron cita
 DIAS_SIN_RESPUESTA = 3
@@ -27,6 +29,7 @@ VIGENCIA_RECORDATORIO = timedelta(hours=24)  # más viejo que esto, no se recuer
 HORARIO = (time(8, 0), time(21, 0))
 MANANA = (time(8, 0), time(11, 0))   # cuándo sale el resumen de hoy
 NOCHE = (time(19, 0), time(21, 30))  # y el de mañana
+PREGUNTA = (time(21, 0), time(21, 30))  # v3.27: «¿vinieron?», por los que no contestaron la encuesta
 MAXIMO_NOMBRES = 4
 MAXIMO_CITAS = 8
 VIVAS = ("por_confirmar", "pendiente_pago", "por_revisar", "confirmada")
@@ -34,7 +37,10 @@ ENLACE = "/negocio/hoy"
 
 
 def config(empresa: dict) -> dict:
-    return {**CONFIG_POR_DEFECTO, **(empresa.get("recordatorios") or {})}
+    cfg = {**CONFIG_POR_DEFECTO, **(empresa.get("recordatorios") or {})}
+    cfg["automatico"] = bool(cfg["activo"] and cfg["automatico"])
+    cfg["whatsapp"] = bool(cfg["whatsapp"] or cfg["automatico"])
+    return cfg
 
 
 def numero_de_la_duena(empresa: dict) -> str:
@@ -144,9 +150,31 @@ def texto_de_manana(citas: list[dict], zona: str) -> tuple[str, str] | None:
                     f"{'Escríbele' if len(faltan) == 1 else 'Escríbeles'} o llama hoy.")
 
 
+def whatsapp_de_hoy(citas: list[dict], esperan: list[dict], zona: str, nombre: str) -> str:
+    """v3.27: la lista de la mañana con los números para tocar y llamar, y quién ya dijo que viene."""
+    lineas = [f"Buenos días{', ' + nombre if nombre else ''} ☀️"]
+    if citas:
+        lineas += ["", f"Hoy tienes {_citas(len(citas))}:"]
+        faltan = 0
+        for c in citas:
+            respuesta = avisos.estado_avisos(c)["respuesta"]
+            numero = f" 👉 {reglas.etiqueta_contacto(c['paciente_telefono'])}" if c.get("paciente_telefono") else ""
+            como = {"asistira": "✅ viene", "reprogramar": "🔁 quiere cambiarla" + numero}.get(respuesta)
+            faltan += como is None
+            lineas.append(f"• {_hora(c, zona)} {c['paciente_nombre']}{', ' + c['sede'] if c.get('sede') else ''}: {como or 'falta confirmar' + numero}")
+        if faltan:
+            lineas += ["", "Llama a los que faltan: toca el número." if faltan > 1 else "Llama a quien falta: toca el número."]
+    if esperan:
+        lineas += ["", "Esperan que les escribas o llames:"]
+        lineas += [f"• {i['nombre']}{' 👉 ' + reglas.etiqueta_contacto(i['numero']) if i['es_telefono'] else ''}" for i in esperan[:MAXIMO_CITAS]]
+    return "\n".join(lineas)
+
+
 # ------------------------------------------------------------------ qué recordar en esta vuelta
-def recordar(almacen, empresa: dict, ahora: datetime, zona: str) -> list[tuple[str, str]]:
-    """[(título, texto)] que tocan ahora. Cada uno sale una sola vez (queda anotado en el almacén)."""
+def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | None = None) -> list[tuple[str, str]]:
+    """[(título, texto)] que tocan ahora. Cada uno sale una sola vez (queda anotado en el almacén).
+
+    En `largos` deja, por título, el texto completo para WhatsApp cuando es distinto al de la notificación."""
     cfg = config(empresa)
     hora = avisos._local(ahora, zona).time()
     if not cfg["activo"] or not HORARIO[0] <= hora <= NOCHE[1]:
@@ -160,6 +188,8 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str) -> list[tuple[s
         citas = [c for c in p["citas"] if c["fin"] > ahora]
         if (t := texto_del_dia(citas, esperan, zona)) and almacen.es_nuevo(eid, f"recordar:hoy:{hoy}", ahora):
             salida.append(t)
+            if largos is not None and cfg["automatico"]:
+                largos[t[0]] = whatsapp_de_hoy(citas, esperan, zona, avisos.primer_nombre(empresa.get("dueno_nombre") or "") if empresa.get("dueno_nombre") else "")
             for i in esperan:  # ya van en el resumen: no se repiten uno por uno en esta vuelta
                 almacen.es_nuevo(eid, clave(i), ahora)
 
@@ -169,9 +199,21 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str) -> list[tuple[s
         if tarde:
             salida.append(texto_sin_escribir(tarde, ahora))
 
-    if NOCHE[0] <= hora <= NOCHE[1]:
+    if NOCHE[0] <= hora <= NOCHE[1] and not cfg["automatico"]:  # v3.27: en automático va la lista de la mañana
         desde, hasta = reglas.rango_del_dia(hoy + timedelta(days=1), zona)
         citas = [c for c in almacen.citas(eid, desde, hasta) if c["estado"] in VIVAS]
         if (t := texto_de_manana(citas, zona)) and almacen.es_nuevo(eid, f"recordar:manana:{hoy}", ahora):
             salida.append(t)
     return salida
+
+
+def sin_saber_si_vinieron(almacen, empresa: dict, ahora: datetime, zona: str) -> list[dict]:
+    """v3.27: las citas de hoy y de ayer que ya pasaron y nadie dijo si el paciente vino. Se preguntan una sola vez."""
+    if not config(empresa)["automatico"] or not PREGUNTA[0] <= avisos._local(ahora, zona).time() <= PREGUNTA[1]:
+        return []
+    antes = (empresa.get("pregunta_duena") or {}).get("fecha")
+    if antes and reglas.dia_local(datetime.fromisoformat(antes), zona) == reglas.dia_local(ahora, zona):
+        return []  # una sola pregunta por noche: la que recién terminó va en la de mañana
+    return [c for c in almacen.citas(empresa["id"], ahora - timedelta(hours=36), ahora - timedelta(minutes=90))
+            if c["fin"] <= ahora - timedelta(minutes=90) and avisos.cuenta_como_confirmada(c)
+            and almacen.es_nuevo(empresa["id"], f"vino:{c['id']}:{c['inicio'].isoformat()}", ahora)]

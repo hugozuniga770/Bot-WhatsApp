@@ -779,6 +779,9 @@ METODOS_PAGO = ("efectivo", "qr", "transferencia", "otro")
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
+_NOMBRE_MES = ("", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+
+
 def texto_horario(agenda: dict) -> str:
     """v3.8.2: el horario semanal de la agenda (pestaña Horario del panel del negocio), en palabras.
 
@@ -793,6 +796,11 @@ def texto_horario(agenda: dict) -> str:
     sin = [DIAS[d] for d in range(7) if d not in por_dia]
     if lineas and sin:
         lineas.append(f"- No atiende: {', '.join(sin)}.")
+    if cerrados := (agenda or {}).get("cerrados"):
+        lineas.append(f"- Ningún año atiende: {', '.join(f'{int(d[3:])} de {_NOMBRE_MES[int(d[:2])]}' for d in cerrados)}. No anotes citas esos días.")
+    if cupos(agenda) > 1:
+        lineas.append(f"- Pueden venir hasta {cupos(agenda)} pacientes a la misma hora y esperan su turno: no digas que una hora está ocupada "
+                      "ni propongas otro consultorio por falta de lugar.")
     return "\n".join(lineas)
 ROLES = {"dueno": "Dueña o dueño", "asistente": "Asistente"}
 DURACION_POR_DEFECTO = 30
@@ -880,6 +888,38 @@ def choques(inicio: datetime, fin: datetime, citas: list[dict], salvo_id=None) -
             and se_superponen(inicio, fin, c["inicio"], c["fin"])]
 
 
+def sin_lugar(inicio: datetime, fin: datetime, citas: list[dict], agenda: dict, salvo_id=None) -> list[dict]:
+    """v3.28: las citas que llenan ese horario, o [] si todavía entra una más.
+
+    `agenda["cupos"]` dice cuántos pacientes pueden venir a la vez (1 si no se dijo): esperan su turno en la sala."""
+    ocupan = choques(inicio, fin, citas, salvo_id)
+    a_la_vez = max((sum(o["inicio"] <= m < o["fin"] for o in ocupan) for m in [inicio] + [c["inicio"] for c in ocupan if c["inicio"] > inicio]), default=0)
+    return ocupan if ocupan and a_la_vez >= cupos(agenda) else []
+
+
+def cupos(agenda: dict) -> int:
+    return max(1, int((agenda or {}).get("cupos") or 1))
+
+
+def cerrado_siempre(dia: date, agenda: dict) -> dict | None:
+    """v3.28: los días que no se trabaja ningún año (agenda["cerrados"] = ["06-25"])."""
+    return {"desde": dia, "hasta": dia, "motivo": "todos los años"} if f"{dia:%m-%d}" in ((agenda or {}).get("cerrados") or []) else None
+
+
+def leer_dias_del_anio(texto: str) -> list[str] | None:
+    """«25/06, 1/1» -> ["01-01", "06-25"]; None si algo no es un día del año."""
+    dias = set()
+    for parte in re.split(r"[,;\n]", texto or ""):
+        if not parte.strip():
+            continue
+        m = re.fullmatch(r"\s*(\d{1,2})\s*[/-]\s*(\d{1,2})\s*", parte)
+        try:
+            dias.add(f"{date(2024, int(m.group(2)), int(m.group(1))):%m-%d}")  # 2024 es bisiesto: acepta el 29/02
+        except (AttributeError, ValueError):
+            return None
+    return sorted(dias)
+
+
 def errores_de_horario(turnos: list[dict]) -> dict[int, str]:
     """Revisa cada fila del horario semanal: {indice: error}."""
     errores = {}
@@ -922,8 +962,8 @@ def agenda_del_dia(dia: date, agenda: dict, citas: list[dict], bloqueos: list[di
     las citas que ya hubiera.
     """
     del_dia = [c for c in citas if c["inicio"].astimezone(ZoneInfo(zona)).date() == dia and c["estado"] != "cancelada"]
-    bloqueo = esta_bloqueado(dia, bloqueos)
-    libres = [] if bloqueo else [t for t in turnos_del_horario(dia, agenda, zona) if not choques(t["inicio"], t["fin"], del_dia)]
+    bloqueo = esta_bloqueado(dia, bloqueos) or cerrado_siempre(dia, agenda)
+    libres = [] if bloqueo else [t for t in turnos_del_horario(dia, agenda, zona) if not sin_lugar(t["inicio"], t["fin"], del_dia, agenda)]
     items = [{"tipo": "cita", "inicio": c["inicio"], "cita": c} for c in del_dia]
     items += [{"tipo": "libre", "inicio": t["inicio"], "turno": t} for t in libres]
     items.sort(key=lambda x: (x["inicio"], x["tipo"]))

@@ -168,7 +168,8 @@ def test_RF25_el_horario_y_los_bloqueos_se_guardan_desde_el_panel(web, empresa, 
     csrf = _sesion(web, almacen, empresa, ahora)
     web.post("/negocio/horario", data={"csrf": csrf, "duracion": "20", "dia_0": "0", "sede_0": "INCOR", "desde_0": "10:30", "hasta_0": "11:30",
                                        "dia_1": "0", "sede_1": "", "desde_1": "", "hasta_1": ""})
-    assert almacen.empresa(empresa["id"])["agenda"] == {"duracion": 20, "turnos": [{"dia": 0, "sede": "INCOR", "desde": "10:30", "hasta": "11:30"}]}
+    assert almacen.empresa(empresa["id"])["agenda"] == {"duracion": 20, "turnos": [{"dia": 0, "sede": "INCOR", "desde": "10:30", "hasta": "11:30"}],
+                                                        "cupos": 1, "cerrados": []}
     assert web.get(f"/negocio/dia?d={LUNES}").get_data(as_text=True).count("+ Agendar") == 3
     # Al bloquear el lunes, ya no hay turnos libres ese día
     web.post("/negocio/horario/bloqueos", data={"csrf": csrf, "desde": LUNES, "motivo": "Feriado"})

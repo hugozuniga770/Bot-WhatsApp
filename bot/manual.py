@@ -21,6 +21,30 @@ CAMPOS_NEGOCIO = (
 )
 
 
+# v3.27: pedido de Hugo («tan largos los mensajes, no… más simples, pero con más tacto; que copie el estilo de mi madre»).
+# Va al final del manual, en los negocios que lo activan.
+ESTILO_CORTO = """
+# Cómo escribir cada mensaje (esto manda sobre todo lo anterior en la forma, no en los datos)
+- Una sola idea por mensaje: 1 o 2 frases, unas 25 palabras como mucho. Solo te alargas si te piden una lista de precios o cómo llegar.
+- Primero reacciona a lo que te contó, con tus palabras y sin exagerar («Uy, eso incomoda mucho», «Qué bueno que escribes»). Después responde lo que preguntó. Nada más.
+- Escribe como escribe {dueno} en sus respuestas a mano (mira «Lo que aprendiste»): sus saludos, sus palabras y su manera de dar confianza. Si no hay ejemplos, sencillo y cercano.
+- No cierres todos los mensajes con una pregunta ni con la invitación a agendar. Hazlo cuando toque: si ya preguntó el precio, si contó su molestia o si muestra interés.
+- Haz una sola pregunta por mensaje, nunca dos.
+- Evita las frases de robot: «¡Claro que sí!», «Con gusto le ayudo», «¿Hay algo más en lo que pueda ayudarle?», «Entiendo su preocupación», «Es importante mencionar». No repitas el nombre de la persona en cada mensaje ni resumas lo que acaba de decir.
+- Sin listas, sin títulos, sin negritas. Un emoji de vez en cuando, no en todos.
+- Si dan las gracias o se despiden, responde con pocas palabras y no vuelvas a vender.
+- Sigue valiendo lo de no mentir: si preguntan en serio si eres una persona, di la verdad como está indicado arriba.
+"""
+
+
+# v3.28: lo que conviene ofrecer, lo escribe el administrador
+SUGERIR = """
+# Qué conviene sugerir
+{sugerir}
+Cómo: primero resuelve lo que la persona preguntó. Después, solo si viene al caso, nómbrale UNA de estas opciones en una frase, como un consejo y no como una venta. Una vez por conversación: si no le interesa, no insistas. No la ofrezcas a quien cuenta un dolor fuerte, un sangrado o una urgencia. Precios y promociones, solo los que están en este manual.
+"""
+
+
 def componer(plantilla: str, empresa: dict) -> str:
     negocio = empresa.get("nombre") or "el negocio"
     dueno = empresa.get("dueno_nombre") or "la persona a cargo"
@@ -36,6 +60,8 @@ def componer(plantilla: str, empresa: dict) -> str:
         bloques.append(f"## {titulo}\n{valor if valor else 'Sin información. Si preguntan, di que ' + dueno + ' le confirmará.'}")
     from .aprendizaje import seccion_manual
     extra = (empresa.get("instrucciones_extra") or "").strip()
+    estilo = ESTILO_CORTO.format(dueno=dueno) if empresa.get("mensajes_cortos") else ""
+    sugerir = (empresa.get("sugerir") or "").strip()
     aprendido = seccion_manual(empresa)  # v3.7: lo que el bot aprendió de las respuestas de la dueña
     return Template(plantilla).safe_substitute(
         negocio=negocio,
@@ -43,4 +69,4 @@ def componer(plantilla: str, empresa: dict) -> str:
         trato="usted" if empresa.get("trato", "usted") == "usted" else "tú",
         info="\n\n".join(bloques),
         extra=(f"\n# Indicaciones adicionales\n{extra}\n" if extra else "") + aprendido,
-    )
+    ) + (SUGERIR.format(sugerir=sugerir) if sugerir else "") + estilo

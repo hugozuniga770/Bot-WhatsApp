@@ -141,6 +141,10 @@ def config(empresa: dict) -> dict:
     cfg = {**CONFIG_POR_DEFECTO, **(empresa.get("avisos") or {})}
     if not cfg["doctora"]:
         cfg["doctora"] = empresa.get("dueno_nombre") or "la doctora"
+    recordatorios = empresa.get("recordatorios") or {}
+    if recordatorios.get("activo") and recordatorios.get("automatico"):
+        # v3.27: se pregunta la víspera a todos, así en la mañana la dueña ya sabe a quién llamar; y la encuesta, a la hora
+        cfg.update(temprano_hasta="23:59", horas_despues=1)
     return cfg
 
 
@@ -189,6 +193,24 @@ def sede_de(empresa: dict, sede: str) -> dict | None:
         if any(n.casefold() in texto or texto in n.casefold() for n in nombres if n):
             return s
     return None
+
+
+def con_mapa(empresa: dict) -> list[dict]:
+    """Las sedes que tienen enlace de Maps cargado."""
+    return [s for s in leer_sedes(empresa.get("sedes_info", "")) if s["mapa"].startswith("https://")]
+
+
+def texto_ubicacion(sede: dict) -> str:
+    return "\n".join(x for x in (f"📍 {sede['nombre']}", sede["direccion"] if sede["direccion"] != sede["nombre"] else "",
+                                 sede["indicaciones"], sede["mapa"]) if x)
+
+
+_PIDE_UBICACION = re.compile(r"\bubicacion(?:es)?\b|\bdirecci?on(?:es)?\b|\bdonde (?:es|esta|estan|queda|quedan|atiende|atienden|se encuentra|se encuentran|se ubica|se ubican|los encuentro|es el consultorio)\b"
+                             r"|\bcomo (?:llego|llegar|se llega)\b|\bgoogle maps\b|\bmapa\b|\ben que (?:zona|parte|lugar|calle)\b")
+
+
+def pide_ubicacion(texto: str) -> bool:
+    return bool(_PIDE_UBICACION.search(reglas._plano(texto)))
 
 
 # ------------------------------------------------------------------ cuándo toca cada aviso
@@ -283,7 +305,7 @@ def primer_nombre(nombre: str) -> str:
     return n[0][:1].upper() + n[0][1:]
 
 
-def parametros(tipo: str, cita: dict, empresa: dict, zona: str) -> list[str]:
+def parametros(tipo: str, cita: dict, empresa: dict, zona: str, ahora: datetime | None = None) -> list[str]:
     """Los valores de {{1}}, {{2}}… para la plantilla (y para el mensaje normal)."""
     from . import reservas
 
@@ -301,6 +323,8 @@ def parametros(tipo: str, cita: dict, empresa: dict, zona: str) -> list[str]:
         return [nombre, dia, hora, sede, llegar, mapa]
     if tipo == "dia":
         _, vispera = momento_dia(cita, cfg, zona)
+        if ahora:  # la cita se anotó tarde y el aviso de la víspera sale el mismo día: es «de hoy»
+            vispera = reglas.dia_local(ahora, zona) < reglas.dia_local(cita["inicio"], zona)
         return [nombre, "de mañana" if vispera else "de hoy", hora, sede, llegar, mapa]
     if tipo == "hora":
         return [nombre, hora, sede, llegar, mapa]
@@ -388,6 +412,19 @@ def definicion_meta(tipo: str, cfg: dict) -> dict:
     return {"name": p["nombre"], "language": "es", "category": "UTILITY", "components": componentes}
 
 
+LARGO_PARAMETRO = 900
+
+
+def en_partes(texto: str, largo: int = LARGO_PARAMETRO) -> list[str]:
+    """El texto en partes que entran en un parámetro, cortando entre renglones (así no se parte un paciente en dos)."""
+    partes = [""]
+    for renglon in str(texto or "").split("\n"):
+        if partes[-1].strip() and len(partes[-1]) + 1 + len(renglon) > largo:
+            partes.append("")
+        partes[-1] = f"{partes[-1]}\n{renglon}" if partes[-1] else renglon
+    return partes
+
+
 def limpiar_parametro(valor: str) -> str:
     """Meta no acepta saltos de línea, tabulaciones ni más de 4 espacios seguidos en un parámetro."""
-    return re.sub(r"\s{2,}", " ", str(valor or "").replace("\n", " ").replace("\t", " ")).strip()[:900] or "-"
+    return re.sub(r"\s{2,}", " ", str(valor or "").replace("\n", " ").replace("\t", " ")).strip()[:LARGO_PARAMETRO] or "-"

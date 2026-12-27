@@ -205,6 +205,22 @@ CREATE TABLE IF NOT EXISTS suscripciones (
     datos       JSONB NOT NULL,
     creada      TIMESTAMPTZ NOT NULL
 );
+-- v3.27: lo que cuenta el paciente después de cada cita (encuesta), su historial
+CREATE TABLE IF NOT EXISTS seguimientos (
+    id          SERIAL PRIMARY KEY,
+    empresa_id  INT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    paciente_id INT NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
+    cita_id     INT NOT NULL UNIQUE REFERENCES citas(id) ON DELETE CASCADE,
+    paso        TEXT NOT NULL,
+    asistio     BOOLEAN,
+    nota        SMALLINT CHECK (nota BETWEEN 1 AND 5),
+    comentario  TEXT NOT NULL DEFAULT '',
+    motivo      TEXT NOT NULL DEFAULT '',
+    alerta      BOOLEAN NOT NULL DEFAULT FALSE,
+    creada      TIMESTAMPTZ NOT NULL,
+    actualizada TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS seguimientos_por_paciente ON seguimientos (empresa_id, paciente_id);
 """
 
 CAMPOS_USUARIO = ("id", "empresa_id", "usuario", "nombre", "rol", "clave_hash", "debe_cambiar", "activo",
@@ -223,6 +239,9 @@ EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "re
                       "por_clasificar", "clasificado", "pedido", "pedido_fecha")
 CAMPOS_SOLICITUD = ("id", "empresa_id", "autor", "texto", "urgente", "origen", "estado", "respuesta", "creada", "actualizada")
 CAMPOS_SUSCRIPCION = ("id", "empresa_id", "usuario_id", "endpoint", "datos", "creada")
+CAMPOS_SEGUIMIENTO = ("id", "empresa_id", "paciente_id", "cita_id", "paso", "asistio", "nota", "comentario", "motivo", "alerta",
+                      "creada", "actualizada")
+EDITABLES_SEGUIMIENTO = ("paso", "asistio", "nota", "comentario", "motivo", "alerta")
 LINEAS_EXTRACTO = 12
 ESTADOS_PROXIMOS = ("pendiente_pago", "por_revisar", "confirmada")
 EDITABLES_CITA = ("paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto", "cobrado", "metodo_pago",
@@ -350,6 +369,7 @@ class AlmacenMemoria:
         self._contactos: dict[int, dict] = {}
         self._solicitudes: dict[int, dict] = {}
         self._suscripciones: dict[str, dict] = {}
+        self._seguimientos: dict[int, dict] = {}
 
     # ------------------------------------------------ empresas
     def crear_empresa(self, nombre: str, slug: str, ahora: datetime, datos: dict | None = None) -> dict:
@@ -569,6 +589,7 @@ class AlmacenMemoria:
             del self._pacientes[paciente_id]
             for cid in [cid for cid, c in self._citas.items() if c["paciente_id"] == paciente_id]:
                 del self._citas[cid]
+            self._seguimientos = {i: s for i, s in self._seguimientos.items() if s["paciente_id"] != paciente_id}
             return True
 
     # ------------------------------------------------ agenda: citas
@@ -803,6 +824,44 @@ class AlmacenMemoria:
     def borrar_suscripcion(self, endpoint: str) -> None:
         with self._lock:
             self._suscripciones.pop(endpoint, None)
+
+    # ------------------------------------------------ seguimientos: lo que cuenta el paciente después de la cita (v3.27)
+    def _con_cita(self, s: dict) -> dict:
+        p, c = self._pacientes.get(s["paciente_id"], {}), self._citas.get(s["cita_id"], {})
+        return {**s, "paciente_nombre": p.get("nombre", ""), "inicio": c.get("inicio"), "sede": c.get("sede", ""), "servicio": c.get("servicio", "")}
+
+    def crear_seguimiento(self, empresa_id: int, paciente_id: int, cita_id: int, paso: str, ahora: datetime) -> dict:
+        """Uno por cita: si ya existe, devuelve el que hay."""
+        with self._lock:
+            s = next((s for s in self._seguimientos.values() if s["cita_id"] == cita_id), None)
+            if s is None:
+                id_ = max(self._seguimientos, default=0) + 1
+                s = self._seguimientos[id_] = {"id": id_, "empresa_id": empresa_id, "paciente_id": paciente_id, "cita_id": cita_id,
+                                               "paso": paso, "asistio": None, "nota": None, "comentario": "", "motivo": "",
+                                               "alerta": False, "creada": ahora, "actualizada": ahora}
+            return self._con_cita(s)
+
+    def seguimiento_abierto(self, empresa_id: int, telefono: str, pasos: tuple, desde: datetime) -> dict | None:
+        """La última encuesta sin terminar de quien tiene ese teléfono, si se movió después de `desde`."""
+        with self._lock:
+            suyos = [s for s in self._seguimientos.values() if s["empresa_id"] == empresa_id and s["paso"] in pasos
+                     and s["actualizada"] >= desde and telefono and self._pacientes.get(s["paciente_id"], {}).get("telefono") == telefono]
+            return self._con_cita(max(suyos, key=lambda s: (s["actualizada"], s["id"]))) if suyos else None
+
+    def actualizar_seguimiento(self, empresa_id: int, seguimiento_id: int, cambios: dict, ahora: datetime) -> dict | None:
+        with self._lock:
+            s = self._seguimientos.get(seguimiento_id)
+            if not s or s["empresa_id"] != empresa_id:
+                return None
+            s.update({k: v for k, v in cambios.items() if k in EDITABLES_SEGUIMIENTO}, actualizada=ahora)
+            return self._con_cita(s)
+
+    def seguimientos(self, empresa_id: int, paciente_id: int | None = None, limite: int | None = None) -> list[dict]:
+        """De la cita más nueva a la más vieja, con el nombre del paciente y la fecha de la cita."""
+        with self._lock:
+            suyos = [self._con_cita(s) for s in self._seguimientos.values()
+                     if s["empresa_id"] == empresa_id and (paciente_id is None or s["paciente_id"] == paciente_id)]
+            return sorted(suyos, key=lambda s: (s["inicio"], s["id"]), reverse=True)[:limite]
 
 
 class AlmacenPostgres:
@@ -1331,6 +1390,36 @@ class AlmacenPostgres:
 
     def borrar_suscripcion(self, endpoint: str) -> None:
         self._ejecutar("DELETE FROM suscripciones WHERE endpoint = %s", (endpoint,))
+
+    # ------------------------------------------------ seguimientos (v3.27)
+    _COLUMNAS_SEGUIMIENTO = CAMPOS_SEGUIMIENTO + ("paciente_nombre", "inicio", "sede", "servicio")
+    _SELECT_SEGUIMIENTO = ("SELECT " + ", ".join(f"s.{c}" for c in CAMPOS_SEGUIMIENTO) + ", p.nombre, c.inicio, c.sede, c.servicio "
+                           "FROM seguimientos s JOIN pacientes p ON p.id = s.paciente_id JOIN citas c ON c.id = s.cita_id")
+
+    def crear_seguimiento(self, empresa_id: int, paciente_id: int, cita_id: int, paso: str, ahora: datetime) -> dict:
+        self._ejecutar("INSERT INTO seguimientos (empresa_id, paciente_id, cita_id, paso, creada, actualizada) "
+                       "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (cita_id) DO NOTHING",
+                       (empresa_id, paciente_id, cita_id, paso, ahora, ahora))
+        return dict(zip(self._COLUMNAS_SEGUIMIENTO, self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.cita_id = %s", (cita_id,))))
+
+    def seguimiento_abierto(self, empresa_id: int, telefono: str, pasos: tuple, desde: datetime) -> dict | None:
+        if not telefono:
+            return None
+        fila = self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.empresa_id = %s AND p.telefono = %s AND s.paso = ANY(%s) "
+                         "AND s.actualizada >= %s ORDER BY s.actualizada DESC, s.id DESC LIMIT 1", (empresa_id, telefono, list(pasos), desde))
+        return dict(zip(self._COLUMNAS_SEGUIMIENTO, fila)) if fila else None
+
+    def actualizar_seguimiento(self, empresa_id: int, seguimiento_id: int, cambios: dict, ahora: datetime) -> dict | None:
+        cambios = {k: v for k, v in cambios.items() if k in EDITABLES_SEGUIMIENTO}
+        fila = self._uno(f"UPDATE seguimientos SET {', '.join([f'{k} = %s' for k in cambios] + ['actualizada = %s'])} "
+                         "WHERE empresa_id = %s AND id = %s RETURNING id", (*cambios.values(), ahora, empresa_id, seguimiento_id))
+        return dict(zip(self._COLUMNAS_SEGUIMIENTO, self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.id = %s", fila))) if fila else None
+
+    def seguimientos(self, empresa_id: int, paciente_id: int | None = None, limite: int | None = None) -> list[dict]:
+        donde, params = (" AND s.paciente_id = %s", (empresa_id, paciente_id)) if paciente_id is not None else ("", (empresa_id,))
+        filas = self._todos(self._SELECT_SEGUIMIENTO + " WHERE s.empresa_id = %s" + donde + " ORDER BY c.inicio DESC, s.id DESC LIMIT %s",
+                            (*params, limite))
+        return [dict(zip(self._COLUMNAS_SEGUIMIENTO, f)) for f in filas]
 
 
 def crear_almacen(config):

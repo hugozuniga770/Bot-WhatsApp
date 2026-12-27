@@ -164,7 +164,7 @@ def _guardar_cita(almacen, empresa: dict, form, ahora: datetime, zona: str, cita
 
     if inicio and "duracion" not in errores:
         fin = inicio + timedelta(minutes=duracion)
-        ocupadas = reglas.choques(inicio, fin, almacen.citas(eid, inicio, fin), salvo_id=cita["id"] if cita else None)
+        ocupadas = reglas.sin_lugar(inicio, fin, almacen.citas(eid, inicio, fin), empresa.get("agenda") or {}, salvo_id=cita["id"] if cita else None)
         if ocupadas:
             o = ocupadas[0]
             errores["hora"] = (f"Ese horario ya está ocupado por {o['paciente_nombre']} "
@@ -182,12 +182,12 @@ def _guardar_cita(almacen, empresa: dict, form, ahora: datetime, zona: str, cita
     return almacen.crear_cita(eid, {**valores, "estado": "confirmada", "origen": "panel"}, ahora), {}
 
 
-def cambiar_estado(almacen, empresa_id: int, cita: dict, estado: str, form, ahora: datetime):
+def cambiar_estado(almacen, empresa_id: int, cita: dict, estado: str, form, ahora: datetime, sin_dinero: bool = False):
     """(cita, errores). Al marcar 'Atendida' se anota cuánto se cobró y cómo (para las cuentas)."""
     if estado not in reglas.ESTADOS_CITA:
         return None, {"estado": "Estado desconocido."}
     cambios, errores = {"estado": estado}, {}
-    if estado == "atendida":
+    if estado == "atendida" and not sin_dinero:  # v3.28: quien no ve dinero la marca sin monto; lo anota la dueña
         cobrado = _numero(form.get("cobrado", ""), "cobrado", errores, "Cobrado")
         metodo = form.get("metodo_pago", "")
         if cobrado is None and "cobrado" not in errores:
@@ -196,7 +196,8 @@ def cambiar_estado(almacen, empresa_id: int, cita: dict, estado: str, form, ahor
             errores["metodo_pago"] = "Elige cómo pagó."
         cambios.update(cobrado=cobrado, metodo_pago=metodo)
     elif estado == "confirmada":
-        ocupadas = reglas.choques(cita["inicio"], cita["fin"], almacen.citas(empresa_id, cita["inicio"], cita["fin"]), salvo_id=cita["id"])
+        agenda = (almacen.empresa(empresa_id) or {}).get("agenda") or {}
+        ocupadas = reglas.sin_lugar(cita["inicio"], cita["fin"], almacen.citas(empresa_id, cita["inicio"], cita["fin"]), agenda, salvo_id=cita["id"])
         if ocupadas:
             errores["estado"] = f"No se puede volver a confirmar: ese horario ya lo tiene {ocupadas[0]['paciente_nombre']}."
     if errores:
@@ -227,9 +228,18 @@ def leer_horario(form) -> tuple[dict, dict]:
             raise ValueError
     except ValueError:
         duracion, errores["duracion"] = reglas.DURACION_POR_DEFECTO, "La duración del turno va de 5 a 240 minutos."
+    try:
+        cupos = int(form.get("cupos", "") or 1)
+        if not 1 <= cupos <= 30:
+            raise ValueError
+    except ValueError:
+        cupos, errores["cupos"] = 1, "Los pacientes a la misma hora van de 1 a 30."
+    cerrados = reglas.leer_dias_del_anio(form.get("cerrados", ""))
+    if cerrados is None:
+        cerrados, errores["cerrados"] = [], "Escribe cada día así: 25/06, separados por comas."
     if not errores:  # con errores no se ordena, para que cada error quede en su fila del formulario
         turnos.sort(key=lambda t: (t["dia"], reglas.leer_hora(t["desde"])))
-    return {"duracion": duracion, "turnos": turnos}, errores
+    return {"duracion": duracion, "turnos": turnos, "cupos": cupos, "cerrados": cerrados}, errores
 
 
 # ------------------------------------------------------------------ v3.15: pedidos del bot en la agenda
@@ -240,6 +250,14 @@ ACTIVAS = (POR_CONFIRMAR, "pendiente_pago", "por_revisar", "confirmada")
 def _es_numero_de_prueba(telefono: str) -> bool:
     """59100000000 y parecidos (los del simulador del panel) no van a la agenda."""
     return len(telefono) < 10 or len(set(telefono[3:])) <= 1
+
+
+def dia_pedido(pedido: dict, desde: date) -> date | None:
+    """El día que pidió: el que calculó Claude o el que se lee de sus palabras."""
+    try:
+        return date.fromisoformat(pedido.get("fecha") or "")
+    except ValueError:
+        return reglas.fecha_de_preferencia(pedido.get("preferencia") or "", desde)[0]
 
 
 def _cuando(empresa: dict, pedido: dict, desde: date, ahora: datetime, zona: str) -> tuple[datetime, bool]:

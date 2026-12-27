@@ -1,0 +1,56 @@
+"""v3.28: enciende una sola vez, al publicar, lo que Hugo pidió para un negocio («enciéndelo tú de una vez», 27/12/2026).
+
+Cada tanda se aplica una vez y queda anotada en la empresa (campo «encendidos»): si después se apaga algo en /panel,
+no se vuelve a encender. Lo que ya estaba escrito a mano (qué sugerir, el enlace de Google, los cupos) no se pisa.
+Los demás negocios no se tocan.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+
+from . import avisos, coexistencia, pendientes, reglas
+
+log = logging.getLogger("bot.encendido")
+
+SENTIRSE_UNICA = "59175013150"  # el WhatsApp público del negocio
+TANDA = "v3.28"
+CUPOS = 6
+CERRADO = "06-25"
+SUGERIR = ("Tratamientos faciales a quien pregunta por su piel, su rostro, arrugas, manchas o verse mejor: limpieza facial profunda, "
+           "peeling, bótox, hilos tensores o bioestimuladores de colágeno, el que mejor combine con lo que cuenta. "
+           "La doctora la evalúa primero y le dice cuál le conviene.")
+
+
+def _numero_sirve(empresa: dict) -> bool:
+    """Si hay a quién escribirle: el número de la dueña, y que no sea el del propio negocio."""
+    del_negocio = {reglas.normalizar_numero(str(n or "")) for n in (empresa.get("whatsapp_redes"), coexistencia.config_de(empresa).get("numero"))}
+    numero = pendientes.numero_de_la_duena(empresa)
+    return bool(numero) and numero not in del_negocio
+
+
+def encender(almacen, ahora: datetime) -> list[int]:
+    """Los ids de los negocios a los que se les encendió esta tanda ahora."""
+    hechos = []
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or TANDA in (e.get("encendidos") or []):
+            continue
+        automatico = _numero_sirve(e)
+        agenda = e.get("agenda") or {}
+        almacen.actualizar_empresa(e["id"], {
+            "encendidos": [*(e.get("encendidos") or []), TANDA],
+            "recordatorios": {**(e.get("recordatorios") or {}), "activo": True, "automatico": automatico},
+            "avisos": {**(e.get("avisos") or {}), "activo": True},
+            "mensajes_cortos": True, "ubicacion_boton": True, "asistente_sin_dinero": True,
+            "sugerir": e.get("sugerir") or SUGERIR,
+            "agenda": {**agenda, "cupos": max(CUPOS, int(agenda.get("cupos") or 1)), "cerrados": sorted({*(agenda.get("cerrados") or []), CERRADO})},
+        }, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "Se encendió lo de la v3.28 a pedido del administrador: " + (
+            "encuesta y todo automático, " if automatico else "(falta el WhatsApp personal de la dueña para «Todo automático») ")
+            + "mensajes cortos, ubicación con mapa, 6 pacientes por horario, 25/06 cerrado y asistente sin dinero.", ahora)
+        estados = (e.get("avisos_plantillas") or {}).get("estados") or {}
+        log.info("Encendido %s en la empresa %s: automatico=%s avisos_antes=%s plantillas_encendidas=%s sedes_con_mapa=%s turnos=%s plantillas=%s",
+                 TANDA, e["id"], automatico, bool((e.get("avisos") or {}).get("activo")), bool((e.get("avisos") or {}).get("plantillas")),
+                 len(avisos.con_mapa(e)), len(agenda.get("turnos") or []), estados)
+        hechos.append(e["id"])
+    return hechos

@@ -1,0 +1,33 @@
+{% extends "negocio/_base.html" %}
+{% from "negocio/_opinion.html" import opinion %}
+{% block titulo %}Opiniones · {{ g.empresa.nombre }}{% endblock %}
+{% block contenido %}
+<h1>Opiniones</h1>
+{% if puntuacion.cuantos %}
+<section class="caja puntuacion" aria-label="Puntuación">
+  <p class="grande"><strong>{{ ('%.1f' % puntuacion.promedio).replace('.', ',') }}</strong> <span>de 5</span></p>
+  <p class="suave">{{ puntuacion.cuantos }} {{ 'paciente puso' if puntuacion.cuantos == 1 else 'pacientes pusieron' }} nota después de su cita.</p>
+  <ul class="barras">
+    {% for nota, n in puntuacion.por_nota %}
+    <li><span>{{ nota }} ★</span><progress max="{{ puntuacion.cuantos }}" value="{{ n }}" aria-label="{{ n }} con {{ nota }}"></progress><span>{{ n }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% else %}
+<p class="suave">Todavía nadie puso nota. El bot la pide solo, una hora después de cada cita.</p>
+{% endif %}
+{% if google %}<p><a href="{{ google }}" target="_blank" rel="noopener noreferrer">Abrir la ficha en Google</a></p>{% endif %}
+
+{% if opiniones %}
+<section class="seccion" aria-labelledby="t-contaron">
+  <h2 id="t-contaron">Lo que contaron</h2>
+  <ul class="opiniones">
+    {% for s in opiniones %}
+    <li><a href="{{ url_for('negocio.paciente', pid=s.paciente_id) }}"><strong>{{ s.paciente_nombre }}</strong></a>
+      <span class="suave chico">{{ s.inicio | dia_local | fecha }}{% if s.sede %} · {{ s.sede }}{% endif %}</span>
+      {{ opinion(s) }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}
