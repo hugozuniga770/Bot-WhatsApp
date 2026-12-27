@@ -141,6 +141,8 @@ def responder(seguimiento: dict, texto: str, nombre: str, doctora: str, google: 
     if paso == "asistio":
         fue = leer_asistio(texto)
         if fue is None:
+            if hay_molestia(texto) and not seguimiento.get("alerta"):  # no dijo si fue, pero algo le pasa: que ella lo sepa
+                return Paso({"comentario": _sumar(seguimiento.get("comentario") or "", texto)}, alerta=True, seguir=True)
             return None
         largo = texto if _cuenta_algo(texto) else ""  # «Sí, y ya me siento mejor» ya cuenta algo
         if not fue:
@@ -152,7 +154,7 @@ def responder(seguimiento: dict, texto: str, nombre: str, doctora: str, google: 
                     TEXTOS["nota_molestia" if molestia else "nota"].format(**datos), alerta=molestia)
     if paso == "nota":
         nota = leer_nota(texto)
-        if "?" in texto and nota is None:
+        if "?" in texto and nota is None and not hay_molestia(texto):
             return Paso({"paso": "fin"}, seguir=True)
         cambios, contado = {"nota": nota}, seguimiento.get("comentario") or ""
         if nota is None or _cuenta_algo(texto):
@@ -173,6 +175,9 @@ def responder(seguimiento: dict, texto: str, nombre: str, doctora: str, google: 
     if paso == "motivo":
         return Paso({"motivo": texto[:LARGO_TEXTO], "paso": "fin"}, seguir=True)
     if paso == "proxima":
+        if hay_molestia(texto):
+            return Paso({"comentario": _sumar(seguimiento.get("comentario") or "", texto), "paso": "fin"},
+                        TEXTOS["fin_alerta"].format(**datos), alerta=True)
         return Paso({"paso": "fin"}, seguir=True)
     return None
 
@@ -198,6 +203,7 @@ def puntuacion(seguimientos: list[dict]) -> dict:
 # ------------------------------------------------------------------ «¿vinieron?», a la dueña
 _SI = re.compile(r"\b(?:s+i+|vino|vinieron|asistio|asistieron|llego|llegaron)\b")
 _NO = re.compile(r"\b(?:no|falto|faltaron|cancelo|cancelaron|tampoco|nadie|ninguno|ninguna|menos|excepto)\b")
+_DUDA = re.compile(r"\bno (?:lo |la |me )?(?:se|recuerdo|acuerdo|sabria)\b|\bno estoy segur\w+\b|\bni idea\b|\b(?:quiza|quizas|tal vez)\b")
 _SOLO = re.compile(r"\b(?:solo|solamente|unicamente)\b")
 _TODOS = re.compile(r"\b(?:tod[oa]s|los dos|las dos|ambos|ambas|los tres|las tres)\b")
 
@@ -214,6 +220,11 @@ def _nombra(parte: str, cita: dict, citas: list[dict]) -> bool:
     return len(iguales) == 1 or bool(set(nombre[1:]) & palabras)
 
 
+def duda(texto: str) -> bool:
+    """«no sé», «no recuerdo»: no es un «no»."""
+    return bool(_DUDA.search(reglas._plano(texto)))
+
+
 def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
     """Lo que respondió la dueña a «¿vinieron?»: {id de la cita: vino}. None si no se entiende.
 
@@ -223,9 +234,12 @@ def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
     if not plano or len(plano.split()) > 30:
         return None
     partes = [p.strip() for p in re.split(r",|\by\b|\bpero\b|\bni\b", plano) if p.strip()]
-    dicho, sin_valor, solo = {}, [], False
+    dicho, sin_valor, solo, dudosos = {}, [], False, []
     for parte in partes:
         nombrados = [c["id"] for c in citas if _nombra(parte, c, citas)]
+        if _DUDA.search(parte):  # «Ana sí, Luis no sé»: a Luis no se lo marca
+            dudosos, sin_valor = dudosos + sin_valor + nombrados, []
+            continue
         valor = False if _NO.search(parte) else True if _SI.search(parte) else None
         if nombrados and valor is not False and _SOLO.search(parte):
             valor = solo = True
@@ -239,9 +253,9 @@ def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
     if dicho:
         if solo or not any(dicho.values()) or _TODOS.search(plano):
             resto = not solo and not re.search(r"\b(?:nadie|ninguno|ninguna)\b", plano)
-            dicho = {**{c["id"]: resto for c in citas}, **dicho}
+            dicho = {**{c["id"]: resto for c in citas if c["id"] not in dudosos}, **dicho}
         return dicho
-    if len(plano.split()) > 6:
+    if len(plano.split()) > 6 or _DUDA.search(plano):
         return None
     if _NO.search(plano) and re.search(r"\bs+i+\b", plano):
         return None

@@ -152,7 +152,7 @@ def guardar_recordatorios(eid):
     del_negocio = {n for n in (reglas.normalizar_numero(str(x or "")) for x in (empresa.get("whatsapp_redes"), config_de(empresa).get("numero"))) if n}
     if numero and not 8 <= len(numero) <= 15:
         flash("Escribe el WhatsApp con código de país, por ejemplo 591 70000000.", "error")
-    elif f.get("whatsapp") == "1" and (numero or empresa.get("dueno_numero")) in del_negocio:
+    elif "1" in (f.get("whatsapp"), f.get("automatico")) and (numero or empresa.get("dueno_numero")) in del_negocio:
         flash("Ese es el WhatsApp del negocio: no puede escribirse a sí mismo. Pon el número personal de la dueña.", "error")
     elif (google := f.get("google", "").strip()) and not Q.enlace_google_valido(google):
         flash("Ese no parece un enlace de reseñas de Google. Cópialo de la ficha del negocio en Google, empieza con https://g.page/ o https://maps.app.goo.gl/.", "error")

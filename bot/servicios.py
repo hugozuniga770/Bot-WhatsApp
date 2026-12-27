@@ -595,7 +595,7 @@ class Servicios:
                 return None
             cambios = {**paso.cambios, "alerta": True} if paso.alerta else paso.cambios
             nuevo = self._almacen.actualizar_seguimiento(eid, s["id"], cambios, ahora)
-            if s["paso"] == "asistio":
+            if s["paso"] == "asistio" and nuevo["asistio"] is not None:
                 self._marcar_asistencia(empresa, s["cita_id"], nuevo["asistio"], "El paciente", ahora)
             if paso.alerta:
                 self._alertar(empresa, nuevo, msg.numero, ahora)
@@ -646,6 +646,9 @@ class Servicios:
             self._whatsapp(empresa).enviar_texto(msg.numero, f"¿Quién no vino? Respóndeme, por ejemplo, «{citas[-1]['paciente_nombre'].split()[0]} no».")
             return ASISTENCIA
         if not dicho:
+            if citas and encuesta.duda(msg.texto):
+                self._whatsapp(empresa).enviar_texto(msg.numero, "No pasa nada, lo dejo sin marcar.")
+                return ASISTENCIA
             return None
         quien = empresa.get("dueno_nombre") or "La dueña"
         for c in citas:

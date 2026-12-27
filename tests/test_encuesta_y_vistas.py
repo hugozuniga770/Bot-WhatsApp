@@ -201,6 +201,33 @@ def test_RF96_una_molestia_corta_junto_a_la_nota_tambien_avisa(almacen, servicio
     assert s["nota"] == 5 and s["comentario"] == texto and s["alerta"] is True and texto in a_la_duena(whatsapp)[0]
 
 
+@pytest.mark.parametrize("antes", [(), ("si",), ("si", "5"), ("si", "5", "mucho mejor")])
+def test_RF96_una_molestia_en_forma_de_pregunta_siempre_le_llega_a_la_duena(almacen, servicios, whatsapp, auto, mensaje, antes):
+    c, _ = con_encuesta(almacen)
+    almacen.agenda_contacto(1, ANA, "Ana paciente", True, bo("2026-11-07 12:00"))  # con ella el bot no conversa
+    for i, texto in enumerate((*antes, "Tengo fiebre, ¿es normal?")):
+        servicios.atender(auto, mensaje(texto, numero=ANA), bo("2026-11-07 17:00") + timedelta(minutes=i))
+    [aviso] = a_la_duena(whatsapp)
+    assert "Llama hoy a Ana Paz" in aviso and "Tengo fiebre" in aviso
+    assert almacen.cita(1, c["id"])["estado"] == ("atendida" if antes else "confirmada")  # si no dijo que fue, no se inventa
+
+
+def test_RF98_no_se_no_es_un_no(almacen, servicios, whatsapp, auto, mensaje):
+    c = cita(almacen, bo("2026-11-07 15:00"))
+    servicios.enviar_recordatorios(auto, bo("2026-11-07 21:00"))
+    assert servicios.atender(almacen.empresa(1), mensaje("no sé", numero=DUENO), bo("2026-11-07 21:05")) == ASISTENCIA
+    assert almacen.cita(1, c["id"])["estado"] == "confirmada" and "sin marcar" in a_la_duena(whatsapp)[-1]
+    servicios.atender(almacen.empresa(1), mensaje("sí", numero=DUENO), bo("2026-11-07 21:10"))
+    assert almacen.cita(1, c["id"])["estado"] == "atendida"
+
+
+def test_RF98_lo_automatico_tampoco_acepta_el_numero_del_propio_negocio(admin, almacen, empresa, ahora):
+    almacen.actualizar_empresa(1, {"whatsapp_redes": "59170000077"}, ahora)
+    admin, csrf = admin
+    admin.post("/panel/empresas/1/recordatorios", data={"csrf": csrf, "activo": "1", "automatico": "1", "numero": "59170000077"})
+    assert not almacen.empresa(1).get("recordatorios")
+
+
 def test_RF96_si_la_cita_se_mueve_la_encuesta_vieja_no_vale_y_despues_se_pregunta_de_nuevo(almacen, servicios, whatsapp, auto, mensaje):
     c, _ = con_encuesta(almacen)
     nuevo = bo("2026-11-08 15:00")
@@ -323,7 +350,8 @@ def test_RF98_si_dice_que_no_todos_vinieron_pregunta_quien(almacen, servicios, w
     ("sí", {1: True, 2: True}), ("si los dos", {1: True, 2: True}), ("ninguno", {1: False, 2: False}), ("Luis no", {1: True, 2: False}),
     ("todos menos Luis", {1: True, 2: False}), ("Ana sí, Luis no", {1: True, 2: False}), ("Ana y Luis no", {1: False, 2: False}),
     ("solo vino Ana", {1: True, 2: False}), ("solo Ana", {1: True, 2: False}), ("Ana sí", {1: True}), ("no todos", {}),
-    ("no vinieron los dos", {}), ("no todos, Luis no", {1: True, 2: False}), ("vinieron todos, Ana sí", {1: True, 2: True}), ("¿Qué citas tengo mañana?", None), ("ok", None)])
+    ("no vinieron los dos", {}), ("no todos, Luis no", {1: True, 2: False}), ("no sé", None), ("no estoy segura", None),
+    ("Ana sí, Luis no sé", {1: True}), ("Luis no, Ana no recuerdo", {2: False}), ("vinieron todos, Ana sí", {1: True, 2: True}), ("¿Qué citas tengo mañana?", None), ("ok", None)])
 def test_RF98_entiende_como_responde_la_duena(texto, esperado):
     assert Q.leer_vinieron(texto, [{"id": 1, "paciente_nombre": "Ana Paz"}, {"id": 2, "paciente_nombre": "Luis Rojas"}]) == esperado
 
