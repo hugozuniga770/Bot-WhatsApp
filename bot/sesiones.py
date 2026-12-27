@@ -37,6 +37,7 @@ Responde SOLO un JSON, sin explicación: {"responde": true, "pacientes": [{"n": 
 - "cobrado": lo que cobró hoy, en bolivianos. "debe": lo que le quedó debiendo. "pago": efectivo, qr, transferencia u otro.
 - "nota": una indicación para el paciente, si la da. Copia sus palabras.
 - Lo que no dijo va en null. Nunca calcules ni supongas un número que no escribió.
+- Si no nombra a nadie, habla del paciente marcado «última pregunta», siempre que haya uno solo así.
 - Si no se sabe de qué paciente habla, no lo incluyas.
 - Si el mensaje trata de otra cosa, responde {"responde": false, "pacientes": []}."""
 
@@ -75,8 +76,9 @@ def parece_respuesta(texto: str) -> bool:
     return bool(_PARECE.search(reglas._plano(texto)))
 
 
-def para_leer(texto: str, seguimientos: list[dict]) -> str:
-    lista = "\n".join(f"{i}. {s['paciente_nombre']}" for i, s in enumerate(seguimientos, 1))
+def para_leer(texto: str, seguimientos: list[dict], ultimas: list[int] | None = None) -> str:
+    """`ultimas`: las citas de la última pregunta, para saber de quién habla si no lo nombra."""
+    lista = "\n".join(f"{i}. {s['paciente_nombre']}{' (última pregunta)' if s.get('cita_id') in (ultimas or []) else ''}" for i, s in enumerate(seguimientos, 1))
     return f"Pacientes de hoy:\n{lista}\n\nMensaje de la doctora:\n<<<{texto[:1500]}>>>"
 
 
@@ -205,17 +207,18 @@ def texto_cuentas(titulo: str, c: dict) -> str | None:
     return "\n".join(lineas)
 
 
-def resumenes(almacen, empresa: dict, ahora: datetime, zona: str) -> list[str]:
-    """El de hoy, de noche, y el de la semana, el domingo. Cada uno sale una sola vez."""
+def resumenes(almacen, empresa: dict, ahora: datetime, zona: str) -> list[tuple[str, str]]:
+    """[(clave, texto)]: el de hoy, de noche, y el de la semana, el domingo. Los que ya se entregaron (`cuentas_enviadas`) no salen de nuevo."""
     if not pendientes.config(empresa)["sesiones"]:
         return []
+    ya = empresa.get("cuentas_enviadas") or []
     hora, hoy, salida = avisos._local(ahora, zona).time(), reglas.dia_local(ahora, zona), []
     if SEMANA[0] <= hora <= SEMANA[1] and hoy.weekday() == 6:
         desde, _ = reglas.rango_del_dia(hoy - timedelta(days=6), zona)
-        if (t := texto_cuentas("📊 Esta semana", cuentas(almacen, empresa, desde, ahora))) and almacen.es_nuevo(empresa["id"], f"cuentas:semana:{hoy}", ahora):
-            salida.append(t)
+        if f"semana:{hoy}" not in ya and (t := texto_cuentas("📊 Esta semana", cuentas(almacen, empresa, desde, ahora))):
+            salida.append((f"semana:{hoy}", t))
     if CIERRE[0] <= hora <= CIERRE[1]:
         desde, hasta = reglas.rango_del_dia(hoy, zona)
-        if (t := texto_cuentas("🌙 Hoy", cuentas(almacen, empresa, desde, hasta))) and almacen.es_nuevo(empresa["id"], f"cuentas:dia:{hoy}", ahora):
-            salida.append(t)
+        if f"dia:{hoy}" not in ya and (t := texto_cuentas("🌙 Hoy", cuentas(almacen, empresa, desde, hasta))):
+            salida.append((f"dia:{hoy}", t))
     return salida

@@ -3,7 +3,7 @@
 - Responsable: Hugo Zúñiga
 - Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.32
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
-- Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 643 pruebas.
+- Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 648 pruebas.
 - Estado al 27/12/2026 (noche): la **v3.31** le da a la página web del negocio las horas libres de la agenda, para reservar con calendario, y reconoce a cada paciente por su enlace personal, sin contraseña (BOT-RF-111 y 112, C-59). Se activa poniendo la página web en el panel. 622 pruebas.
 - Estado al 27/12/2026 (tarde): la **v3.30** entiende audios en los negocios que cargan su clave de Groq (plan gratis): el bot contesta lo que dijo el paciente, y la dueña puede contar sesiones y cobro hablando (BOT-RF-110, C-58). Sin clave, todo sigue igual. 603 pruebas.
 - Estado al 27/12/2026 (mediodía): la **v3.29** le pregunta a la dueña, después de cada cita, cuántas sesiones faltan, cada cuánto y cuánto cobró; con eso invita al paciente cuando ya le toca y le manda las cuentas de la noche y de la semana (BOT-RF-107 a 109, C-57). 591 pruebas.

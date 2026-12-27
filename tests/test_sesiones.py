@@ -140,16 +140,16 @@ def test_RF109_de_noche_manda_las_cuentas_por_consultorio_una_vez(almacen, servi
         almacen.actualizar_seguimiento(1, seguimiento(almacen, c)["id"], {"preguntado": bo("2026-11-07 21:00"), "saldo": 100 if tel == ANA else None}, bo("2026-11-07 21:00"))
     cita(almacen, bo("2026-11-07 20:00"), nombre="Paz Gil", telefono="59170000014", estado="no_asistio")
     servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 22:20"))
-    servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 22:35"))
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 22:35"))
     [texto] = [t for t in a_la_duena(whatsapp) if t.startswith("🌙")]
     assert texto.split("\n") == ["🌙 Hoy: vinieron 3 pacientes.", "No vino: Paz Gil.", "Entró Bs 1.450,50: Top Center Bs 1.250,50, Incor Bs 200.",
                                  "Falta anotar cuánto cobraste a Eva Sol.", "Te debe: Ana Paz Bs 100."]
-    servicios.enviar_recordatorios(con_sesiones, bo("2026-11-08 18:10"))  # domingo
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-08 18:10"))  # domingo
     assert "📊 Esta semana: vinieron 3 pacientes." in a_la_duena(whatsapp)[-1]
 
 
 def test_RF109_un_dia_sin_citas_no_manda_nada(almacen, con_sesiones):
-    assert N.resumenes(almacen, con_sesiones, bo("2026-11-08 22:20"), ZONA) == []
+    assert N.resumenes(almacen, almacen.empresa(1), bo("2026-11-08 22:20"), ZONA) == []
 
 
 def test_RF107_la_ficha_muestra_el_plan_y_el_asistente_no_ve_la_deuda(app, almacen, con_sesiones, ahora):
@@ -234,3 +234,31 @@ def test_RF108_los_planes_son_la_ultima_visita_de_cada_paciente(almacen_contrato
     visita(ana, 50, faltan=6, cada_dias=30)
     [plan] = a.planes(e)
     assert plan["paciente_nombre"] == "Ana" and plan["faltan"] == 5
+
+
+def test_RF109_si_whatsapp_no_acepta_las_cuentas_se_prueban_de_nuevo(almacen, servicios, con_sesiones, whatsapp, monkeypatch):
+    c = vino(almacen, bo("2026-11-07 15:00"))
+    almacen.actualizar_seguimiento(1, seguimiento(almacen, c)["id"], {"preguntado": bo("2026-11-07 17:30")}, bo("2026-11-07 17:30"))
+    with monkeypatch.context() as m:
+        m.setattr(whatsapp, "enviar_texto", lambda *a: Envio(False, 131042, "pago"))
+        servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 22:20"))
+    for hora in ("22:35", "22:50"):
+        servicios.enviar_recordatorios(almacen.empresa(1), bo(f"2026-11-07 {hora}"))
+    assert sum(t.startswith("🌙 Hoy") for t in a_la_duena(whatsapp)) == 1
+
+
+def test_RF107_dos_visitas_juntas_descuentan_dos_sesiones(almacen, servicios, con_sesiones):
+    primera, ayer, hoy = (vino(almacen, bo(f"2026-11-0{d} 15:00")) for d in (5, 6, 7))
+    almacen.actualizar_seguimiento(1, seguimiento(almacen, primera)["id"], {"faltan": 5, "cada_dias": 1, "preguntado": bo("2026-11-05 18:00")}, bo("2026-11-05 18:00"))
+    servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 17:30"))
+    assert [seguimiento(almacen, c)["faltan"] for c in (ayer, hoy)] == [4, 3]
+
+
+def test_RF107_si_no_nombra_a_nadie_se_sabe_por_quien_se_pregunto(almacen, servicios, asistente, con_sesiones, mensaje):
+    vino(almacen, bo("2026-11-07 13:00"))
+    servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 15:30"))
+    luis = vino(almacen, bo("2026-11-07 15:00"), nombre="Luis Rojas", telefono=LUIS)
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 17:30"))
+    asistente.respuestas = [dice({"n": 2, "sesiones": 5, "cada_dias": 7, "cobrado": 250})]
+    servicios.atender(almacen.empresa(1), mensaje("5 más, cada semana, 250", numero=DUENO), bo("2026-11-07 18:00"))
+    assert "1. Ana Paz\n2. Luis Rojas (última pregunta)\n" in asistente.historiales[-1][-1]["content"] and almacen.cita(1, luis["id"])["cobrado"] == 250

@@ -596,7 +596,8 @@ class Servicios:
             planes = {}
             for s in nuevos:
                 cambios = planes[s["id"]] = {}
-                plan = next((a for a in self._almacen.seguimientos(eid, s["paciente_id"]) if a["inicio"] < s["inicio"] and a["faltan"] is not None), None)
+                visitas = ({**a, **planes.get(a["id"], {})} for a in self._almacen.seguimientos(eid, s["paciente_id"]))  # con lo de esta misma tanda
+                plan = next((a for a in visitas if a["inicio"] < s["inicio"] and a["faltan"] is not None), None)
                 if plan and plan["faltan"] and s["faltan"] is None:  # venía de un plan: esta fue una de esas sesiones
                     cambios.update(faltan=plan["faltan"] - 1, cada_dias=plan["cada_dias"])
             texto = sesiones.texto_pregunta([{**s, **planes[s["id"]]} for s in nuevos], self._zona)
@@ -605,7 +606,7 @@ class Servicios:
                     self._almacen.actualizar_seguimiento(eid, s["id"], {**planes[s["id"]], "preguntado": ahora}, ahora)
                 self._almacen.actualizar_empresa(eid, {"pregunta_sesiones_fallo": None, "pregunta_sesiones": {
                     "citas": ([i for i in antes if i in listas] + sin_contestar + [s["cita_id"] for s in nuevos])[-sesiones.MAXIMO:],
-                    "fecha": ahora.isoformat(), "listas": listas if antes else []}}, ahora)
+                    "ultimas": [s["cita_id"] for s in nuevos], "fecha": ahora.isoformat(), "listas": listas if antes else []}}, ahora)
                 hechos.append(("Sesiones y cobro", texto))
             else:
                 self._almacen.actualizar_empresa(eid, {"pregunta_sesiones_fallo": ahora.isoformat()}, ahora)
@@ -618,9 +619,11 @@ class Servicios:
                 # con «proxima», el día que conteste queda anotado y le llega a la dueña
                 self._almacen.actualizar_seguimiento(eid, s["id"], {"avisado": ahora, "paso": "proxima"}, ahora)
             hechos.append(("Ya le toca", s["paciente_nombre"]))
-        for texto in sesiones.resumenes(self._almacen, empresa, ahora, self._zona):
-            self._escribir_a_la_duena(empresa, texto, ahora)
-            hechos.append(("Cuentas", texto))
+        for clave, texto in sesiones.resumenes(self._almacen, empresa, ahora, self._zona):
+            if self._escribir_a_la_duena(empresa, texto, ahora):  # si no salió, se prueba en la vuelta siguiente
+                ya = self._almacen.empresa(eid).get("cuentas_enviadas") or []
+                self._almacen.actualizar_empresa(eid, {"cuentas_enviadas": [*ya, clave][-6:]}, ahora)
+                hechos.append(("Cuentas", texto))
         return hechos
 
     @staticmethod
@@ -647,7 +650,7 @@ class Servicios:
         whatsapp = self._whatsapp(empresa)
         leidos: list[dict] | None = []
         try:
-            r = self._economica(empresa).responder([{"role": "user", "content": sesiones.para_leer(msg.texto, lista)}], extra_sistema=sesiones.SISTEMA)
+            r = self._economica(empresa).responder([{"role": "user", "content": sesiones.para_leer(msg.texto, lista, empresa["pregunta_sesiones"].get("ultimas"))}], extra_sistema=sesiones.SISTEMA)
             self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), r.entrada, r.salida, getattr(r, "costo", None))
             leidos = sesiones.leer(r.texto, len(lista))
         except Exception:

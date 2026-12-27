@@ -98,3 +98,11 @@ def test_RF114_se_editan_en_el_panel(admin, almacen, empresa):
     web, csrf = admin
     web.post("/panel/empresas/1/atencion", data={"csrf": csrf, "consejos": " láser :  no  sol \nesto no vale\n"})
     assert almacen.empresa(1)["consejos"] == "láser: no sol" and "láser: no sol" in web.get("/panel/empresas/1").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("hora,vale", [("17:00", True), ("23:00", False)])
+def test_RF113_la_hora_de_la_acompanante_tiene_que_estar_en_el_horario(almacen, servicios, asistente, empresa, mensaje, hora, vale):
+    ahora = bo("2026-11-07 10:00")
+    almacen.actualizar_empresa(1, {"agenda": {"duracion": 30, "turnos": LUNES}}, ahora)
+    ana, sofia = pedir(servicios, almacen, asistente, mensaje, ahora, acompanantes=[{"nombre": "Sofía", "hora": hora}])
+    assert avisos.cuenta_como_confirmada(ana) and avisos.cuenta_como_confirmada(sofia) is vale
