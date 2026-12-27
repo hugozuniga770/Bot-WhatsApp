@@ -5,7 +5,7 @@ saberlo, cada tanto sale un saludo fijo a alguien que espera: si Meta lo rechaza
 
     {"activo": bool, "desde": iso, "prueba": {"numero", "id", "fecha", "rechazada"} | None,
      "rechazados": [números a los que Meta no entregó en este descanso],
-     "esperando": {número: {"envios": [[método, argumentos, opciones]], "msg": {…} | None, "tipos", "fotos", "videos", "paciente"}}}
+     "esperando": {número: {"envios": [[método, argumentos, opciones]], "msg": {…} | None, "tipos", "fotos", "videos", "paciente", "intentos"}}}
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from .reglas import MensajeEntrante
 
 SIN_PAGO = 131042
 VENTANA = timedelta(hours=24)            # después, WhatsApp ya no deja contestar con un mensaje normal
+INTENTOS = 3                             # veces que se repite un envío que falla por otra cosa (sin conexión, por ejemplo)
 ENTRE_PRUEBAS = timedelta(minutes=10)
 SIN_RECHAZO = timedelta(minutes=2)       # Meta rechaza en segundos: si en este rato no lo hizo, el saludo salió
 ENVIOS = ("enviar_texto", "enviar_botones", "enviar_enlace", "enviar_imagen")
@@ -41,7 +42,7 @@ def es_libre(d: dict, numero: str, historial: list[dict]) -> bool:
 
 
 def nueva() -> dict:
-    return {"envios": [], "msg": None, "tipos": [], "fotos": [], "videos": [], "paciente": False}
+    return {"envios": [], "msg": None, "tipos": [], "fotos": [], "videos": [], "paciente": False, "intentos": 0}
 
 
 def con_mensaje(espera: dict | None, msg: MensajeEntrante, rafaga: dict) -> dict:

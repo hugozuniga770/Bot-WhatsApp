@@ -166,3 +166,56 @@ def test_RF116_se_enciende_solo_para_sentirse_unica(almacen, empresa, ahora):
     almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA}, ahora)
     encender(almacen, ahora)
     assert almacen.empresa(1)["descansar"] is True
+
+
+def _falla_al_repetir(wa, codigo):
+    """Desde ahora solo sale el saludo de prueba; lo demás falla en el momento con ese código."""
+    def enviar(numero, texto):
+        wa.enviados.append((numero, texto))
+        return Envio(True, id=wa.ultimo_id) if texto in descanso.SALUDO.values() else Envio(False, codigo, "falló")
+    wa.enviar_texto = enviar
+
+
+def test_RF116_si_al_repetir_no_hay_conexion_queda_en_la_fila_hasta_tres_veces(dormido, wa, almacen, mensaje, ahora):
+    primera = wa.enviados[0]
+    dormido.escribe(mensaje("Hola", numero=OTRO))
+    prueba, normal = wa.ultimo_id, wa.enviar_texto
+    _falla_al_repetir(wa, None)
+    dormido.registrar_entrega(almacen.empresa(1), prueba, ahora)
+    d = dormido.estado()
+    assert not d["activo"] and d["esperando"][CLIENTE]["envios"] and d["esperando"][CLIENTE]["intentos"] == 1
+    wa.enviar_texto = normal
+    dormido.revisar_descanso(almacen.empresa(1), ahora + 15 * MIN)
+    assert wa.enviados[-1] == primera and not dormido.estado()["esperando"]
+
+
+def test_RF116_si_sigue_fallando_se_rinde_y_avisa(dormido, wa, almacen, mensaje, ahora):
+    dormido.escribe(mensaje("Hola", numero=OTRO))
+    prueba = wa.ultimo_id
+    _falla_al_repetir(wa, None)
+    dormido.registrar_entrega(almacen.empresa(1), prueba, ahora)
+    for vuelta in (1, 2):
+        dormido.revisar_descanso(almacen.empresa(1), ahora + vuelta * 15 * MIN)
+    assert not dormido.estado()["esperando"] and any("No se pudo mandar" in e["detalle"] for e in almacen.eventos(1, 20))
+
+
+def test_RF116_si_al_repetir_vuelve_el_rechazo_no_gasta_en_claude(dormido, wa, asistente, almacen, mensaje, ahora):
+    dormido.escribe(mensaje("¿Y dónde es?"))
+    prueba = wa.ultimo_id
+    _falla_al_repetir(wa, 131042)
+    dormido.registrar_entrega(almacen.empresa(1), prueba, ahora)
+    d = dormido.estado()
+    assert d["activo"] and len(d["esperando"][CLIENTE]["envios"]) == 1 and d["esperando"][CLIENTE]["msg"]["texto"] == "¿Y dónde es?"
+    assert len(asistente.historiales) == 1
+
+
+def test_RF116_a_quien_la_duena_marco_como_familia_mientras_esperaba_no_le_escribe(dormido, wa, almacen, mensaje, ahora):
+    dormido.escribe(mensaje("Hola", numero=OTRO))
+    prueba, antes = wa.ultimo_id, len(wa.enviados)
+    for numero in (CLIENTE, OTRO):
+        almacen.actualizar_contacto(1, almacen.contacto_por_numero(1, numero)["id"], {"etapa": "familia", "etapa_manual": True})
+    dormido.falla()
+    dormido.revisar_descanso(almacen.empresa(1), ahora + 15 * MIN)
+    assert len(wa.enviados) == antes  # ni el saludo de prueba
+    dormido.registrar_entrega(almacen.empresa(1), prueba, ahora)
+    assert len(wa.enviados) == antes and not dormido.estado()["esperando"]

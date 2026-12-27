@@ -3,7 +3,7 @@
 - Responsable: Hugo Zúñiga
 - Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.34
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
-- Estado al 27/12/2026 (19:30): con la **v3.34**, si WhatsApp deja de entregar por falta de pago (código 131042), el bot descansa: no llama a Claude, prueba cada rato con un saludo fijo y, cuando Meta vuelve a entregar, contesta a quienes quedaron esperando (BOT-RF-116, C-62, D-55). Se elige por negocio. 675 pruebas.
+- Estado al 27/12/2026 (19:30): con la **v3.34**, si WhatsApp deja de entregar por falta de pago (código 131042), el bot descansa: no llama a Claude, prueba cada rato con un saludo fijo y, cuando Meta vuelve a entregar, contesta a quienes quedaron esperando (BOT-RF-116, C-62, D-55). Se elige por negocio. 679 pruebas.
 - Estado al 27/12/2026 (18:30): la **v3.33** ve y oye los videos de WhatsApp en los negocios con clave de Groq: Claude recibe tres imágenes del video y lo que se dice en él (BOT-RF-115, C-61). Sin clave, todo sigue igual. 659 pruebas.
 - Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 648 pruebas.
 - Estado al 27/12/2026 (noche): la **v3.31** le da a la página web del negocio las horas libres de la agenda, para reservar con calendario, y reconoce a cada paciente por su enlace personal, sin contraseña (BOT-RF-111 y 112, C-59). Se activa poniendo la página web en el panel. 622 pruebas.

@@ -307,8 +307,9 @@ class Servicios:
                 if self._dejar_en_espera(empresa, msg, rafaga, tarjeta, ahora):
                     return DESCANSO
                 if previo := self._sacar_de_espera(eid, msg.numero, ahora):  # ya se entrega y seguía en la fila: todo junto
-                    self._repetir_envios(empresa, msg.numero, previo, ahora)
                     rafaga = descanso.con_mensaje(previo, msg, rafaga)
+                    if not self._repetir_envios(empresa, msg.numero, rafaga, ahora):
+                        return DESCANSO
             return self._responder(empresa, msg, rafaga, tarjeta, canal, ahora)
 
     def _responder(self, empresa: dict, msg: MensajeEntrante, rafaga: dict, tarjeta: dict | None, canal: str, ahora: datetime) -> str:
@@ -1620,6 +1621,13 @@ class Servicios:
         ultimo = self._almacen.ultimo_del_cliente(eid, numero)
         return bool(ultimo) and ahora - ultimo < descanso.VENTANA
 
+    def _lo_atiende_el_bot(self, empresa: dict, numero: str) -> bool:
+        """Mientras esperaba, la dueña pudo marcarlo como familia o proveedor, o guardarlo en sus contactos."""
+        tarjeta = self._almacen.contacto_por_numero(empresa["id"], numero) or {}
+        return not (numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
+                    or tarjeta.get("etapa_manual") and tarjeta.get("etapa") in clientes.ETAPAS_SIN_BOT
+                    or tarjeta.get("en_agenda") and empresa.get("estado") != "revision")
+
     def _probar_entrega(self, eid: int, ahora: datetime) -> None:
         """Manda un saludo fijo a alguien que espera, o da por bueno el anterior si Meta no lo rechazó."""
         with self._lock_de(eid, "descanso"):
@@ -1631,7 +1639,7 @@ class Servicios:
             if not volvio:
                 if not descanso.toca_probar(d["prueba"], ahora):
                     return
-                numero = descanso.a_quien_probar(d, lambda n: self._se_le_puede_escribir(eid, n, ahora))
+                numero = descanso.a_quien_probar(d, lambda n: self._lo_atiende_el_bot(empresa, n) and self._se_le_puede_escribir(eid, n, ahora))
                 if not numero:
                     return
                 envio = self._whatsapp(empresa).enviar_texto(numero, descanso.SALUDO[reglas.trato(empresa)])
@@ -1684,11 +1692,29 @@ class Servicios:
             self._ponerse_al_dia(eid, ahora)
         return descanso.descansa(self._almacen.empresa(eid))
 
-    def _repetir_envios(self, empresa: dict, numero: str, espera: dict, ahora: datetime) -> None:
-        """Lo que Claude ya había contestado y no llegó sale tal cual, sin volver a gastar."""
-        whatsapp = self._whatsapp_de(empresa, numero, ahora)
-        for metodo, args, opciones in espera["envios"]:
-            getattr(whatsapp, metodo)(numero, *args, **opciones)
+    def _repetir_envios(self, empresa: dict, numero: str, espera: dict, ahora: datetime) -> bool:
+        """Lo que Claude ya había contestado y no llegó sale tal cual, sin volver a gastar. False: algo falló y vuelve a la fila."""
+        eid, whatsapp = empresa["id"], self._whatsapp_de(empresa, numero, ahora)
+        for i, (metodo, args, opciones) in enumerate(espera["envios"]):
+            envio = getattr(whatsapp, metodo)(numero, *args, **opciones)
+            if envio:
+                continue
+            sin_pago = envio.codigo == descanso.SIN_PAGO  # ese ya volvió a la fila, en `_empezar_descanso`
+            intentos = espera.get("intentos", 0) + (not sin_pago)
+            if intentos >= descanso.INTENTOS:
+                self._almacen.registrar_evento(eid, "derivado", f"No se pudo mandar una respuesta a {reglas.etiqueta_contacto(numero)}: "
+                                               "escríbele tú desde el celular.", ahora)
+                return True
+            self._devolver_a_la_fila(eid, numero, {**espera, "envios": espera["envios"][i + sin_pago:], "intentos": intentos}, ahora)
+            return False
+        return True
+
+    def _devolver_a_la_fila(self, eid: int, numero: str, espera: dict, ahora: datetime) -> None:
+        with self._lock_de(eid, "descanso"):
+            d = descanso.estado(self._almacen.empresa(eid))
+            ya = d["esperando"].get(numero) or descanso.nueva()
+            d["esperando"][numero] = {**espera, "envios": ya["envios"] + espera["envios"]}
+            self._guardar_descanso(eid, d, ahora)
 
     def _ponerse_al_dia(self, eid: int, ahora: datetime) -> None:
         """Contesta, uno por uno, a los que quedaron esperando. Si Meta vuelve a rechazar, los demás siguen en la fila."""
@@ -1700,12 +1726,15 @@ class Servicios:
                 espera = self._sacar_de_espera(eid, numero, ahora)
                 if not espera:
                     continue  # ya se le contestó
+                if not self._lo_atiende_el_bot(empresa, numero):
+                    continue
                 if not self._se_le_puede_escribir(eid, numero, ahora):
                     self._almacen.registrar_evento(eid, "derivado", f"{reglas.etiqueta_contacto(numero)} quedó sin respuesta y ya pasaron 24 horas: "
                                                    "escríbele tú desde el celular.", ahora)
                     continue
                 try:
-                    self._repetir_envios(empresa, numero, espera, ahora)
+                    if not self._repetir_envios(empresa, numero, espera, ahora):
+                        continue
                     if espera["msg"] and not reglas.esta_pausado(self._almacen.pausado_hasta(eid, numero), ahora):
                         self._responder(empresa, MensajeEntrante(**espera["msg"]), espera, self._almacen.contacto_por_numero(eid, numero), "whatsapp", ahora)
                 except Exception:
