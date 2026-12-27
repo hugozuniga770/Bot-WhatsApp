@@ -10,7 +10,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='estilos.css') }}">
+  <link rel="manifest" href="{{ url_for('webhook.manifiesto', cual='negocio' if request.path.startswith('/negocio') else 'panel') }}">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='icono-192.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icono-192.png') }}">
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  {% block cabeza %}{% endblock %}
 </head>
 <body>
   {% block barra %}

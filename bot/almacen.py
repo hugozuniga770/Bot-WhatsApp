@@ -182,6 +182,29 @@ ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido TEXT NOT NULL DEFAULT '';
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido_fecha TIMESTAMPTZ;
 -- v3.8.5: lo que costó cada día en USD, calculado con el precio del modelo de cada llamada
 ALTER TABLE uso ADD COLUMN IF NOT EXISTS costo NUMERIC(14, 6) NOT NULL DEFAULT 0;
+-- v3.26: lo que cada negocio le pide a quien administra el bot
+CREATE TABLE IF NOT EXISTS solicitudes (
+    id          SERIAL PRIMARY KEY,
+    empresa_id  INT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
+    autor       TEXT NOT NULL DEFAULT '',
+    texto       TEXT NOT NULL,
+    urgente     BOOLEAN NOT NULL DEFAULT FALSE,
+    origen      TEXT NOT NULL DEFAULT 'panel',
+    estado      TEXT NOT NULL DEFAULT 'nueva',
+    respuesta   TEXT NOT NULL DEFAULT '',
+    creada      TIMESTAMPTZ NOT NULL,
+    actualizada TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS solicitudes_por_empresa ON solicitudes (empresa_id, id DESC);
+-- v3.26: celulares que reciben notificaciones del panel (sin usuario ni empresa: los del administrador)
+CREATE TABLE IF NOT EXISTS suscripciones (
+    id          SERIAL PRIMARY KEY,
+    empresa_id  INT REFERENCES empresas(id) ON DELETE CASCADE,
+    usuario_id  INT REFERENCES usuarios(id) ON DELETE CASCADE,
+    endpoint    TEXT UNIQUE NOT NULL,
+    datos       JSONB NOT NULL,
+    creada      TIMESTAMPTZ NOT NULL
+);
 """
 
 CAMPOS_USUARIO = ("id", "empresa_id", "usuario", "nombre", "rol", "clave_hash", "debe_cambiar", "activo",
@@ -198,6 +221,8 @@ CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nom
                    "pedido", "pedido_fecha")
 EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto",
                       "por_clasificar", "clasificado", "pedido", "pedido_fecha")
+CAMPOS_SOLICITUD = ("id", "empresa_id", "autor", "texto", "urgente", "origen", "estado", "respuesta", "creada", "actualizada")
+CAMPOS_SUSCRIPCION = ("id", "empresa_id", "usuario_id", "endpoint", "datos", "creada")
 LINEAS_EXTRACTO = 12
 ESTADOS_PROXIMOS = ("pendiente_pago", "por_revisar", "confirmada")
 EDITABLES_CITA = ("paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto", "cobrado", "metodo_pago",
@@ -323,6 +348,8 @@ class AlmacenMemoria:
         self._citas: dict[int, dict] = {}
         self._bloqueos: dict[int, dict] = {}
         self._contactos: dict[int, dict] = {}
+        self._solicitudes: dict[int, dict] = {}
+        self._suscripciones: dict[str, dict] = {}
 
     # ------------------------------------------------ empresas
     def crear_empresa(self, nombre: str, slug: str, ahora: datetime, datos: dict | None = None) -> dict:
@@ -727,6 +754,49 @@ class AlmacenMemoria:
                 elif cita["estado"] in ESTADOS_PROXIMOS and cita["inicio"] > ahora:
                     fila["proximas"] += 1
             return cuenta
+
+    # ------------------------------------------------ solicitudes y notificaciones (v3.26)
+    def crear_solicitud(self, empresa_id: int, autor: str, texto: str, urgente: bool, origen: str, ahora: datetime) -> dict:
+        with self._lock:
+            id_ = max(self._solicitudes, default=0) + 1
+            self._solicitudes[id_] = {"id": id_, "empresa_id": empresa_id, "autor": autor, "texto": texto, "urgente": bool(urgente),
+                                      "origen": origen, "estado": "nueva", "respuesta": "", "creada": ahora, "actualizada": ahora}
+            return dict(self._solicitudes[id_])
+
+    def solicitud(self, solicitud_id: int) -> dict | None:
+        with self._lock:
+            s = self._solicitudes.get(solicitud_id)
+            return dict(s) if s else None
+
+    def solicitudes(self, empresa_id: int | None = None, limite: int = 100) -> list[dict]:
+        """Las de un negocio, o las de todos (`None`, para el administrador), de la más nueva a la más vieja."""
+        with self._lock:
+            propias = [dict(s) for s in self._solicitudes.values() if empresa_id is None or s["empresa_id"] == empresa_id]
+            return sorted(propias, key=lambda s: s["id"], reverse=True)[:limite]
+
+    def actualizar_solicitud(self, solicitud_id: int, estado: str, respuesta: str, ahora: datetime) -> dict | None:
+        with self._lock:
+            s = self._solicitudes.get(solicitud_id)
+            if not s:
+                return None
+            s.update(estado=estado, respuesta=respuesta, actualizada=ahora)
+            return dict(s)
+
+    def guardar_suscripcion(self, empresa_id: int | None, usuario_id: int | None, endpoint: str, datos: dict, ahora: datetime) -> None:
+        with self._lock:
+            id_ = self._suscripciones.get(endpoint, {}).get("id") or max((s["id"] for s in self._suscripciones.values()), default=0) + 1
+            self._suscripciones[endpoint] = {"id": id_, "empresa_id": empresa_id, "usuario_id": usuario_id, "endpoint": endpoint,
+                                             "datos": copy.deepcopy(datos), "creada": ahora}
+
+    def suscripciones(self, empresa_id: int | None) -> list[dict]:
+        """Los celulares de los usuarios activos de un negocio, o los del administrador (`None`)."""
+        with self._lock:
+            return [copy.deepcopy(s) for s in self._suscripciones.values() if s["empresa_id"] == empresa_id
+                    and (empresa_id is None or (self._usuarios.get(s["usuario_id"]) or {}).get("activo"))]
+
+    def borrar_suscripcion(self, endpoint: str) -> None:
+        with self._lock:
+            self._suscripciones.pop(endpoint, None)
 
 
 class AlmacenPostgres:
@@ -1206,6 +1276,48 @@ class AlmacenPostgres:
             "FROM citas c JOIN pacientes p ON p.id = c.paciente_id WHERE c.empresa_id = %s AND p.telefono <> '' GROUP BY p.telefono",
             (list(ESTADOS_PROXIMOS), ahora, empresa_id))
         return {tel: {"atendidas": a, "proximas": pr} for tel, a, pr in filas}
+
+    # ------------------------------------------------ solicitudes y notificaciones (v3.26)
+    _SELECT_SOLICITUD = "SELECT " + ", ".join(CAMPOS_SOLICITUD) + " FROM solicitudes"
+
+    def crear_solicitud(self, empresa_id: int, autor: str, texto: str, urgente: bool, origen: str, ahora: datetime) -> dict:
+        return dict(zip(CAMPOS_SOLICITUD, self._uno(
+            "INSERT INTO solicitudes (empresa_id, autor, texto, urgente, origen, creada, actualizada) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING " + ", ".join(CAMPOS_SOLICITUD),
+            (empresa_id, autor, texto, bool(urgente), origen, ahora, ahora))))
+
+    def solicitud(self, solicitud_id: int) -> dict | None:
+        fila = self._uno(self._SELECT_SOLICITUD + " WHERE id = %s", (solicitud_id,))
+        return dict(zip(CAMPOS_SOLICITUD, fila)) if fila else None
+
+    def solicitudes(self, empresa_id: int | None = None, limite: int = 100) -> list[dict]:
+        donde, params = (" WHERE empresa_id = %s", (empresa_id,)) if empresa_id is not None else ("", ())
+        filas = self._todos(self._SELECT_SOLICITUD + donde + " ORDER BY id DESC LIMIT %s", (*params, limite))
+        return [dict(zip(CAMPOS_SOLICITUD, f)) for f in filas]
+
+    def actualizar_solicitud(self, solicitud_id: int, estado: str, respuesta: str, ahora: datetime) -> dict | None:
+        fila = self._uno("UPDATE solicitudes SET estado = %s, respuesta = %s, actualizada = %s WHERE id = %s RETURNING "
+                         + ", ".join(CAMPOS_SOLICITUD), (estado, respuesta, ahora, solicitud_id))
+        return dict(zip(CAMPOS_SOLICITUD, fila)) if fila else None
+
+    def guardar_suscripcion(self, empresa_id: int | None, usuario_id: int | None, endpoint: str, datos: dict, ahora: datetime) -> None:
+        from psycopg.types.json import Jsonb
+
+        self._ejecutar("INSERT INTO suscripciones (empresa_id, usuario_id, endpoint, datos, creada) VALUES (%s, %s, %s, %s, %s) "
+                       "ON CONFLICT (endpoint) DO UPDATE SET empresa_id = EXCLUDED.empresa_id, usuario_id = EXCLUDED.usuario_id, "
+                       "datos = EXCLUDED.datos", (empresa_id, usuario_id, endpoint, Jsonb(datos), ahora))
+
+    def suscripciones(self, empresa_id: int | None) -> list[dict]:
+        columnas = ", ".join(f"s.{c}" for c in CAMPOS_SUSCRIPCION)
+        if empresa_id is None:
+            filas = self._todos(f"SELECT {columnas} FROM suscripciones s WHERE s.empresa_id IS NULL ORDER BY s.id")
+        else:
+            filas = self._todos(f"SELECT {columnas} FROM suscripciones s JOIN usuarios u ON u.id = s.usuario_id "
+                                "WHERE s.empresa_id = %s AND u.activo ORDER BY s.id", (empresa_id,))
+        return [dict(zip(CAMPOS_SUSCRIPCION, f)) for f in filas]
+
+    def borrar_suscripcion(self, endpoint: str) -> None:
+        self._ejecutar("DELETE FROM suscripciones WHERE endpoint = %s", (endpoint,))
 
 
 def crear_almacen(config):

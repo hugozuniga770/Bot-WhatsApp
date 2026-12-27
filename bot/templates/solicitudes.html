@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import notificaciones %}
+{% block titulo %}Solicitudes · Bots de WhatsApp{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% endblock %}
+{% block contenido %}
+<p><a href="{{ url_for('panel.inicio') }}">Todas las empresas</a></p>
+<h1>Solicitudes</h1>
+{% if abiertas %}
+<ul class="pendientes">
+  {% for s in abiertas %}
+  <li class="{{ 'urgente' if s.urgente }}"><strong>N.º {{ s.id }} · {{ s.negocio }}</strong> <span class="etiqueta">{{ estados[s.estado] }}</span>{% if s.urgente %} <span class="etiqueta">Urgente</span>{% endif %}
+    <p class="texto-pedido">{{ s.texto }}</p>
+    <p class="suave chico">{{ s.autor }}, {{ hace(s.creada) }}{% if s.origen == 'whatsapp' %}, por WhatsApp{% endif %}</p>
+    <details><summary>Copiar para Claude</summary>
+      <textarea id="copia-{{ s.id }}" readonly rows="3">{{ s.para_claude }}</textarea>
+      <button class="boton" type="button" data-copiar="#copia-{{ s.id }}">Copiar</button></details>
+    <form method="post" action="{{ url_for('panel.cambiar_solicitud', sid=s.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}">
+      <label for="r-{{ s.id }}">Respuesta para el negocio (opcional)</label>
+      <input id="r-{{ s.id }}" name="respuesta" type="text" maxlength="500" value="{{ s.respuesta }}" autocomplete="off">
+      <div class="acciones">
+        {% if s.estado == 'nueva' %}<button class="boton" name="estado" value="en_marcha" type="submit">En marcha</button>{% endif %}
+        <button class="boton principal" name="estado" value="lista" type="submit">Lista</button>
+        <button class="boton texto" name="estado" value="descartada" type="submit">No se hará</button>
+      </div>
+    </form></li>
+  {% endfor %}
+</ul>
+{% else %}<p class="suave">No hay solicitudes por hacer.</p>{% endif %}
+
+{{ notificaciones(clave_push, url_for('panel.notificaciones'), csrf(), 'Te avisa cuando un negocio pide un cambio.') }}
+
+{% if cerradas %}
+<section class="seccion" aria-labelledby="t-cerradas">
+  <h2 id="t-cerradas">Terminadas</h2>
+  <ul class="pendientes">
+    {% for s in cerradas %}
+    <li><strong>N.º {{ s.id }} · {{ s.negocio }}</strong> <span class="etiqueta">{{ estados[s.estado] }}</span>
+      <p class="texto-pedido">{{ s.texto }}</p>{% if s.respuesta %}<p class="texto-pedido">{{ s.respuesta }}</p>{% endif %}
+      <form method="post" action="{{ url_for('panel.cambiar_solicitud', sid=s.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="respuesta" value="{{ s.respuesta }}">
+        <button class="boton texto" name="estado" value="en_marcha" type="submit">Volver a abrir</button></form></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

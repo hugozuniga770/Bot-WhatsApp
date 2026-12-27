@@ -93,6 +93,13 @@ PLANTILLAS = {
         "botones": [],
         "ejemplo": ["Jorge", "Pedido de cita en WhatsApp: Ana (+591 70000000). Prefiere: viernes 18:30.", "Giovanna"],
     },
+    # v3.26: recordatorios para la dueña (paciente que espera, citas de mañana), fuera de las 24 horas
+    "duena": {
+        "nombre": "recordatorio_agenda",
+        "cuerpo": "Hola, {{1}}. Tienes un recordatorio de tu agenda: {{2}} Puedes ver el detalle en tu panel de citas.",
+        "botones": [],
+        "ejemplo": ["Giovanna", "Mañana tienes 3 citas. Falta confirmar: Ana a las 18:30."],
+    },
     # v3.21: aviso técnico para Hugo (por ejemplo, la base de Neon por agotar sus horas gratis)
     "tecnico": {
         "nombre": "aviso_tecnico_bot",

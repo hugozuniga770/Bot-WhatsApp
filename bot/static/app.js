@@ -19,6 +19,9 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  // En el celular las pestañas no entran todas: la actual queda a la vista
+  document.querySelector(".pestanas [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+
   // Confirmar acciones que cambian el estado del bot
   document.querySelectorAll("form[data-confirmar]").forEach((form) => {
     form.addEventListener("submit", (e) => {
