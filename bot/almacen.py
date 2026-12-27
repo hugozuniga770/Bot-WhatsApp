@@ -768,10 +768,12 @@ class AlmacenMemoria:
             s = self._solicitudes.get(solicitud_id)
             return dict(s) if s else None
 
-    def solicitudes(self, empresa_id: int | None = None, limite: int = 100) -> list[dict]:
-        """Las de un negocio, o las de todos (`None`, para el administrador), de la más nueva a la más vieja."""
+    def solicitudes(self, empresa_id: int | None = None, limite: int | None = 100, estados: tuple | None = None) -> list[dict]:
+        """Las de un negocio, o las de todos (`None`, para el administrador), de la más nueva a la más vieja.
+        Con `estados`, solo esas; con `limite=None`, sin tope."""
         with self._lock:
-            propias = [dict(s) for s in self._solicitudes.values() if empresa_id is None or s["empresa_id"] == empresa_id]
+            propias = [dict(s) for s in self._solicitudes.values()
+                       if (empresa_id is None or s["empresa_id"] == empresa_id) and (estados is None or s["estado"] in estados)]
             return sorted(propias, key=lambda s: s["id"], reverse=True)[:limite]
 
     def actualizar_solicitud(self, solicitud_id: int, estado: str, respuesta: str, ahora: datetime) -> dict | None:
@@ -793,6 +795,10 @@ class AlmacenMemoria:
         with self._lock:
             return [copy.deepcopy(s) for s in self._suscripciones.values() if s["empresa_id"] == empresa_id
                     and (empresa_id is None or (self._usuarios.get(s["usuario_id"]) or {}).get("activo"))]
+
+    def suscripcion(self, endpoint: str) -> dict | None:
+        with self._lock:
+            return copy.deepcopy(self._suscripciones.get(endpoint))
 
     def borrar_suscripcion(self, endpoint: str) -> None:
         with self._lock:
@@ -1290,9 +1296,12 @@ class AlmacenPostgres:
         fila = self._uno(self._SELECT_SOLICITUD + " WHERE id = %s", (solicitud_id,))
         return dict(zip(CAMPOS_SOLICITUD, fila)) if fila else None
 
-    def solicitudes(self, empresa_id: int | None = None, limite: int = 100) -> list[dict]:
-        donde, params = (" WHERE empresa_id = %s", (empresa_id,)) if empresa_id is not None else ("", ())
-        filas = self._todos(self._SELECT_SOLICITUD + donde + " ORDER BY id DESC LIMIT %s", (*params, limite))
+    def solicitudes(self, empresa_id: int | None = None, limite: int | None = 100, estados: tuple | None = None) -> list[dict]:
+        filtros = [("empresa_id = %s", empresa_id)] if empresa_id is not None else []
+        if estados is not None:
+            filtros.append(("estado = ANY(%s)", list(estados)))
+        donde = " WHERE " + " AND ".join(f for f, _ in filtros) if filtros else ""
+        filas = self._todos(self._SELECT_SOLICITUD + donde + " ORDER BY id DESC LIMIT %s", (*(v for _, v in filtros), limite))
         return [dict(zip(CAMPOS_SOLICITUD, f)) for f in filas]
 
     def actualizar_solicitud(self, solicitud_id: int, estado: str, respuesta: str, ahora: datetime) -> dict | None:
@@ -1315,6 +1324,10 @@ class AlmacenPostgres:
             filas = self._todos(f"SELECT {columnas} FROM suscripciones s JOIN usuarios u ON u.id = s.usuario_id "
                                 "WHERE s.empresa_id = %s AND u.activo ORDER BY s.id", (empresa_id,))
         return [dict(zip(CAMPOS_SUSCRIPCION, f)) for f in filas]
+
+    def suscripcion(self, endpoint: str) -> dict | None:
+        fila = self._uno(f"SELECT {', '.join(CAMPOS_SUSCRIPCION)} FROM suscripciones WHERE endpoint = %s", (endpoint,))
+        return dict(zip(CAMPOS_SUSCRIPCION, fila)) if fila else None
 
     def borrar_suscripcion(self, endpoint: str) -> None:
         self._ejecutar("DELETE FROM suscripciones WHERE endpoint = %s", (endpoint,))

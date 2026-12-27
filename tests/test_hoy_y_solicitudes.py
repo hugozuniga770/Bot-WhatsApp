@@ -146,6 +146,15 @@ def test_RF90_la_pantalla_muestra_el_pedido_con_su_cita_una_sola_vez(app, almace
     assert "Citas por confirmar" in html and "Luis</strong>" in html
 
 
+def test_RF90_un_pago_por_revisar_no_desaparece_al_dia_siguiente(almacen, activa, ahora):
+    for dias in (-1, 10):
+        p = almacen.crear_paciente(1, f"Pago {dias}", ANA, ahora)
+        inicio = ahora + timedelta(days=dias)
+        almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": inicio, "fin": inicio + timedelta(hours=1), "estado": "por_revisar",
+                               "origen": "bot"}, ahora)
+    assert [c["paciente_nombre"] for c in P.lista(almacen, activa, ahora, ZONA)["pagos"]] == ["Pago -1", "Pago 10"]
+
+
 def test_RF90_apagado_no_cambia_nada_en_el_panel_de_otro_negocio(app, almacen, empresa, ahora):
     web, csrf, destino = entrar(app, almacen, empresa, ahora)
     assert destino == "/negocio/semana"
@@ -250,6 +259,19 @@ def test_RF92_la_duena_activa_y_quita_su_celular(app, almacen, activa, notificad
     assert poner(False).status_code == 200 and almacen.suscripciones(1) == []
 
 
+def test_RF92_dice_de_que_cuenta_es_el_celular_y_no_quita_el_de_otra(app, almacen, activa, celular, ahora):
+    otra, csrf, _ = entrar(app, almacen, activa, ahora)
+    pedir = lambda **x: otra.post("/negocio/notificaciones", json={**x, "suscripcion": celular}, headers={"X-CSRF": csrf}).get_json()  # noqa: E731
+    assert pedir(consultar=True) == {"activa": False}  # es de Rosa, no de Eva
+    pedir(activa=False)
+    assert len(almacen.suscripciones(1)) == 1
+    pedir(activa=True)
+    assert pedir(consultar=True) == {"activa": True} and len(almacen.suscripciones(1)) == 1
+    assert not N.es_de(almacen, celular["endpoint"], None, None)
+    almacen.guardar_suscripcion(None, None, celular["endpoint"], celular, ahora)  # el administrador, en el mismo celular
+    assert N.es_de(almacen, celular["endpoint"], None, None) and pedir(consultar=True) == {"activa": False}
+
+
 def test_RF92_no_le_llega_a_usuarios_desactivados_ni_a_otro_negocio(almacen, servicios, activa, celular, notificador, ahora):
     otra = almacen.crear_empresa("Otra", "otra", ahora)
     assert servicios.notificar(otra, "Hola", "x") == 0 and servicios.notificar(None, "Hola", "x") == 0
@@ -343,6 +365,13 @@ def test_RF93_tambien_por_whatsapp_solo_desde_el_numero_de_la_duena(almacen, ser
     assert len(almacen.solicitudes(1)) == 1
 
 
+def test_RF93_una_solicitud_vieja_no_se_pierde_entre_las_nuevas(admin, almacen, activa, ahora):
+    almacen.crear_solicitud(1, "Rosa", "la más vieja sigue abierta", False, "panel", ahora)
+    for _ in range(210):
+        almacen.actualizar_solicitud(almacen.crear_solicitud(1, "Rosa", "ya hecha", False, "panel", ahora)["id"], "lista", "", ahora)
+    assert "la más vieja sigue abierta" in admin[0].get("/panel/solicitudes").get_data(as_text=True)
+
+
 def test_RF93_leer_el_mensaje():
     assert Q.leer_mensaje(" SOLICITUD - que diga\nesto ") == "que diga\nesto"
     assert Q.leer_mensaje("Solicitud") == "" and Q.leer_mensaje("solicitudes de cita") is None and Q.leer_mensaje("hola") is None
@@ -410,10 +439,14 @@ def test_RF92_RF93_los_dos_almacenes_guardan_igual(almacen_contrato, ahora):
     luego = ahora + timedelta(hours=1)
     s1 = a.actualizar_solicitud(s1["id"], "lista", "hecho", luego)
     assert (s1["estado"], s1["respuesta"], s1["creada"], s1["actualizada"]) == ("lista", "hecho", ahora, luego)
+    assert a.solicitudes(limite=None, estados=Q.ABIERTAS) == [s2] and a.solicitudes(e["id"], None, Q.ABIERTAS) == []
+    assert a.solicitudes(limite=1, estados=("lista",)) == [s1]
     assert a.solicitud(999) is None and a.actualizar_solicitud(999, "lista", "", ahora) is None
     u = a.crear_usuario(e["id"], "rosa", "Rosa", "dueno", "hash", ahora)
     a.guardar_suscripcion(e["id"], u["id"], "https://x/1", {"endpoint": "https://x/1"}, ahora)
     a.guardar_suscripcion(None, None, "https://x/2", {"endpoint": "https://x/2"}, ahora)
+    assert N.es_de(a, "https://x/1", e["id"], u["id"]) and N.es_de(a, "https://x/2", None, None)
+    assert not N.es_de(a, "https://x/1", None, None) and a.suscripcion("https://x/9") is None
     assert [s["endpoint"] for s in a.suscripciones(e["id"])] == ["https://x/1"] and a.suscripciones(otra["id"]) == []
     assert [s["endpoint"] for s in a.suscripciones(None)] == ["https://x/2"]
     a.guardar_suscripcion(None, None, "https://x/1", {"endpoint": "https://x/1"}, ahora)  # el mismo celular, ahora del admin
