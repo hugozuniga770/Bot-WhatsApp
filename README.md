@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.27
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.28
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (mañana): la **v3.28** atiende como pidió Hugo: si preguntan dónde están, siempre va la ubicación con un botón que abre Maps; pueden venir varios pacientes a la misma hora; hay días que no se trabaja ningún año; el administrador escribe qué conviene sugerir, y quien tiene rol Asistente puede no ver dinero (BOT-RF-101 a 105, C-55). Todo se elige por negocio. 545 pruebas.
 - Estado al 27/12/2026 (madrugada): la **v3.27** hace que la dueña no tenga que tocar nada (pedido de Hugo): una hora después de cada cita el bot le pregunta al paciente si fue, su nota y cómo se siente; marca la cita y guarda su historial solo. A la dueña le llega por WhatsApp la lista de hoy con los números de quienes faltan confirmar, a quién llamar y, de noche, una sola pregunta por los que no contestaron. También suma mensajes más cortos con el estilo de la dueña y casillas para esconder pestañas. Todo viene apagado y se enciende por negocio (BOT-RF-96 a 100, C-54, D-54). 517 pruebas.
 - Estado al 27/12/2026: la **v3.26** suma, en cada negocio donde se active, la pantalla «Hoy» (a quién escribirle, qué citas confirmar), los recordatorios a la dueña y «Pedir un cambio», que le llega a Hugo como solicitud. Los avisos salen como notificación del panel en el celular, sin pasar por Meta. Todos los negocios ven cuántos dólares y días de crédito les quedan y eligen entre Sonnet y Haiku; Opus ya no se ofrece (BOT-RF-90 a 95, C-52, C-53, D-53). 416 pruebas.
 - Estado al 21/12/2026: el 17/12 la base de Neon agotó sus 100 horas gratis del mes y el bot dejó de responder (los avisos consultaban la base cada minuto y no la dejaban dormir). Los datos se pasaron a un proyecto nuevo de Neon. La **v3.21** junta las tareas de fondo cada 15 minutos para que la base duerma y avisa a Hugo por WhatsApp cuando Neon pasa las 95 horas del mes (BOT-RF-83, C-47). La **v3.23** cierra cada respuesta de Messenger, Instagram y TikTok con «Escríbenos aquí y seguimos tu conversación 👉 wa.me/…» (BOT-RF-87, C-49). La **v3.24** suma la página pública de Hugo Zuniga Automatizaciones en /automatizaciones, con su política de privacidad, para la verificación del negocio en Meta (BOT-RF-88, C-50). La **v3.25** no responde mensajes que Meta entrega más de 24 horas tarde y, si Meta avisa después que un aviso a una copia (Jorge, Hugo) no llegó, lo manda con la plantilla aviso_para_equipo (BOT-RF-89, C-51). 353 pruebas.
@@ -120,6 +121,11 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-98 | **Todo a la dueña por WhatsApp**: cada mañana, las citas de hoy con quién confirmó y el número de quien falta; cada cita nueva, con cómo le fue la última vez; de noche, una sola pregunta («¿vinieron?») por los que no contestaron, que ella responde con «sí» o «Luis no» |
 | BOT-RF-99 | **Mensajes cortos**, por negocio: una idea por mensaje, con las palabras de la dueña y sin frases de robot |
 | BOT-RF-100 | **Qué ve cada negocio**: el administrador marca las pestañas de su panel. Una escondida no aparece en el menú ni se abre con su dirección |
+| BOT-RF-101 | **Ubicación con botón**: si preguntan dónde están, el bot manda el consultorio con su dirección, cómo llegar y el botón «Abrir en Maps» (o todos, si no eligió). Si Claude contesta sin el enlace, se manda igual |
+| BOT-RF-102 | **Varios pacientes a la misma hora**: en Horario se dice cuántos entran; el turno sigue libre hasta llegar a ese número y el bot no dice que está ocupado |
+| BOT-RF-103 | **Días que no se trabaja ningún año** (por ejemplo 25/06): sin turnos, y el bot no anota pedidos para ese día |
+| BOT-RF-104 | **Qué conviene sugerir**, escrito por el administrador: el bot lo nombra una vez, como consejo, después de resolver la pregunta y nunca ante una urgencia |
+| BOT-RF-105 | **Asistente sin dinero**, por negocio: no ve pagos, cobros, crédito ni montos, y no puede cambiarlos |
 
 ## 2. Cómo funciona
 

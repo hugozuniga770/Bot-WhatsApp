@@ -128,6 +128,17 @@ class WhatsApp:
         codigo, mensaje = error_de_meta(r)
         return Envio(False, codigo, mensaje)
 
+    def enviar_enlace(self, numero: str, texto: str, boton: str, enlace: str) -> Envio:
+        """v3.28: un mensaje con un botón que abre una dirección (por ejemplo, el mapa del consultorio)."""
+        cuerpo = {"messaging_product": "whatsapp", "recipient_type": "individual", "to": numero, "type": "interactive",
+                  "interactive": {"type": "cta_url", "body": {"text": texto[:1024]},
+                                  "action": {"name": "cta_url", "parameters": {"display_text": boton[:20], "url": enlace}}}}
+        try:
+            r = self._sesion.post(self._url(f"{self._phone_id}/messages"), json=cuerpo, headers=self._headers, timeout=self._timeout)
+        except requests.RequestException as e:
+            return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
+        return Envio(True) if r.ok else Envio(False, *error_de_meta(r))
+
     def enviar_plantilla(self, numero: str, nombre: str, idioma: str, parametros: list[str]) -> Envio:
         """v3.16: un mensaje de plantilla aprobada (lo único que Meta deja mandar fuera de las 24 horas)."""
         cuerpo = {"messaging_product": "whatsapp", "recipient_type": "individual", "to": numero, "type": "template",

@@ -8,7 +8,7 @@
 <p class="suave">{% if paciente.telefono %}<a href="https://wa.me/{{ paciente.telefono }}" target="_blank" rel="noopener noreferrer">{{ paciente.telefono | telefono }}</a>{% else %}Sin número{% endif %}</p>
 <dl class="datos-credito">
   <div><dt>Citas</dt><dd>{{ resumen.citas }}</dd></div>
-  <div><dt>Pagado en total</dt><dd>{{ resumen.pagado | bs }}</dd></div>
+  {% if not g.sin_dinero %}<div><dt>Pagado en total</dt><dd>{{ resumen.pagado | bs }}</dd></div>{% endif %}
 </dl>
 <div class="acciones"><a class="boton principal" href="{{ url_for('negocio.nueva_cita', paciente_id=paciente.id) }}">Nueva cita para {{ paciente.nombre.split()[0] }}</a></div>
 

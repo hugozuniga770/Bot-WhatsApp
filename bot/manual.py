@@ -37,6 +37,14 @@ ESTILO_CORTO = """
 """
 
 
+# v3.28: lo que conviene ofrecer, lo escribe el administrador
+SUGERIR = """
+# Qué conviene sugerir
+{sugerir}
+Cómo: primero resuelve lo que la persona preguntó. Después, solo si viene al caso, nómbrale UNA de estas opciones en una frase, como un consejo y no como una venta. Una vez por conversación: si no le interesa, no insistas. No la ofrezcas a quien cuenta un dolor fuerte, un sangrado o una urgencia. Precios y promociones, solo los que están en este manual.
+"""
+
+
 def componer(plantilla: str, empresa: dict) -> str:
     negocio = empresa.get("nombre") or "el negocio"
     dueno = empresa.get("dueno_nombre") or "la persona a cargo"
@@ -53,6 +61,7 @@ def componer(plantilla: str, empresa: dict) -> str:
     from .aprendizaje import seccion_manual
     extra = (empresa.get("instrucciones_extra") or "").strip()
     estilo = ESTILO_CORTO.format(dueno=dueno) if empresa.get("mensajes_cortos") else ""
+    sugerir = (empresa.get("sugerir") or "").strip()
     aprendido = seccion_manual(empresa)  # v3.7: lo que el bot aprendió de las respuestas de la dueña
     return Template(plantilla).safe_substitute(
         negocio=negocio,
@@ -60,4 +69,4 @@ def componer(plantilla: str, empresa: dict) -> str:
         trato="usted" if empresa.get("trato", "usted") == "usted" else "tú",
         info="\n\n".join(bloques),
         extra=(f"\n# Indicaciones adicionales\n{extra}\n" if extra else "") + aprendido,
-    ) + estilo
+    ) + (SUGERIR.format(sugerir=sugerir) if sugerir else "") + estilo

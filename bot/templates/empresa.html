@@ -135,10 +135,21 @@
     <label>WhatsApp personal de la dueña (vacío: {{ e.dueno_numero | telefono }}) <input name="numero" type="tel" value="{{ rec.numero }}" inputmode="tel"></label>
     <label><input type="checkbox" name="automatico" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.automatico }}> Todo automático: el bot pregunta a cada paciente cómo le fue una hora después de su cita, marca solo si vino, guarda su historial y le manda todo a la dueña por WhatsApp (la lista de hoy cada mañana, citas nuevas y a quién llamar). Necesita «Avisos de cita» encendido.</label>
     <label>Enlace para dejar una reseña en Google (vacío: no se pide) <input name="google" type="url" value="{{ rec.google }}" placeholder="https://g.page/r/…/review"></label>
-    <label><input type="checkbox" name="mensajes_cortos" value="1" {{ 'checked' if e.mensajes_cortos }}> Mensajes cortos: el bot escribe una o dos frases, con el estilo de la dueña</label>
     <button class="boton" type="submit">Guardar recordatorios</button>
   </form>
   {% if opiniones.cuantos %}<p>Los pacientes le ponen <strong>{{ ('%.1f' % opiniones.promedio).replace('.', ',') }} de 5</strong> ({{ opiniones.cuantos }} {{ 'nota' if opiniones.cuantos == 1 else 'notas' }}).</p>{% endif %}
+</section>
+
+<section class="seccion" id="atencion" aria-labelledby="t-atencion">
+  <h2 id="t-atencion">Cómo atiende el bot</h2>
+  <form method="post" action="{{ url_for('panel.guardar_atencion', eid=e.id) }}" class="apilado">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label><input type="checkbox" name="mensajes_cortos" value="1" {{ 'checked' if e.mensajes_cortos }}> Mensajes cortos: una o dos frases, con el estilo de la dueña</label>
+    <label><input type="checkbox" name="ubicacion_boton" value="1" {{ 'checked' if e.ubicacion_boton }}> Si preguntan dónde están, mandar siempre la ubicación con el botón «Abrir en Maps»</label>
+    <label>Qué conviene sugerir (vacío: nada)
+      <textarea name="sugerir" rows="3" placeholder="Los tratamientos faciales, si preguntan por estética">{{ e.sugerir or '' }}</textarea></label>
+    <button class="boton" type="submit">Guardar cómo atiende</button>
+  </form>
 </section>
 
 <section class="seccion" id="vistas" aria-labelledby="t-vistas">
@@ -149,6 +160,7 @@
     {% for clave, nombre, se_ve in vistas %}
     <label><input type="checkbox" name="vistas" value="{{ clave }}" {{ 'checked' if se_ve }}> {{ nombre }}</label>
     {% endfor %}
+    <label><input type="checkbox" name="asistente_sin_dinero" value="1" {{ 'checked' if e.asistente_sin_dinero }}> Quien tiene rol Asistente no ve dinero: ni pagos, ni cobros, ni crédito</label>
     <button class="boton" type="submit">Guardar pestañas</button>
   </form>
 </section>

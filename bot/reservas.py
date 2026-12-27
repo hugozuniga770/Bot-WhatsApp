@@ -135,13 +135,14 @@ def _turno_valido(almacen, empresa: dict, inicio: datetime, sede: str, ahora: da
     if inicio < ahora + ANTICIPACION_MINIMA:
         return "muy_pronto"
     dia = inicio.astimezone(ZoneInfo(zona)).date()
-    if reglas.esta_bloqueado(dia, almacen.bloqueos(empresa["id"], dia, dia)):
+    if reglas.esta_bloqueado(dia, almacen.bloqueos(empresa["id"], dia, dia)) or reglas.cerrado_siempre(dia, empresa.get("agenda") or {}):
         return "dia_bloqueado"
     turno = next((t for t in reglas.turnos_del_horario(dia, empresa.get("agenda") or {}, zona)
                   if t["inicio"] == inicio and t["sede"].lower() == (sede or "").lower()), None)
     if not turno:
         return "turno_invalido"
-    if reglas.choques(turno["inicio"], turno["fin"], almacen.citas(empresa["id"], turno["inicio"], turno["fin"]), salvo_id=salvo_id):
+    if reglas.sin_lugar(turno["inicio"], turno["fin"], almacen.citas(empresa["id"], turno["inicio"], turno["fin"]),
+                        empresa.get("agenda") or {}, salvo_id=salvo_id):
         return "ocupado"
     return ""
 

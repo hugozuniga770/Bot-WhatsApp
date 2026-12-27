@@ -408,10 +408,10 @@ def test_RF100_el_admin_esconde_pestanas_y_tampoco_se_abren_con_la_direccion(app
 
 def test_RF100_el_admin_guarda_lo_automatico_y_valida_el_enlace_de_google(admin, almacen, empresa):
     admin, csrf = admin
-    datos = {"csrf": csrf, "activo": "1", "automatico": "1", "mensajes_cortos": "1", "minutos": "60", "google": "https://malo.example/x"}
+    datos = {"csrf": csrf, "activo": "1", "automatico": "1", "minutos": "60", "google": "https://malo.example/x"}
     admin.post("/panel/empresas/1/recordatorios", data=datos)
     assert not almacen.empresa(1).get("recordatorios")
     admin.post("/panel/empresas/1/recordatorios", data={**datos, "google": GOOGLE})
     e = almacen.empresa(1)
-    assert e["recordatorios"]["automatico"] and e["recordatorios"]["google"] == GOOGLE and e["mensajes_cortos"] is True
+    assert e["recordatorios"]["automatico"] and e["recordatorios"]["google"] == GOOGLE
     assert "Falta encender «Avisos de cita»" in admin.get("/panel/empresas/1").get_data(as_text=True)

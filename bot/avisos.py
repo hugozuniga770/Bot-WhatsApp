@@ -195,6 +195,24 @@ def sede_de(empresa: dict, sede: str) -> dict | None:
     return None
 
 
+def con_mapa(empresa: dict) -> list[dict]:
+    """Las sedes que tienen enlace de Maps cargado."""
+    return [s for s in leer_sedes(empresa.get("sedes_info", "")) if s["mapa"].startswith("https://")]
+
+
+def texto_ubicacion(sede: dict) -> str:
+    return "\n".join(x for x in (f"📍 {sede['nombre']}", sede["direccion"] if sede["direccion"] != sede["nombre"] else "",
+                                 sede["indicaciones"], sede["mapa"]) if x)
+
+
+_PIDE_UBICACION = re.compile(r"\bubicacion(?:es)?\b|\bdirecci?on(?:es)?\b|\bdonde (?:es|esta|estan|queda|quedan|atiende|atienden|se encuentra|se encuentran|se ubica|se ubican|los encuentro|es el consultorio)\b"
+                             r"|\bcomo (?:llego|llegar|se llega)\b|\bgoogle maps\b|\bmapa\b|\ben que (?:zona|parte|lugar|calle)\b")
+
+
+def pide_ubicacion(texto: str) -> bool:
+    return bool(_PIDE_UBICACION.search(reglas._plano(texto)))
+
+
 # ------------------------------------------------------------------ cuándo toca cada aviso
 def _local(momento: datetime, zona: str) -> datetime:
     return momento.astimezone(ZoneInfo(zona))

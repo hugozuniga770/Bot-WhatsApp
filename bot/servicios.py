@@ -289,7 +289,7 @@ class Servicios:
             anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
             imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"], ahora) if rafaga["fotos"] else []
 
-            enviar_qr, notas = [], []
+            enviar_qr, notas, con_ubicacion = [], [], False
 
             def ejecutar(nombre, entrada):
                 if nombre in ventas.NOMBRES:
@@ -310,12 +310,13 @@ class Servicios:
                     dueno = empresa.get("dueno_nombre") or "la dueña"
                     # v3.11: con un QR subido en Cobros (y sin agenda con adelanto), el bot lo manda a quien quiera pagar
                     cobro = reservas.cobro(empresa)
+                    con_ubicacion = bool(empresa.get("ubicacion_boton") and avisos.con_mapa(empresa))
                     con_qr = bool(cobro.get("qr_id")) and not usa_agenda and bool(self._url_base)
                     # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                     extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                         + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                               datos_pago=(cobro.get("instrucciones") or "").strip()) + quien_escribe(tarjeta, dueno)
-                    herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr)
+                                               datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno)
+                    herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion)
                     respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
                                                                    ejecutar=ejecutar, **fotos)
             except Exception as e:
@@ -365,6 +366,14 @@ class Servicios:
                 envio = whatsapp.enviar_imagen(msg.numero, f"{self._url_base}/pago/{empresa['slug']}/qr?v={qr}", "QR para pagar el adelanto")
                 if not envio:
                     self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el QR de cobro (código {envio.codigo}).", ahora)
+
+            if con_ubicacion and avisos.pide_ubicacion(msg.texto) and "https://" not in " ".join([texto or "", *notas]):
+                # v3.28: preguntó dónde es y la respuesta no llevaba el mapa: se manda igual
+                extra_notas = []
+                self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{msg.texto} {texto or ''}"), whatsapp, extra_notas)
+                if extra_notas:
+                    self._almacen.agregar(eid, msg.numero, "assistant", " ".join(extra_notas), ahora)
+                    notas += extra_notas
 
             if pide_humano:
                 horas = float(empresa.get("pausa_horas") or 12)
@@ -772,6 +781,9 @@ class Servicios:
             faltan = [c for c in ("nombre", "motivo", "preferencia") if not p[c]]
             if faltan:
                 return {"ok": False, "motivo": "faltan_datos", "faltan": faltan}
+            dia = agenda_negocio.dia_pedido(p, reglas.dia_local(ahora, self._zona))
+            if dia and reglas.cerrado_siempre(dia, empresa.get("agenda") or {}):
+                return {"ok": False, "motivo": "ese_dia_no_se_atiende", "que_decir": "Ese día no se atiende: pide que elija otro."}
             tarjeta = self._almacen.anotar_contacto(eid, numero, ahora)
             texto = " · ".join(x for x in (p["motivo"], p["sede"], p["preferencia"], p["notas"]) if x)
             cambios = {"pedido": f"{p['nombre']}: {texto}", "pedido_fecha": ahora}
@@ -829,6 +841,10 @@ class Servicios:
                 return {"ok": False, "motivo": "meta_no_lo_acepto"}
             notas.append(ventas.descripcion_imagen(e.get("titulo") or "Servicios", items))
             return {"ok": True, "enviada": True}
+        if nombre == "enviar_ubicacion":
+            if not self._mandar_ubicacion(empresa, numero, avisos.sede_de(empresa, ventas._limpio((entrada or {}).get("sede"), 60)), whatsapp, notas):
+                return {"ok": False, "motivo": "no_se_pudo", "que_decir": "Escribe tú la dirección y el enlace de Maps del manual."}
+            return {"ok": True, "enviada": True, "nota": "Ya se mandó con el enlace de Maps: no repitas la dirección."}
         if nombre == "enviar_qr_pago":
             qr = reservas.cobro(empresa).get("qr_id")
             if not (qr and self._url_base):
@@ -839,6 +855,26 @@ class Servicios:
             notas.append("[Mandaste el QR de pago]")
             return {"ok": True, "enviado": True, "que_decir": "Ya se mandó el QR: dile en una frase que, cuando pague, mande la foto del comprobante por este chat."}
         return {"ok": False, "motivo": "herramienta_desconocida"}
+
+    @staticmethod
+    def _sede_nombrada(empresa: dict, texto: str) -> dict | None:
+        """El único consultorio que se nombra en ese texto (None si no se nombra ninguno o más de uno)."""
+        plano = f" {reglas._plano(texto)} "
+        nombradas = [s for s in avisos.con_mapa(empresa) if any(f" {reglas._plano(n)} " in plano for n in (s["nombre"], *s["alias"]) if n)]
+        return nombradas[0] if len(nombradas) == 1 else None
+
+    def _mandar_ubicacion(self, empresa: dict, numero: str, sede: dict | None, whatsapp, notas: list) -> bool:
+        """El consultorio con su botón «Abrir en Maps», o todos en un solo mensaje con sus enlaces."""
+        sedes = [sede] if sede and sede["mapa"].startswith("https://") else avisos.con_mapa(empresa)
+        if not sedes:
+            return False
+        texto = "\n\n".join(avisos.texto_ubicacion(s) for s in sedes)
+        envio = whatsapp.enviar_enlace(numero, texto, "Abrir en Maps", sedes[0]["mapa"]) \
+            if len(sedes) == 1 and hasattr(whatsapp, "enviar_enlace") else None
+        if not (envio or whatsapp.enviar_texto(numero, texto)):
+            return False
+        notas.append(f"[Mandaste la ubicación] {texto}")
+        return True
 
     def _anotar_candidato(self, empresa: dict, destino: str, ahora: datetime, aviso: bool = True) -> None:
         """En prueba, una cuenta de Messenger o Instagram que no está marcada como de prueba.

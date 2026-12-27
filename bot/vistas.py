@@ -17,6 +17,8 @@ VISTAS = {
 }
 # las que hacen marcar la pestaña como actual, además de las propias
 DENTRO_DE = {"semana": ("nueva_cita", "cita"), "hoy": ("solicitudes",)}
+CON_DINERO = ("pagos", "credito")  # v3.28: lo que no ve un asistente si el administrador así lo eligió
+ACCIONES_CON_DINERO = ("archivo", "aprobar_pago", "rechazar_pago")
 CON_RECORDATORIOS = ("hoy", "solicitudes")  # solo existen si el negocio tiene activados los recordatorios
 
 

@@ -10,6 +10,13 @@
   <input id="duracion" name="duracion" type="number" min="5" max="240" inputmode="numeric" value="{{ agenda.get('duracion') or 30 }}" required>
   {% if errores.get('duracion') %}<p class="error-campo">{{ errores['duracion'] }}</p>{% endif %}
 
+  <label for="cupos">Pacientes que pueden venir a la misma hora<span class="ayuda">Con más de uno, esperan su turno y el horario sigue libre hasta llegar a ese número.</span></label>
+  <input id="cupos" name="cupos" type="number" min="1" max="30" inputmode="numeric" value="{{ agenda.get('cupos') or 1 }}">
+  {% if errores.get('cupos') %}<p class="error-campo">{{ errores['cupos'] }}</p>{% endif %}
+  <label for="cerrados">Días que no se atiende ningún año<span class="ayuda">Día y mes, separados por comas. Por ejemplo: 25/06, 01/01.</span></label>
+  <input id="cerrados" name="cerrados" type="text" value="{% for d in agenda.get('cerrados') or [] %}{{ d[3:] }}/{{ d[:2] }}{% if not loop.last %}, {% endif %}{% endfor %}">
+  {% if errores.get('cerrados') %}<p class="error-campo">{{ errores['cerrados'] }}</p>{% endif %}
+
   <div class="filas-horario">
     {% for t in (agenda.get('turnos') or []) + [{}, {}, {}] %}{% set i = loop.index0 %}
     <div class="fila {% if errores.get('fila_' ~ i) %}con-error{% endif %}">

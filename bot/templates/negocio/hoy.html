@@ -51,7 +51,7 @@
 </section>
 {% endif %}
 
-{% if p.pagos %}
+{% if p.pagos and not g.sin_dinero %}
 <section class="seccion" aria-labelledby="t-pagos">
   <h2 id="t-pagos">Pagos por revisar</h2>
   <ul class="eventos">{% for c in p.pagos %}

@@ -45,10 +45,23 @@ def requiere_usuario(vista):
         g.empresa = c.almacen.empresa(usuario["empresa_id"])
         if usuario["debe_cambiar"] and request.endpoint != "negocio.clave":
             return redirect(url_for("negocio.clave"))
+        g.sin_dinero = bool(g.empresa.get("asistente_sin_dinero") and usuario["rol"] == "asistente")
+        if g.sin_dinero:  # v3.28: solo para esta persona
+            g.empresa = {**g.empresa, "vistas_ocultas": [*(g.empresa.get("vistas_ocultas") or []), *W.CON_DINERO]}
+            if request.endpoint.removeprefix("negocio.") in W.ACCIONES_CON_DINERO:
+                abort(403)
         if W.bloqueada(g.empresa, request.endpoint.removeprefix("negocio.")):  # v3.27: la escondió el administrador
             return redirect(_portada(g.empresa))
         return vista(*args, **kwargs)
     return envoltura
+
+
+def _sin_tocar_dinero(form, cita: dict | None = None):
+    """v3.28: quien no ve dinero tampoco cambia el adelanto que ya estaba anotado."""
+    if not g.sin_dinero:
+        return form
+    adelanto = (cita or {}).get("adelanto")
+    return {**form.to_dict(), "adelanto": f"{adelanto:g}" if adelanto else ""}
 
 
 def _zona() -> str:
@@ -300,7 +313,7 @@ def nueva_cita():
     c = ctx()
     errores, valores = {}, request.args
     if request.method == "POST":
-        cita, errores = A.guardar_cita(c.almacen, g.empresa, request.form, c.ahora(), _zona())
+        cita, errores = A.guardar_cita(c.almacen, g.empresa, _sin_tocar_dinero(request.form), c.ahora(), _zona())
         if not errores:
             flash(f"Cita guardada: {cita['paciente_nombre']}.", "ok")
             return redirect(url_for(".dia", d=reglas.dia_local(cita["inicio"], _zona()).isoformat()))
@@ -319,7 +332,7 @@ def cita(cid):
     actual = _cita_o_404(cid)
     errores, valores = {}, None
     if request.method == "POST":
-        cambiada, errores = A.guardar_cita(c.almacen, g.empresa, request.form, c.ahora(), _zona(), cita=actual)
+        cambiada, errores = A.guardar_cita(c.almacen, g.empresa, _sin_tocar_dinero(request.form, actual), c.ahora(), _zona(), cita=actual)
         if not errores:
             flash("Cita actualizada.", "ok")
             return redirect(url_for(".cita", cid=cid))
@@ -336,7 +349,7 @@ def estado_cita(cid):
     c = ctx()
     actual = _cita_o_404(cid)
     estado = request.form.get("estado", "")
-    _, errores = A.cambiar_estado(c.almacen, g.empresa["id"], actual, estado, request.form, c.ahora())
+    _, errores = A.cambiar_estado(c.almacen, g.empresa["id"], actual, estado, request.form, c.ahora(), sin_dinero=g.sin_dinero)
     if errores:
         flash(" ".join(errores.values()), "error")
     else:

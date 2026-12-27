@@ -90,9 +90,18 @@ HERRAMIENTA_QR = {
         "cuando pague mande la foto del comprobante por este chat."),
     "input_schema": {"type": "object", "properties": {}},
 }
-NOMBRES = {h["name"] for h in HERRAMIENTAS} | {HERRAMIENTA_QR["name"]}
+# v3.28: pedido de Hugo («si te piden la ubicación, pues pon la ubicación, con la URL»)
+HERRAMIENTA_UBICACION = {
+    "name": "enviar_ubicacion",
+    "description": (
+        "Manda la ubicación del consultorio con su dirección, cómo llegar y un botón que abre Google Maps. Úsala SIEMPRE que pregunten "
+        "dónde están, la dirección, cómo llegar o por un consultorio. Si todavía no eligió consultorio, deja la sede vacía: manda todos. "
+        "Ese mensaje ya lleva los datos: después no repitas la dirección; a lo sumo una frase corta."),
+    "input_schema": {"type": "object", "properties": {"sede": {"type": "string", "description": "El consultorio por el que pregunta (vacío: todos)"}}},
+}
+NOMBRES = {h["name"] for h in HERRAMIENTAS} | {HERRAMIENTA_QR["name"], HERRAMIENTA_UBICACION["name"]}
 
-def instrucciones(dueno: str, con_pedido: bool = True, con_qr: bool = False, datos_pago: str = "") -> str:
+def instrucciones(dueno: str, con_pedido: bool = True, con_qr: bool = False, datos_pago: str = "", con_ubicacion: bool = False) -> str:
     """Lo que se suma al manual cuando el bot tiene las herramientas de WhatsApp."""
     lineas = ["", "", "# Herramientas de WhatsApp"]
     if con_pedido:
@@ -102,6 +111,8 @@ def instrucciones(dueno: str, con_pedido: bool = True, con_qr: bool = False, dat
     lineas += ["- Cuando pregunten por servicios o precios, puedes usar enviar_imagen_servicios con los del manual (una vez por "
                "conversación, salvo que pidan otra área) y después invita a agendar con una pregunta corta.",
                "- Para que elija rápido (sedes, días, «Quiero agendar»), puedes usar enviar_botones. Después de usarla no escribas nada más."]
+    if con_ubicacion:
+        lineas.append("- Si preguntan dónde están o cómo llegar, usa enviar_ubicacion en esa misma respuesta. Nunca digas solo el nombre del consultorio.")
     if con_qr:
         lineas.append(f"- Si el cliente quiere pagar o pregunta cómo pagar, usa enviar_qr_pago y dile que, cuando pague, mande la foto "
                       f"del comprobante por este chat. Si manda la foto de un comprobante, agradécele y dile que {dueno} lo revisa y "
@@ -112,8 +123,9 @@ def instrucciones(dueno: str, con_pedido: bool = True, con_qr: bool = False, dat
     return "\n".join(lineas) + "\n"
 
 
-def herramientas(con_pedido: bool = True, con_qr: bool = False) -> list[dict]:
-    return [h for h in HERRAMIENTAS if con_pedido or h["name"] != "pedir_cita"] + ([HERRAMIENTA_QR] if con_qr else [])
+def herramientas(con_pedido: bool = True, con_qr: bool = False, con_ubicacion: bool = False) -> list[dict]:
+    return [h for h in HERRAMIENTAS if con_pedido or h["name"] != "pedir_cita"] + ([HERRAMIENTA_QR] if con_qr else []) \
+        + ([HERRAMIENTA_UBICACION] if con_ubicacion else [])
 
 
 AVISO_PEDIDO = "📅 Pedido de cita en WhatsApp: {nombre} ({telefono}). Motivo: {motivo}. {sede}Prefiere: {preferencia}.{notas} Confírmale por el chat."

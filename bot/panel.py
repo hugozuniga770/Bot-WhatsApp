@@ -160,7 +160,7 @@ def guardar_recordatorios(eid):
         minutos = int(f.get("minutos", "")) if f.get("minutos", "").isdigit() else P.CONFIG_POR_DEFECTO["minutos"]
         cfg = {"activo": f.get("activo") == "1", "whatsapp": f.get("whatsapp") == "1", "numero": numero, "minutos": max(15, min(minutos, 720)),
                "automatico": f.get("automatico") == "1", "google": google}
-        c.almacen.actualizar_empresa(eid, {"recordatorios": cfg, "mensajes_cortos": f.get("mensajes_cortos") == "1"}, c.ahora())
+        c.almacen.actualizar_empresa(eid, {"recordatorios": cfg}, c.ahora())
         flash(f"Recordatorios a la dueña {'activados' if cfg['activo'] else 'apagados'}.", "ok")
         if cfg["automatico"] and not cfg["activo"]:
             flash("«Todo automático» no hace nada mientras los recordatorios estén apagados: marca «Activar en este negocio».", "error")
@@ -169,6 +169,23 @@ def guardar_recordatorios(eid):
         elif cfg["automatico"] and not P.numero_de_la_duena({**empresa, "recordatorios": cfg}):
             flash("Falta el WhatsApp personal de la dueña: sin él no le llega nada.", "error")
     return redirect(url_for(".detalle", eid=eid) + "#recordatorios")
+
+
+@panel.post("/empresas/<int:eid>/atencion")
+@requiere_admin
+def guardar_atencion(eid):
+    """v3.28: cómo atiende el bot de este negocio: ubicación con botón, qué sugerir y mensajes cortos."""
+    from . import avisos as V
+
+    c, f = ctx(), request.form
+    empresa = _empresa_o_404(eid)
+    cambios = {"ubicacion_boton": f.get("ubicacion_boton") == "1", "mensajes_cortos": f.get("mensajes_cortos") == "1",
+               "sugerir": f.get("sugerir", "").strip()[:1500]}
+    c.almacen.actualizar_empresa(eid, cambios, c.ahora())
+    flash("Listo, el bot ya atiende así.", "ok")
+    if cambios["ubicacion_boton"] and not V.con_mapa(empresa):
+        flash("Falta el enlace de Maps de cada consultorio: ponlo en «Avisos de cita», en «Cómo llegar».", "error")
+    return redirect(url_for(".detalle", eid=eid) + "#atencion")
 
 
 @panel.post("/empresas/<int:eid>/vistas")
@@ -183,7 +200,8 @@ def guardar_vistas(eid):
     else:
         # las que hoy no existen (por ejemplo «Hoy», con los recordatorios apagados) quedan como estaban
         antes = [v for v in empresa.get("vistas_ocultas") or [] if v not in existen]
-        c.almacen.actualizar_empresa(eid, {"vistas_ocultas": antes + [v for v in existen if v not in marcadas]}, c.ahora())
+        c.almacen.actualizar_empresa(eid, {"vistas_ocultas": antes + [v for v in existen if v not in marcadas],
+                                              "asistente_sin_dinero": request.form.get("asistente_sin_dinero") == "1"}, c.ahora())
         flash("Listo, así ve su panel este negocio.", "ok")
     return redirect(url_for(".detalle", eid=eid) + "#vistas")
 

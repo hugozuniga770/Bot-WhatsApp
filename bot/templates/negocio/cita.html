@@ -8,7 +8,7 @@
   {{ fila('sede', 'Sede', v.get('sede'), errores, extra='list="sedes" autocomplete="off"') }}
   <datalist id="sedes">{% for s in sedes %}<option value="{{ s }}">{% endfor %}</datalist>
   {{ fila('servicio', 'Servicio', v.get('servicio'), errores, ayuda='Por ejemplo: valoración, sesión de piso pélvico, bótox.') }}
-  {{ fila('adelanto', 'Adelanto pagado (Bs)', v.get('adelanto'), errores, tipo='number', ayuda='Lo que ya pagó para reservar. Vacío si no pagó nada.', extra='min="0" step="0.5" inputmode="decimal"') }}
+  {% if not g.sin_dinero %}{{ fila('adelanto', 'Adelanto pagado (Bs)', v.get('adelanto'), errores, tipo='number', ayuda='Lo que ya pagó para reservar. Vacío si no pagó nada.', extra='min="0" step="0.5" inputmode="decimal"') }}{% endif %}
 {%- endmacro %}
 {% block contenido %}
 <p><a href="{{ url_for('negocio.dia', d=(cita.inicio | dia_local).isoformat()) if cita else url_for('negocio.semana') }}">Volver a la agenda</a></p>
@@ -21,8 +21,8 @@
 <p class="suave">{{ cita.inicio | dia_local | dia_largo | capitalize }}, de {{ cita.inicio | hora }} a {{ cita.fin | hora }}{% if cita.sede %} · {{ cita.sede }}{% endif %}</p>
 <dl class="datos-credito">
   <div><dt>Servicio</dt><dd>{{ cita.servicio or '—' }}</dd></div>
-  <div><dt>Adelanto</dt><dd>{{ cita.adelanto | bs }}</dd></div>
-  {% if cita.estado == 'atendida' %}
+  {% if not g.sin_dinero %}<div><dt>Adelanto</dt><dd>{{ cita.adelanto | bs }}</dd></div>{% endif %}
+  {% if cita.estado == 'atendida' and not g.sin_dinero %}
   <div><dt>Cobrado en la cita</dt><dd>{{ cita.cobrado | bs }}{% if cita.metodo_pago %} ({{ cita.metodo_pago }}){% endif %}</dd></div>
   <div><dt>Total pagado</dt><dd>{{ ((cita.adelanto or 0) + (cita.cobrado or 0)) | bs }}</dd></div>
   {% endif %}
@@ -31,7 +31,7 @@
 <div class="acciones">{% set wa = escribirle(cita) %}{% if wa %}<a class="boton principal" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle por WhatsApp</a>{% endif %}<a class="boton" href="{{ url_for('negocio.paciente', pid=cita.paciente_id) }}">Ver paciente</a></div>
 {% if wa %}<p class="suave chico">Abre su chat con el mensaje «¿me confirmas tu cita?» ya escrito; lo revisas y lo envías tú.</p>{% endif %}
 
-{% if cita.estado in ('pendiente_pago', 'por_revisar') or cita.comprobante_id or cita.adelanto_pedido %}
+{% if not g.sin_dinero and (cita.estado in ('pendiente_pago', 'por_revisar') or cita.comprobante_id or cita.adelanto_pedido) %}
 <section class="seccion caja {% if cita.estado == 'por_revisar' %}destacada{% endif %}" aria-labelledby="t-pago">
   <h2 id="t-pago">Adelanto</h2>
   <dl class="datos-credito">
@@ -97,7 +97,13 @@
 
 <section class="seccion" aria-labelledby="t-termino">
   <h2 id="t-termino">¿Cómo terminó?</h2>
-  {% if cita.estado != 'atendida' or cita.cobrado is none %}
+  {% if cita.estado != 'atendida' and g.sin_dinero %}
+  <form method="post" action="{{ url_for('negocio.estado_cita', cid=cita.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input type="hidden" name="estado" value="atendida">
+    <div class="acciones"><button class="boton principal" type="submit">Vino: marcar como atendida</button></div>
+  </form>
+  {% elif cita.estado != 'atendida' or (cita.cobrado is none and not g.sin_dinero) %}
   <details {% if cita.estado == 'atendida' or cita.inicio <= ahora and cita.estado == 'confirmada' %}open{% endif %}>
     <summary>{{ 'Anotar cuánto se cobró' if cita.estado == 'atendida' else 'Marcar como atendida' }}</summary>
     <form method="post" action="{{ url_for('negocio.estado_cita', cid=cita.id) }}">
