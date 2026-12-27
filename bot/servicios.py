@@ -650,7 +650,7 @@ class Servicios:
         whatsapp = self._whatsapp(empresa)
         leidos: list[dict] | None = []
         try:
-            r = self._economica(empresa).responder([{"role": "user", "content": sesiones.para_leer(msg.texto, lista, empresa["pregunta_sesiones"].get("ultimas"))}], extra_sistema=sesiones.SISTEMA)
+            r = self._economica(empresa).responder([{"role": "user", "content": sesiones.para_leer(msg.texto, lista, ahora, self._zona, empresa["pregunta_sesiones"].get("ultimas"))}], extra_sistema=sesiones.SISTEMA)
             self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), r.entrada, r.salida, getattr(r, "costo", None))
             leidos = sesiones.leer(r.texto, len(lista))
         except Exception:

@@ -247,11 +247,12 @@ def test_RF109_si_whatsapp_no_acepta_las_cuentas_se_prueban_de_nuevo(almacen, se
     assert sum(t.startswith("🌙 Hoy") for t in a_la_duena(whatsapp)) == 1
 
 
-def test_RF107_dos_visitas_juntas_descuentan_dos_sesiones(almacen, servicios, con_sesiones):
+def test_RF107_dos_visitas_juntas_descuentan_dos_sesiones(almacen, servicios, con_sesiones, whatsapp):
     primera, ayer, hoy = (vino(almacen, bo(f"2026-11-0{d} 15:00")) for d in (5, 6, 7))
     almacen.actualizar_seguimiento(1, seguimiento(almacen, primera)["id"], {"faltan": 5, "cada_dias": 1, "preguntado": bo("2026-11-05 18:00")}, bo("2026-11-05 18:00"))
     servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 17:30"))
     assert [seguimiento(almacen, c)["faltan"] for c in (ayer, hoy)] == [4, 3]
+    assert "Ana Paz (06/11 15:00" in a_la_duena(whatsapp)[-1] and "Ana Paz (07/11 15:00" in a_la_duena(whatsapp)[-1]
 
 
 def test_RF107_si_no_nombra_a_nadie_se_sabe_por_quien_se_pregunto(almacen, servicios, asistente, con_sesiones, mensaje):
@@ -261,4 +262,4 @@ def test_RF107_si_no_nombra_a_nadie_se_sabe_por_quien_se_pregunto(almacen, servi
     servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 17:30"))
     asistente.respuestas = [dice({"n": 2, "sesiones": 5, "cada_dias": 7, "cobrado": 250})]
     servicios.atender(almacen.empresa(1), mensaje("5 más, cada semana, 250", numero=DUENO), bo("2026-11-07 18:00"))
-    assert "1. Ana Paz\n2. Luis Rojas (última pregunta)\n" in asistente.historiales[-1][-1]["content"] and almacen.cita(1, luis["id"])["cobrado"] == 250
+    assert "(hoy es 07/11):\n1. Ana Paz, 07/11 13:00\n2. Luis Rojas, 07/11 15:00 (última pregunta)\n" in asistente.historiales[-1][-1]["content"] and almacen.cita(1, luis["id"])["cobrado"] == 250

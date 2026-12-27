@@ -37,6 +37,7 @@ Responde SOLO un JSON, sin explicación: {"responde": true, "pacientes": [{"n": 
 - "cobrado": lo que cobró hoy, en bolivianos. "debe": lo que le quedó debiendo. "pago": efectivo, qr, transferencia u otro.
 - "nota": una indicación para el paciente, si la da. Copia sus palabras.
 - Lo que no dijo va en null. Nunca calcules ni supongas un número que no escribió.
+- Un paciente puede tener dos visitas en la lista: usa la fecha y la hora para saber cuál es; si no dice cuál, es la más nueva.
 - Si no nombra a nadie, habla del paciente marcado «última pregunta», siempre que haya uno solo así.
 - Si no se sabe de qué paciente habla, no lo incluyas.
 - Si el mensaje trata de otra cosa, responde {"responde": false, "pacientes": []}."""
@@ -53,9 +54,9 @@ def por_preguntar(almacen, empresa: dict, ahora: datetime, zona: str) -> list[di
     return sorted(listos, key=lambda s: (s["inicio"], s["id"]))[:MAXIMO]
 
 
-def _uno(s: dict, zona: str) -> str:
+def _uno(s: dict, zona: str, con_dia: bool = False) -> str:
     detalle = encuesta.resumen(s)
-    texto = f"{s['paciente_nombre']} ({avisos._local(s['inicio'], zona):%H:%M}{', ' + s['sede'] if s.get('sede') else ''})"
+    texto = f"{s['paciente_nombre']} ({avisos._local(s['inicio'], zona):{'%d/%m %H:%M' if con_dia else '%H:%M'}}{', ' + s['sede'] if s.get('sede') else ''})"
     texto += f": {detalle}." if detalle else "."
     if s.get("faltan"):
         texto += f" Le {'queda' if s['faltan'] == 1 else 'quedan'} {_sesiones(s['faltan'])}."
@@ -67,7 +68,8 @@ def texto_pregunta(seguimientos: list[dict], zona: str) -> str:
     if len(seguimientos) == 1:
         return (f"Vino {_uno(seguimientos[0], zona)}\n\n¿Cuántas sesiones le faltan, cada cuánto y cuánto cobraste? "
                 "Por ejemplo: «5 más, cada semana, 250 por QR». Si no necesita más: «ninguna, 250».")
-    return ("Vinieron:\n" + "\n".join(f"• {_uno(s, zona)}" for s in seguimientos)
+    con_dia = len({reglas.dia_local(s["inicio"], zona) for s in seguimientos}) > 1
+    return ("Vinieron:\n" + "\n".join(f"• {_uno(s, zona, con_dia)}" for s in seguimientos)
             + f"\n\n¿Cuántas sesiones le faltan a cada uno, cada cuánto y cuánto cobraste? Por ejemplo: «{primero} 5 más, cada semana, 250».")
 
 
@@ -76,10 +78,10 @@ def parece_respuesta(texto: str) -> bool:
     return bool(_PARECE.search(reglas._plano(texto)))
 
 
-def para_leer(texto: str, seguimientos: list[dict], ultimas: list[int] | None = None) -> str:
+def para_leer(texto: str, seguimientos: list[dict], ahora: datetime, zona: str, ultimas: list[int] | None = None) -> str:
     """`ultimas`: las citas de la última pregunta, para saber de quién habla si no lo nombra."""
-    lista = "\n".join(f"{i}. {s['paciente_nombre']}{' (última pregunta)' if s.get('cita_id') in (ultimas or []) else ''}" for i, s in enumerate(seguimientos, 1))
-    return f"Pacientes de hoy:\n{lista}\n\nMensaje de la doctora:\n<<<{texto[:1500]}>>>"
+    lista = "\n".join(f"{i}. {s['paciente_nombre']}, {avisos._local(s['inicio'], zona):%d/%m %H:%M}{' (última pregunta)' if s.get('cita_id') in (ultimas or []) else ''}" for i, s in enumerate(seguimientos, 1))
+    return f"Visitas (hoy es {avisos._local(ahora, zona):%d/%m}):\n{lista}\n\nMensaje de la doctora:\n<<<{texto[:1500]}>>>"
 
 
 def _entero(valor, tope: int) -> int | None:
