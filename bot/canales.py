@@ -149,6 +149,15 @@ class Mensajeria:
             return canal.enviar_botones(destino, texto, opciones)
         return canal.enviar_texto(destino, texto + "\n" + "\n".join(f"• {o}" for o in opciones))
 
+    def enviar_enlace(self, destino: str, texto: str, boton: str, enlace: str) -> Envio:
+        """v3.29: en WhatsApp va el botón (el mapa del consultorio); en Messenger e Instagram, el texto, que ya trae el enlace."""
+        canal = self._canal(destino)
+        if canal is None:
+            return Envio(False, None, "Messenger e Instagram no están conectados en Canales.")
+        if canal is self._whatsapp and hasattr(canal, "enviar_enlace"):
+            return canal.enviar_enlace(destino, texto, boton, enlace)
+        return canal.enviar_texto(destino, texto if enlace in texto else f"{texto}\n{enlace}")
+
     def marcar_escribiendo(self, destino: str, mensaje_id: str) -> bool:
         canal = self._canal(destino)
         if canal is self._whatsapp and hasattr(canal, "marcar_escribiendo"):
