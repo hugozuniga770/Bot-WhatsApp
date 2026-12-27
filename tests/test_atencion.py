@@ -198,3 +198,24 @@ def test_RF103_un_pedido_en_la_encuesta_para_un_dia_cerrado_no_se_pierde(almacen
     assert "no se atiende" in al_paciente(whatsapp)[-1] and not almacen.contacto_por_numero(1, ANA).get("pedido")
     servicios.atender(almacen.empresa(1), mensaje("el lunes a las 18", numero=ANA), bo("2026-11-07 17:10"))
     assert "Le paso a la Dra. Rosa" in al_paciente(whatsapp)[-1] and "lunes" in almacen.contacto_por_numero(1, ANA)["pedido"]
+
+
+def test_RF101_el_cliente_de_verdad_sabe_mandar_todo_lo_que_usa_el_bot():
+    """Los dobles de los tests tenían «enviar_enlace» y el cliente real no: el mapa salía sin botón."""
+    import inspect
+    import re
+
+    from bot import servicios
+    from bot.canales import Mensajeria
+    usados = set(re.findall(r'\bwhatsapp\.([a-z_]+)\(', inspect.getsource(servicios))) | set(re.findall(r'hasattr\(whatsapp, "([a-z_]+)"\)', inspect.getsource(servicios)))
+    assert "enviar_enlace" in usados and not [m for m in usados if not hasattr(Mensajeria, m)]
+
+
+def test_RF101_el_boton_del_mapa_va_en_whatsapp_y_el_enlace_en_messenger():
+    from bot.canales import Mensajeria
+    wa, fb = WhatsAppConEnlace(), WhatsAppFalso()
+    m = Mensajeria(wa, fb)
+    m.enviar_enlace(ANA, "📍 Top Center", "Abrir en Maps", "https://maps.app.goo.gl/x")
+    m.enviar_enlace("fb:123", "📍 Top Center", "Abrir en Maps", "https://maps.app.goo.gl/x")
+    assert wa.enlaces == [(ANA, "📍 Top Center", "Abrir en Maps", "https://maps.app.goo.gl/x")] and not wa.enviados
+    assert fb.enviados == [("fb:123", "📍 Top Center\nhttps://maps.app.goo.gl/x")]

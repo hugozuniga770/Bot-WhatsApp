@@ -5,15 +5,16 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 
 from . import agenda as A
 from . import empresas as E
+from . import consejos, reglas, tablero
 from . import encuesta as Q
 from . import pendientes as P
-from . import reglas, tablero
 from . import solicitudes as S
 from . import vistas as W
 from .app import ctx
 from .manual import CAMPOS_NEGOCIO, componer
 from .notificaciones import es_de, leer_suscripcion
 from .seguridad import Limitador, exigir_csrf, ip_cliente, password_correcta, requiere_admin, token_csrf
+from .web_publica import leer_web
 
 panel = Blueprint("panel", __name__, url_prefix="/panel")
 
@@ -159,7 +160,7 @@ def guardar_recordatorios(eid):
     else:
         minutos = int(f.get("minutos", "")) if f.get("minutos", "").isdigit() else P.CONFIG_POR_DEFECTO["minutos"]
         cfg = {"activo": f.get("activo") == "1", "whatsapp": f.get("whatsapp") == "1", "numero": numero, "minutos": max(15, min(minutos, 720)),
-               "automatico": f.get("automatico") == "1", "google": google}
+               "automatico": f.get("automatico") == "1", "sesiones": f.get("sesiones") == "1", "google": google}
         c.almacen.actualizar_empresa(eid, {"recordatorios": cfg}, c.ahora())
         flash(f"Recordatorios a la dueña {'activados' if cfg['activo'] else 'apagados'}.", "ok")
         if cfg["automatico"] and not cfg["activo"]:
@@ -180,7 +181,22 @@ def guardar_atencion(eid):
     c, f = ctx(), request.form
     empresa = _empresa_o_404(eid)
     cambios = {"ubicacion_boton": f.get("ubicacion_boton") == "1", "mensajes_cortos": f.get("mensajes_cortos") == "1",
-               "sugerir": f.get("sugerir", "").strip()[:1500]}
+               "sugerir": f.get("sugerir", "").strip()[:1500], "consejos": consejos.escribir(consejos.leer(f.get("consejos", "")))}
+    if f.get("quitar_groq") == "1":
+        cambios["groq_key_cif"] = ""
+    elif clave := "".join(f.get("groq_key", "").split()):
+        sirve = c.verificador.groq(clave) if clave.startswith("gsk_") else False
+        if sirve is False:
+            flash("Groq no acepta esa clave: cópiala entera, empieza con gsk_. Lo demás sí se guardó.", "error")
+        else:
+            cambios["groq_key_cif"] = c.cifrador.cifrar(clave)
+            flash("El bot ya entiende audios." if sirve else "Clave guardada, pero Groq no respondió para probarla.", "ok")
+    if (web := leer_web(f.get("web_url", ""))) is None:
+        flash("La página web tiene que ser una dirección como https://minegocio.com. Lo demás sí se guardó.", "error")
+    elif web and not reglas.normalizar_numero(str(empresa.get("whatsapp_redes") or "")):
+        flash("Para las reservas desde la web falta el WhatsApp del negocio, en «Editar» («WhatsApp al que mandan…»). Lo demás sí se guardó.", "error")
+    else:
+        cambios["web_url"] = web
     c.almacen.actualizar_empresa(eid, cambios, c.ahora())
     flash("Listo, el bot ya atiende así.", "ok")
     if cambios["ubicacion_boton"] and not V.con_mapa(empresa):
@@ -241,7 +257,7 @@ def _detalle(eid: int, acceso_nuevo: dict | None = None):
         "empresa.html",
         r=tablero.resumen(empresa, c.almacen, c.ahora(), c.config.zona_horaria),
         eventos=c.almacen.eventos(eid, 15),
-        mascaras=E.mascaras(empresa, c.cifrador),
+        mascaras=E.mascaras(empresa, c.cifrador), groq=reglas.enmascarar(c.cifrador.descifrar(empresa.get("groq_key_cif", ""))),
         enlace=enlace,
         webhook_url=f"{url_base()}/webhook/{empresa['slug']}",
         privacidad_url=f"{url_base()}/privacidad/{empresa['slug']}",

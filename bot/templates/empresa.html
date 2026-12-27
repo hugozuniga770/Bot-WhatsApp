@@ -134,6 +134,7 @@
     <label><input type="checkbox" name="whatsapp" value="1" {{ 'checked' if rec.whatsapp }}> Mandar los recordatorios también por WhatsApp (Meta los cobra si pasaron 24 horas y necesita la plantilla recordatorio_agenda aprobada)</label>
     <label>WhatsApp personal de la dueña (vacío: {{ e.dueno_numero | telefono }}) <input name="numero" type="tel" value="{{ rec.numero }}" inputmode="tel"></label>
     <label><input type="checkbox" name="automatico" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.automatico }}> Todo automático: el bot pregunta a cada paciente cómo le fue una hora después de su cita, marca solo si vino, guarda su historial y le manda todo a la dueña por WhatsApp (la lista de hoy cada mañana, citas nuevas y a quién llamar). Necesita «Avisos de cita» encendido.</label>
+    <label><input type="checkbox" name="sesiones" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.sesiones }}> Después de cada cita, preguntarle a la dueña por WhatsApp cuántas sesiones faltan, cada cuánto y cuánto cobró; avisarle al paciente cuando ya le toca, y mandarle a ella las cuentas de la noche y de la semana. Necesita «Todo automático» y la plantilla toca_tu_sesion aprobada.</label>
     <label>Enlace para dejar una reseña en Google (vacío: no se pide) <input name="google" type="url" value="{{ rec.google }}" placeholder="https://g.page/r/…/review"></label>
     <button class="boton" type="submit">Guardar recordatorios</button>
   </form>
@@ -148,6 +149,16 @@
     <label><input type="checkbox" name="ubicacion_boton" value="1" {{ 'checked' if e.ubicacion_boton }}> Si preguntan dónde están, mandar siempre la ubicación con el botón «Abrir en Maps»</label>
     <label>Qué conviene sugerir (vacío: nada)
       <textarea name="sugerir" rows="3" placeholder="Los tratamientos faciales, si preguntan por estética">{{ e.sugerir or '' }}</textarea></label>
+    <label>Qué hacer antes de la sesión, uno por línea (vacío: nada)
+      <span class="ayuda">Lo dice la doctora; el bot lo manda con la confirmación. Ella también lo puede mandar por WhatsApp: «Antes de láser: no tomes sol tres días antes».</span>
+      <textarea name="consejos" rows="3" placeholder="limpieza facial: ven sin maquillaje">{{ e.consejos or '' }}</textarea></label>
+    <label>Página web del negocio, para reservar desde ahí (vacío: no)
+      <span class="ayuda">La web muestra las horas libres de la agenda y, al confirmar una cita, el paciente recibe su enlace personal.</span>
+      <input name="web_url" type="url" inputmode="url" placeholder="https://minegocio.com" value="{{ e.web_url or '' }}"></label>
+    <label>Clave de Groq, para entender audios (gratis, se crea en <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>)
+      <span class="ayuda">{{ 'Ya está guardada (' ~ groq ~ '). Déjalo vacío para mantenerla.' if groq else 'Empieza con gsk_. Sin clave, el bot le pide al paciente que escriba.' }}</span>
+      <input name="groq_key" type="password" autocomplete="off" spellcheck="false"></label>
+    {% if groq %}<label><input type="checkbox" name="quitar_groq" value="1"> Quitar la clave: dejar de entender audios</label>{% endif %}
     <button class="boton" type="submit">Guardar cómo atiende</button>
   </form>
 </section>

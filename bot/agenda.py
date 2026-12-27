@@ -9,6 +9,7 @@ no puede ver ni tocar lo de otra (BOT-RF-21).
 import secrets
 import threading
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -317,9 +318,36 @@ def cita_de_pedido(almacen, empresa: dict, numero: str, pedido: dict, ahora: dat
                  "servicio": (pedido.get("motivo") or "")[:120]}
         if futuras:
             datos["avisos"] = {**(futuras[0].get("avisos") or {}), "hora_del_paciente": del_paciente}
-            return almacen.actualizar_cita(eid, futuras[0]["id"], datos, ahora)
-        datos["avisos"] = {"hora_del_paciente": del_paciente}
-        return almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
+            cita = almacen.actualizar_cita(eid, futuras[0]["id"], datos, ahora)
+        else:
+            datos["avisos"] = {"hora_del_paciente": del_paciente}
+            cita = almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
+        for otra in pedido.get("acompanantes") or []:
+            _cita_de_acompanante(almacen, empresa, cita, telefono, otra, ahora, zona)
+        return cita
+
+
+def _cita_de_acompanante(almacen, empresa: dict, cita: dict, telefono: str, otra: dict, ahora: datetime, zona: str) -> None:
+    """v3.32: la hija que viene con la madre: su propia ficha y su propia cita, sin teléfono (los avisos le llegan a la
+    madre por su cita). Si ya estaba anotada con esa persona, se mueve en vez de duplicarse."""
+    eid = empresa["id"]
+    de_ella = [(p, c) for p in almacen.pacientes(eid, otra["nombre"]) if not p["telefono"] and p["nombre"].casefold() == otra["nombre"].casefold()
+               for c in almacen.citas_de_paciente(eid, p["id"]) if (c.get("avisos") or {}).get("con") == telefono]
+    dia = cita["inicio"].astimezone(ZoneInfo(zona)).date()
+    inicio = (reglas.momento_local(dia, otra["hora"], zona) if otra.get("hora") else None) or cita["inicio"]
+    datos = {"inicio": inicio, "fin": inicio + (cita["fin"] - cita["inicio"]), "sede": cita["sede"],
+             "servicio": " · ".join(x for x in (otra.get("motivo"), f"viene con {cita['paciente_nombre']}") if x)[:120]}
+    propia = bool((cita.get("avisos") or {}).get("hora_del_paciente"))
+    if inicio != cita["inicio"]:  # pidió otra hora: vale solo si el negocio atiende a esa hora y todavía no pasó
+        propia = propia and inicio >= ahora and any(t["inicio"] <= inicio < t["fin"] for t in reglas.turnos_del_horario(dia, empresa.get("agenda") or {}, zona))
+    datos["avisos"] = {"hora_del_paciente": propia, "con": telefono}
+    futura = next((c for _, c in de_ella if c["estado"] in ACTIVAS and c["fin"] > ahora), None)
+    if futura:
+        if futura["estado"] == POR_CONFIRMAR:
+            almacen.actualizar_cita(eid, futura["id"], datos, ahora)
+        return
+    paciente = de_ella[0][0] if de_ella else almacen.crear_paciente(eid, otra["nombre"], "", ahora)
+    almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
 
 
 def leer_pedido_guardado(texto: str, sedes_conocidas: list[str]) -> dict:

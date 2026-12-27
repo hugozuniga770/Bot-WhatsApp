@@ -97,6 +97,12 @@ class VerificadorFalso:
         return [Chequeo("numero", "Número de WhatsApp", self.meta_estado, "detalle número"),
                 Chequeo("token", "Token y app de Meta", self.meta_estado, "detalle token")]
 
+    groq_sirve = True
+
+    def groq(self, clave):
+        self.llamadas.append(("groq", clave))
+        return self.groq_sirve
+
     def enviar_prueba(self, token, phone_number_id, numero, texto):
         self.llamadas.append(("prueba", numero))
         return self.envio

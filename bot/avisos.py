@@ -86,6 +86,14 @@ PLANTILLAS = {
         "botones": ["Quiero reagendar", "No, gracias"],
         "ejemplo": ["Ana", "miércoles 9 de diciembre"],
     },
+    # v3.29: ya le toca la siguiente sesión, según lo que dijo la doctora después de la cita anterior
+    "sesion": {
+        "nombre": "toca_tu_sesion",
+        "cuerpo": "Hola, {{1}}. Ya te toca tu próxima sesión con {doctora}, en {{2}}. ¿Qué día y hora te quedan bien? "
+                  "Si no quieres recibir recordatorios, responde «sin recordatorios».",
+        "botones": [],
+        "ejemplo": ["Ana", "Top Center"],
+    },
     # v3.19: la copia de un aviso de paciente para el equipo, cuando no escribió al negocio en 24 horas
     "equipo": {
         "nombre": "aviso_para_equipo",
@@ -240,10 +248,12 @@ def estado_avisos(cita: dict) -> dict:
     """Los avisos de la cita, vacíos si la cita se movió de hora desde que se mandaron."""
     avisos = cita.get("avisos") or {}
     propio = {"hora_del_paciente": bool(avisos.get("hora_del_paciente"))}  # v3.17: se conserva aunque se mueva
+    if avisos.get("con"):
+        propio["con"] = avisos["con"]  # v3.32: el teléfono de quien la trae
     if avisos.get("para") != cita["inicio"].isoformat():
         return {"para": cita["inicio"].isoformat(), "enviados": {}, "respuesta": "", **propio}
     return {"para": avisos["para"], "enviados": dict(avisos.get("enviados") or {}), "respuesta": avisos.get("respuesta", ""),
-            **propio}
+            **({"consejo": True} if avisos.get("consejo") else {}), **propio}
 
 
 def cuenta_como_confirmada(cita: dict) -> bool:
@@ -328,6 +338,8 @@ def parametros(tipo: str, cita: dict, empresa: dict, zona: str, ahora: datetime 
         return [nombre, "de mañana" if vispera else "de hoy", hora, sede, llegar, mapa]
     if tipo == "hora":
         return [nombre, hora, sede, llegar, mapa]
+    if tipo == "sesion":
+        return [nombre, sede]
     return [nombre, dia]
 
 

@@ -221,6 +221,13 @@ CREATE TABLE IF NOT EXISTS seguimientos (
     actualizada TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS seguimientos_por_paciente ON seguimientos (empresa_id, paciente_id);
+-- v3.29: lo que contó la doctora de esa cita (sesiones que faltan, cada cuánto, lo que quedó debiendo)
+ALTER TABLE seguimientos ADD COLUMN IF NOT EXISTS faltan SMALLINT;
+ALTER TABLE seguimientos ADD COLUMN IF NOT EXISTS cada_dias SMALLINT;
+ALTER TABLE seguimientos ADD COLUMN IF NOT EXISTS saldo NUMERIC(10, 2);
+ALTER TABLE seguimientos ADD COLUMN IF NOT EXISTS indicacion TEXT NOT NULL DEFAULT '';
+ALTER TABLE seguimientos ADD COLUMN IF NOT EXISTS preguntado TIMESTAMPTZ;
+ALTER TABLE seguimientos ADD COLUMN IF NOT EXISTS avisado TIMESTAMPTZ;
 """
 
 CAMPOS_USUARIO = ("id", "empresa_id", "usuario", "nombre", "rol", "clave_hash", "debe_cambiar", "activo",
@@ -240,8 +247,9 @@ EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "re
 CAMPOS_SOLICITUD = ("id", "empresa_id", "autor", "texto", "urgente", "origen", "estado", "respuesta", "creada", "actualizada")
 CAMPOS_SUSCRIPCION = ("id", "empresa_id", "usuario_id", "endpoint", "datos", "creada")
 CAMPOS_SEGUIMIENTO = ("id", "empresa_id", "paciente_id", "cita_id", "paso", "asistio", "nota", "comentario", "motivo", "alerta",
-                      "creada", "actualizada")
-EDITABLES_SEGUIMIENTO = ("paso", "asistio", "nota", "comentario", "motivo", "alerta")
+                      "creada", "actualizada", "faltan", "cada_dias", "saldo", "indicacion", "preguntado", "avisado")
+EDITABLES_SEGUIMIENTO = ("paso", "asistio", "nota", "comentario", "motivo", "alerta", "faltan", "cada_dias", "saldo", "indicacion", "preguntado",
+                         "avisado")
 LINEAS_EXTRACTO = 12
 ESTADOS_PROXIMOS = ("pendiente_pago", "por_revisar", "confirmada")
 EDITABLES_CITA = ("paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto", "cobrado", "metodo_pago",
@@ -838,7 +846,8 @@ class AlmacenMemoria:
                 id_ = max(self._seguimientos, default=0) + 1
                 s = self._seguimientos[id_] = {"id": id_, "empresa_id": empresa_id, "paciente_id": paciente_id, "cita_id": cita_id,
                                                "paso": paso, "asistio": None, "nota": None, "comentario": "", "motivo": "",
-                                               "alerta": False, "creada": ahora, "actualizada": ahora}
+                                               "alerta": False, "creada": ahora, "actualizada": ahora, "faltan": None, "cada_dias": None,
+                                               "saldo": None, "indicacion": "", "preguntado": None, "avisado": None}
             return self._con_cita(s)
 
     def seguimiento_abierto(self, empresa_id: int, telefono: str, pasos: tuple, desde: datetime) -> dict | None:
@@ -862,6 +871,14 @@ class AlmacenMemoria:
             suyos = [self._con_cita(s) for s in self._seguimientos.values()
                      if s["empresa_id"] == empresa_id and (paciente_id is None or s["paciente_id"] == paciente_id)]
             return sorted(suyos, key=lambda s: (s["inicio"], s["id"]), reverse=True)[:limite]
+
+    def planes(self, empresa_id: int) -> list[dict]:
+        """La última visita de cada paciente, si le quedan sesiones con una frecuencia dicha y todavía no se le avisó."""
+        ultimas: dict = {}
+        for s in self.seguimientos(empresa_id):
+            if s["asistio"]:
+                ultimas.setdefault(s["paciente_id"], s)
+        return [s for s in ultimas.values() if s["faltan"] and s["cada_dias"] and not s["avisado"]]
 
 
 class AlmacenPostgres:
@@ -1396,30 +1413,42 @@ class AlmacenPostgres:
     _SELECT_SEGUIMIENTO = ("SELECT " + ", ".join(f"s.{c}" for c in CAMPOS_SEGUIMIENTO) + ", p.nombre, c.inicio, c.sede, c.servicio "
                            "FROM seguimientos s JOIN pacientes p ON p.id = s.paciente_id JOIN citas c ON c.id = s.cita_id")
 
+    def _seguimiento(self, fila) -> dict:
+        s = dict(zip(self._COLUMNAS_SEGUIMIENTO, fila))
+        s["saldo"] = float(s["saldo"]) if s["saldo"] is not None else None
+        return s
+
     def crear_seguimiento(self, empresa_id: int, paciente_id: int, cita_id: int, paso: str, ahora: datetime) -> dict:
         self._ejecutar("INSERT INTO seguimientos (empresa_id, paciente_id, cita_id, paso, creada, actualizada) "
                        "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (cita_id) DO NOTHING",
                        (empresa_id, paciente_id, cita_id, paso, ahora, ahora))
-        return dict(zip(self._COLUMNAS_SEGUIMIENTO, self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.cita_id = %s", (cita_id,))))
+        return self._seguimiento(self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.cita_id = %s", (cita_id,)))
 
     def seguimiento_abierto(self, empresa_id: int, telefono: str, pasos: tuple, desde: datetime) -> dict | None:
         if not telefono:
             return None
         fila = self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.empresa_id = %s AND p.telefono = %s AND s.paso = ANY(%s) "
                          "AND s.actualizada >= %s ORDER BY s.actualizada DESC, s.id DESC LIMIT 1", (empresa_id, telefono, list(pasos), desde))
-        return dict(zip(self._COLUMNAS_SEGUIMIENTO, fila)) if fila else None
+        return self._seguimiento(fila) if fila else None
 
     def actualizar_seguimiento(self, empresa_id: int, seguimiento_id: int, cambios: dict, ahora: datetime) -> dict | None:
         cambios = {k: v for k, v in cambios.items() if k in EDITABLES_SEGUIMIENTO}
         fila = self._uno(f"UPDATE seguimientos SET {', '.join([f'{k} = %s' for k in cambios] + ['actualizada = %s'])} "
                          "WHERE empresa_id = %s AND id = %s RETURNING id", (*cambios.values(), ahora, empresa_id, seguimiento_id))
-        return dict(zip(self._COLUMNAS_SEGUIMIENTO, self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.id = %s", fila))) if fila else None
+        return self._seguimiento(self._uno(self._SELECT_SEGUIMIENTO + " WHERE s.id = %s", fila)) if fila else None
 
     def seguimientos(self, empresa_id: int, paciente_id: int | None = None, limite: int | None = None) -> list[dict]:
         donde, params = (" AND s.paciente_id = %s", (empresa_id, paciente_id)) if paciente_id is not None else ("", (empresa_id,))
         filas = self._todos(self._SELECT_SEGUIMIENTO + " WHERE s.empresa_id = %s" + donde + " ORDER BY c.inicio DESC, s.id DESC LIMIT %s",
                             (*params, limite))
-        return [dict(zip(self._COLUMNAS_SEGUIMIENTO, f)) for f in filas]
+        return [self._seguimiento(f) for f in filas]
+
+    def planes(self, empresa_id: int) -> list[dict]:
+        filas = self._todos(self._SELECT_SEGUIMIENTO + " WHERE s.empresa_id = %s AND s.faltan > 0 AND s.cada_dias > 0 AND s.avisado IS NULL AND s.id IN ("
+                            "SELECT DISTINCT ON (u.paciente_id) u.id FROM seguimientos u JOIN citas d ON d.id = u.cita_id "
+                            "WHERE u.empresa_id = %s AND u.asistio ORDER BY u.paciente_id, d.inicio DESC, u.id DESC) ORDER BY c.inicio DESC, s.id DESC",
+                            (empresa_id, empresa_id))
+        return [self._seguimiento(f) for f in filas]
 
 
 def crear_almacen(config):

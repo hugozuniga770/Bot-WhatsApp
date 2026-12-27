@@ -26,7 +26,7 @@ ABIERTOS = ("asistio", "nota", "como", "motivo", "proxima")
 VIGENCIA = timedelta(days=3)  # después, lo que escriba ya no se toma como respuesta a la encuesta
 NOTA_BAJA = 3
 LARGO_TEXTO = 600
-NUEVA = {"paso": "asistio", "asistio": None, "nota": None, "comentario": "", "motivo": "", "alerta": False}
+NUEVA = {"paso": "asistio", "asistio": None, "nota": None, "comentario": "", "motivo": "", "alerta": False, "preguntado": None}
 SIN_CERRAR = ("confirmada", "por_confirmar")  # las citas que la encuesta puede dar por atendidas o no asistidas
 
 TEXTOS = {

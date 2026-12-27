@@ -35,6 +35,11 @@ HERRAMIENTAS = [
                 "preferencia": {"type": "string", "description": "Día y hora que prefiere para la cita o para que lo llamen, en sus palabras (por ejemplo: «que me llamen hoy a las 15:00»)"},
                 "notas": {"type": "string", "description": "Algo más que la dueña deba saber (opcional)"},
                 "fecha": {"type": "string", "description": "El día que pidió, como AAAA-MM-DD (calcúlalo con la fecha de hoy si dijo «mañana», «el viernes»…). Vacío si no dijo un día."},
+                "acompanantes": {"type": "array", "maxItems": 5, "description": "Si la misma persona pide para alguien más (por ejemplo, ella y su hija), las otras personas. Vacío si viene sola.",
+                                 "items": {"type": "object", "required": ["nombre"], "properties": {
+                                     "nombre": {"type": "string", "description": "Nombre de esa persona; si no lo sabes, cómo la llamó («su hija»)"},
+                                     "motivo": {"type": "string", "description": "Lo que se quiere hacer esa persona"},
+                                     "hora": {"type": "string", "description": "HH:MM, solo si pidió otra hora para ella"}}}},
                 "hora": {"type": "string", "description": "La hora que pidió, como HH:MM en 24 horas (19:00 si dijo «7 de la noche»). Vacío si no dijo una hora."},
             },
             "required": ["nombre", "motivo", "preferencia"],
@@ -144,7 +149,18 @@ def resumen_pedido(entrada: dict) -> dict:
     fecha, hora = _limpio(entrada.get("fecha"), 10), _limpio(entrada.get("hora"), 5)
     p["fecha"] = fecha if re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha) else ""
     p["hora"] = hora if re.fullmatch(r"\d{1,2}:\d{2}", hora) else ""
+    p["acompanantes"] = []  # v3.32: «para mí y para mi hija»
+    for a in (entrada.get("acompanantes") if isinstance(entrada.get("acompanantes"), list) else [])[:5]:
+        if isinstance(a, dict) and (nombre := _limpio(a.get("nombre"), 80)):
+            otra = _limpio(a.get("hora"), 5)
+            p["acompanantes"].append({"nombre": nombre, "motivo": _limpio(a.get("motivo"), 80), "hora": otra if re.fullmatch(r"\d{1,2}:\d{2}", otra) else ""})
     return p
+
+
+def texto_acompanantes(pedido: dict) -> str:
+    """«viene con Sofía (limpieza facial) y Marta», o «»."""
+    partes = [a["nombre"] + (f" ({', '.join(x for x in (a['motivo'], a['hora']) if x)})" if a["motivo"] or a["hora"] else "") for a in pedido.get("acompanantes") or []]
+    return "viene con " + (", ".join(partes[:-1]) + " y " + partes[-1] if len(partes) > 1 else partes[0]) if partes else ""
 
 
 def botones_validos(opciones) -> list[str]:

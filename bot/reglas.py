@@ -124,6 +124,7 @@ class MensajeEntrante:
     nombre: str = ""    # nombre de perfil de WhatsApp de quien escribe (para su tarjeta, v3.5)
     anuncio: str = ""   # si llegó desde un anuncio de Meta (clic a WhatsApp): título y texto del anuncio (v3.7)
     enviado: int = 0    # v3.25: cuándo lo mandó la persona (segundos Unix, del aviso de Meta); 0 si no vino
+    voz: bool = False   # v3.30: era un audio y `texto` es lo que dice
 
 
 def _es_ajena(cuentas: dict | None, canal: str, recibida) -> bool:

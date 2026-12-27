@@ -1,8 +1,12 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.28
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.32
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 648 pruebas.
+- Estado al 27/12/2026 (noche): la **v3.31** le da a la página web del negocio las horas libres de la agenda, para reservar con calendario, y reconoce a cada paciente por su enlace personal, sin contraseña (BOT-RF-111 y 112, C-59). Se activa poniendo la página web en el panel. 622 pruebas.
+- Estado al 27/12/2026 (tarde): la **v3.30** entiende audios en los negocios que cargan su clave de Groq (plan gratis): el bot contesta lo que dijo el paciente, y la dueña puede contar sesiones y cobro hablando (BOT-RF-110, C-58). Sin clave, todo sigue igual. 603 pruebas.
+- Estado al 27/12/2026 (mediodía): la **v3.29** le pregunta a la dueña, después de cada cita, cuántas sesiones faltan, cada cuánto y cuánto cobró; con eso invita al paciente cuando ya le toca y le manda las cuentas de la noche y de la semana (BOT-RF-107 a 109, C-57). 591 pruebas.
 - Estado al 27/12/2026 (mañana): la **v3.28** atiende como pidió Hugo: si preguntan dónde están, siempre va la ubicación con un botón que abre Maps; pueden venir varios pacientes a la misma hora; hay días que no se trabaja ningún año; el administrador escribe qué conviene sugerir, y quien tiene rol Asistente puede no ver dinero (BOT-RF-101 a 105, C-55). Todo se elige por negocio. 565 pruebas.
 - Estado al 27/12/2026 (madrugada): la **v3.27** hace que la dueña no tenga que tocar nada (pedido de Hugo): una hora después de cada cita el bot le pregunta al paciente si fue, su nota y cómo se siente; marca la cita y guarda su historial solo. A la dueña le llega por WhatsApp la lista de hoy con los números de quienes faltan confirmar, a quién llamar y, de noche, una sola pregunta por los que no contestaron. También suma mensajes más cortos con el estilo de la dueña y casillas para esconder pestañas. Todo viene apagado y se enciende por negocio (BOT-RF-96 a 100, C-54, D-54). 517 pruebas.
 - Estado al 27/12/2026: la **v3.26** suma, en cada negocio donde se active, la pantalla «Hoy» (a quién escribirle, qué citas confirmar), los recordatorios a la dueña y «Pedir un cambio», que le llega a Hugo como solicitud. Los avisos salen como notificación del panel en el celular, sin pasar por Meta. Todos los negocios ven cuántos dólares y días de crédito les quedan y eligen entre Sonnet y Haiku; Opus ya no se ofrece (BOT-RF-90 a 95, C-52, C-53, D-53). 416 pruebas.
@@ -127,6 +131,14 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-104 | **Qué conviene sugerir**, escrito por el administrador: el bot lo nombra una vez, como consejo, después de resolver la pregunta y nunca ante una urgencia |
 | BOT-RF-105 | **Asistente sin dinero**, por negocio: no ve pagos, cobros, crédito ni montos, y no puede cambiarlos |
 | BOT-RF-106 | **Encendido al publicar**, una sola vez y solo en el negocio de Sentirse Única (pedido de Hugo): todo automático, mensajes cortos, ubicación con mapa, 6 pacientes por horario, 25/06 cerrado y asistente sin dinero. Si no hay un WhatsApp personal de la dueña, lo automático queda apagado. Lo que después se cambie en el panel manda (`bot/encendido.py`) |
+| BOT-RF-107 | **Sesiones y cobro**: cuando un paciente termina la encuesta, o la dueña dice que vino, se le pregunta a ella por WhatsApp cuántas sesiones faltan, cada cuánto y cuánto cobró (una sola pregunta para varios pacientes, de 8:00 a 22:30). Contesta con sus palabras; el modelo económico lo pasa a datos y el bot le repite lo que anotó, por si quiere corregir. Queda en la cita, en la ficha del paciente y en Pagos |
+| BOT-RF-108 | **«Ya te toca»**: dos días antes de la siguiente sesión, si el paciente no tiene cita, el bot lo invita a elegir día (plantilla toca_tu_sesion fuera de las 24 horas). Una vez por sesión; no a quien pidió no recibir recordatorios |
+| BOT-RF-109 | **Cuentas por WhatsApp**: de noche, quién vino, quién no, cuánto entró por consultorio, qué cobro falta anotar y quién debe; el domingo, lo mismo de la semana |
+| BOT-RF-110 | **Audios**: con la clave de Groq del negocio, el audio se pasa a texto y se contesta como un mensaje escrito. Solo se guarda el texto. Los de familia, contactos ignorados y chats en pausa no se envían a Groq |
+| BOT-RF-111 | **Horas libres para la web**: `/web/<número>/horas` da los días y horas con lugar de cada consultorio, sin datos de pacientes. La reserva termina en WhatsApp, así el número queda comprobado |
+| BOT-RF-112 | **Enlace personal**: al confirmar la cita, el paciente recibe un enlace a la web que lo saluda por su nombre y le muestra su próxima cita. Sin contraseña, y sin apellido, teléfono ni motivo de la consulta |
+| BOT-RF-113 | **Citas para dos o más**: «para mí y para mi hija» deja una ficha y una cita para cada una, a la misma hora o a la que digan. Los avisos le llegan a quien escribió |
+| BOT-RF-114 | **Antes de la sesión**: la doctora escribe «Antes de láser: no tomes sol tres días antes» y el bot lo manda una vez con la confirmación o el recordatorio. Si no dijo nada, el bot no inventa |
 
 ## 2. Cómo funciona
 
