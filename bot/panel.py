@@ -14,6 +14,7 @@ from .app import ctx
 from .manual import CAMPOS_NEGOCIO, componer
 from .notificaciones import es_de, leer_suscripcion
 from .seguridad import Limitador, exigir_csrf, ip_cliente, password_correcta, requiere_admin, token_csrf
+from .web_publica import leer_web
 
 panel = Blueprint("panel", __name__, url_prefix="/panel")
 
@@ -190,6 +191,12 @@ def guardar_atencion(eid):
         else:
             cambios["groq_key_cif"] = c.cifrador.cifrar(clave)
             flash("El bot ya entiende audios." if sirve else "Clave guardada, pero Groq no respondió para probarla.", "ok")
+    if (web := leer_web(f.get("web_url", ""))) is None:
+        flash("La página web tiene que ser una dirección como https://minegocio.com. Lo demás sí se guardó.", "error")
+    elif web and not reglas.normalizar_numero(str(empresa.get("whatsapp_redes") or "")):
+        flash("Para las reservas desde la web falta el WhatsApp del negocio, en «Editar» («WhatsApp al que mandan…»). Lo demás sí se guardó.", "error")
+    else:
+        cambios["web_url"] = web
     c.almacen.actualizar_empresa(eid, cambios, c.ahora())
     flash("Listo, el bot ya atiende así.", "ok")
     if cambios["ubicacion_boton"] and not V.con_mapa(empresa):

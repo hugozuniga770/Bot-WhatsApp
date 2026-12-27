@@ -15,6 +15,7 @@ from . import agenda as agenda_negocio
 from . import (aprendizaje, avisos, canales, clientes, coexistencia, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
                ventas, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
+from .web_publica import enlace_personal
 
 log = logging.getLogger(__name__)
 
@@ -1140,6 +1141,8 @@ class Servicios:
         botones = avisos.PLANTILLAS[tipo]["botones"]
         ultimo = self._almacen.ultimo_del_cliente(eid, numero)
         if ultimo and ahora - ultimo < avisos.VENTANA:
+            if tipo == "confirmacion" and (enlace := enlace_personal(self._firmar, empresa, cita["paciente_id"])):
+                texto += f"\n\nTu enlace para ver tu cita o reservar otra: {enlace}"
             envio = whatsapp.enviar_botones(numero, texto, botones) if botones else whatsapp.enviar_texto(numero, texto)
             como = "mensaje"
         elif cfg["plantillas"] and (aprobada := avisos.plantilla_aprobada(

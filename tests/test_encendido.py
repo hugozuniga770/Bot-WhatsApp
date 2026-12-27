@@ -12,7 +12,7 @@ def test_RF106_se_enciende_una_sola_vez_y_respeta_lo_que_ya_estaba(almacen, empr
     cfg = pendientes.config(e)
     assert cfg["automatico"] and cfg["google"].endswith("/review") and pendientes.numero_de_la_duena(e) == DUENO
     assert avisos.config(e)["activo"] and avisos.config(e)["doctora"] == "la Dra. Rosa"
-    assert e["agenda"] == {"duracion": 30, "turnos": [{"dia": 0}], "cupos": CUPOS, "cerrados": ["01-01", CERRADO]}
+    assert e["agenda"] == {"duracion": 30, "turnos": [{"dia": 0}], "cupos": CUPOS, "cerrados": ["01-01", CERRADO, "12-25"]}
     assert e["mensajes_cortos"] and e["ubicacion_boton"] and e["asistente_sin_dinero"] and e["sugerir"] == SUGERIR
     almacen.actualizar_empresa(1, {"mensajes_cortos": False}, ahora)
     assert encender(almacen, ahora) == [] and almacen.empresa(1)["mensajes_cortos"] is False
@@ -23,7 +23,7 @@ def test_RF107_a_quien_ya_tenia_lo_anterior_solo_se_le_suma_lo_nuevo(almacen, em
                                    "recordatorios": {"activo": True, "automatico": True}}, ahora)
     assert encender(almacen, ahora) == [1]
     e = almacen.empresa(1)
-    assert pendientes.config(e)["sesiones"] and e["mensajes_cortos"] is False and not e.get("agenda")
+    assert pendientes.config(e)["sesiones"] and e["mensajes_cortos"] is False and e["agenda"] == {"cerrados": ["01-01", "12-25"]}
     almacen.actualizar_empresa(1, {"recordatorios": {"activo": True, "automatico": True, "sesiones": False}}, ahora)
     assert encender(almacen, ahora) == [] and not pendientes.config(almacen.empresa(1))["sesiones"]
 

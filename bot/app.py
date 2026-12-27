@@ -461,12 +461,14 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
     from .panel import panel
     from .alta import alta
     from .negocio import negocio
+    from .web_publica import web_publica
     from .formato import registrar_filtros
 
     app.register_blueprint(webhook)
     app.register_blueprint(panel)
     app.register_blueprint(alta)
     app.register_blueprint(negocio)
+    app.register_blueprint(web_publica)
     registrar_filtros(app)
 
     @app.errorhandler(BaseDeDatosNoDisponible)

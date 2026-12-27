@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.30
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.31
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (noche): la **v3.31** le da a la página web del negocio las horas libres de la agenda, para reservar con calendario, y reconoce a cada paciente por su enlace personal, sin contraseña (BOT-RF-111 y 112, C-59). Se activa poniendo la página web en el panel. 617 pruebas.
 - Estado al 27/12/2026 (tarde): la **v3.30** entiende audios en los negocios que cargan su clave de Groq (plan gratis): el bot contesta lo que dijo el paciente, y la dueña puede contar sesiones y cobro hablando (BOT-RF-110, C-58). Sin clave, todo sigue igual. 603 pruebas.
 - Estado al 27/12/2026 (mediodía): la **v3.29** le pregunta a la dueña, después de cada cita, cuántas sesiones faltan, cada cuánto y cuánto cobró; con eso invita al paciente cuando ya le toca y le manda las cuentas de la noche y de la semana (BOT-RF-107 a 109, C-57). 591 pruebas.
 - Estado al 27/12/2026 (mañana): la **v3.28** atiende como pidió Hugo: si preguntan dónde están, siempre va la ubicación con un botón que abre Maps; pueden venir varios pacientes a la misma hora; hay días que no se trabaja ningún año; el administrador escribe qué conviene sugerir, y quien tiene rol Asistente puede no ver dinero (BOT-RF-101 a 105, C-55). Todo se elige por negocio. 565 pruebas.
@@ -133,6 +134,8 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-108 | **«Ya te toca»**: dos días antes de la siguiente sesión, si el paciente no tiene cita, el bot lo invita a elegir día (plantilla toca_tu_sesion fuera de las 24 horas). Una vez por sesión; no a quien pidió no recibir recordatorios |
 | BOT-RF-109 | **Cuentas por WhatsApp**: de noche, quién vino, quién no, cuánto entró por consultorio, qué cobro falta anotar y quién debe; el domingo, lo mismo de la semana |
 | BOT-RF-110 | **Audios**: con la clave de Groq del negocio, el audio se pasa a texto y se contesta como un mensaje escrito. Solo se guarda el texto. Los de familia, contactos ignorados y chats en pausa no se envían a Groq |
+| BOT-RF-111 | **Horas libres para la web**: `/web/<número>/horas` da los días y horas con lugar de cada consultorio, sin datos de pacientes. La reserva termina en WhatsApp, así el número queda comprobado |
+| BOT-RF-112 | **Enlace personal**: al confirmar la cita, el paciente recibe un enlace a la web que lo saluda por su nombre y le muestra su próxima cita. Sin contraseña, y sin apellido, teléfono ni motivo de la consulta |
 
 ## 2. Cómo funciona
 

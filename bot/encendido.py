@@ -16,6 +16,9 @@ log = logging.getLogger("bot.encendido")
 SENTIRSE_UNICA = "59175013150"  # el WhatsApp público del negocio
 TANDA = "v3.28"
 SESIONES = "v3.29"  # después: preguntarle a la dueña sesiones y cobro
+WEB = "v3.31"  # después: el calendario de reservas de la página web
+PAGINA = "https://sentirse-unica.com"
+FERIADOS = ["01-01", "12-25"]  # los que la web ya publica como cerrados
 CUPOS = 6
 CERRADO = "06-25"
 SUGERIR = ("Tratamientos faciales a quien pregunta por su piel, su rostro, arrugas, manchas o verse mejor: limpieza facial profunda, "
@@ -40,6 +43,16 @@ def encender(almacen, ahora: datetime) -> list[int]:
                                              "recordatorios": {**(e.get("recordatorios") or {}), "sesiones": True}}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "Se encendió la pregunta de sesiones y cobro después de cada cita, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s: sesiones=%s", SESIONES, e["id"], pendientes.config(almacen.empresa(e["id"]))["sesiones"])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or WEB in (e.get("encendidos") or []):
+            continue
+        agenda = e.get("agenda") or {}
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), WEB], "web_url": e.get("web_url") or PAGINA,
+                                             "agenda": {**agenda, "cerrados": sorted({*(agenda.get("cerrados") or []), *FERIADOS})}}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "La página web ya puede mostrar las horas libres de la agenda, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s: horario=%s", WEB, e["id"],
+                 [(t.get("dia"), t.get("desde"), t.get("hasta"), t.get("sede")) for t in agenda.get("turnos") or []])
         hechos.append(e["id"])
     return sorted(set(hechos))
 
