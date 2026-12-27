@@ -160,5 +160,10 @@ class Verificador:
     def meta(self, token, phone_number_id, app_id, app_secret, ahora) -> list[Chequeo]:
         return verificar_meta(token, phone_number_id, app_id, app_secret, self.version, ahora)
 
+    def groq(self, clave: str) -> bool | None:
+        """v3.30: si Groq acepta la clave (None: no respondió)."""
+        from .audios import Transcriptor
+        return Transcriptor(clave, timeout=10).clave_sirve()
+
     def enviar_prueba(self, token: str, phone_number_id: str, numero: str, texto: str):
         return WhatsApp(token, phone_number_id, self.version).enviar_texto(numero, texto)

@@ -8,6 +8,7 @@ import logging
 import re
 import threading
 import time
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
@@ -131,7 +132,7 @@ class Servicios:
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
                  fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None,
-                 fabrica_economica=None, notificador=None):
+                 fabrica_economica=None, notificador=None, fabrica_transcriptor=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
@@ -140,6 +141,7 @@ class Servicios:
         self._clasificador = fabrica_clasificador or fabrica_asistente
         # v3.8.3: aprender de las respuestas de la dueña va con el modelo económico (con el mismo manual)
         self._economica = fabrica_economica or fabrica_asistente
+        self._transcriptor = fabrica_transcriptor  # v3.30: pasa los audios a texto (None si el negocio no tiene clave)
         # v3.6: firma las direcciones de las imágenes que arma el bot (/img/<slug>/<id>?f=…)
         self._firmar = firmar
         self._imagenes: dict[tuple, int] = {}  # misma imagen en el mismo día: se reusa
@@ -173,6 +175,11 @@ class Servicios:
         # v3.5: toda persona que escribe tiene su tarjeta (aunque el bot no le responda)
         tarjeta = self._anotar_entrante(empresa, msg, ahora)
         canal = reglas.canal_de(msg.numero)
+        if canal == "whatsapp" and msg.tipo == "audio" and msg.numero == pendientes.numero_de_la_duena(empresa):
+            msg = self._oir(empresa, msg)
+            if msg.tipo == "audio" and self._pregunta_de_sesiones(empresa, ahora):
+                self._whatsapp(empresa).enviar_texto(msg.numero, "No pude escuchar el audio. ¿Me lo escribes?")
+                return SESIONES
         if canal == "whatsapp" and (pedido := self._es_solicitud(empresa, msg)) is not None:
             return self._recibir_solicitud(empresa, msg, pedido, ahora)
         if canal == "whatsapp" and (resultado := self._respuesta_de_sesiones(empresa, msg, ahora) or self._respuesta_de_la_duena(empresa, msg, ahora)):
@@ -205,6 +212,9 @@ class Servicios:
                 self._anotar_candidato(empresa, msg.numero, ahora)
                 return EN_REVISION
 
+        if canal == "whatsapp" and msg.tipo == "audio" and self._almacen.seguimiento_abierto(
+                eid, reglas.normalizar_numero(msg.numero), encuesta.ABIERTOS, ahora - encuesta.VIGENCIA):
+            msg = self._oir(empresa, msg)
         # v3.27: la encuesta va antes: la responden los pacientes que la dueña tiene en sus contactos o con el chat en pausa
         if canal == "whatsapp" and (resultado := self._responder_encuesta(empresa, msg, tarjeta, ahora)):
             return resultado
@@ -216,6 +226,8 @@ class Servicios:
 
         if reservas.activo(empresa):
             self.vencer_reservas(empresa, ahora)
+        if canal == "whatsapp" and msg.tipo == "audio" and not reglas.esta_pausado(self._almacen.pausado_hasta(eid, msg.numero), ahora):
+            msg = self._oir(empresa, msg)  # solo los que el bot va a contestar: los de familia y los que atiende ella no salen de WhatsApp
 
         clave = (eid, msg.numero)
         with self._lock_de(eid, msg.numero):
@@ -231,6 +243,8 @@ class Servicios:
             entrada = reglas.entrada_de(msg.tipo, msg.texto)
             if entrada is None:
                 return SIN_RESPUESTA  # una reacción (👍) o un mensaje vacío
+            if msg.voz:
+                entrada = f"[Audio, pasado a texto] {entrada}"
             # v3.7: si llegó desde un anuncio de clic a WhatsApp, Claude sabe de qué anuncio
             if msg.anuncio:
                 entrada = f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n{entrada}"
@@ -850,6 +864,19 @@ class Servicios:
                 whatsapp.marcar_escribiendo(msg.numero, msg.id)
             except Exception:
                 log.warning("No se pudo mostrar «escribiendo…» a %s", ocultar_numero(msg.numero))
+
+    def _oir(self, empresa: dict, msg: MensajeEntrante) -> MensajeEntrante:
+        """v3.30: el mismo mensaje con lo que dice el audio, o igual que llegó si no se pudo (o el negocio no tiene clave)."""
+        transcriptor = self._transcriptor(empresa) if self._transcriptor else None
+        if not transcriptor or not msg.media_id:
+            return msg
+        try:
+            ok, datos = self._whatsapp(empresa).descargar_media(msg.media_id)
+            texto = transcriptor.texto(*datos) if ok else ""
+        except Exception:
+            log.exception("Falló un audio de %s", ocultar_numero(msg.numero))
+            return msg
+        return replace(msg, tipo="text", texto=texto, voz=True) if texto else msg
 
     def _fotos_para_claude(self, empresa: dict, whatsapp, numero: str, media_ids: list[str], ahora: datetime) -> list[tuple]:
         """v3.8: baja las últimas fotos de la ráfaga y las achica, para que Claude las vea.

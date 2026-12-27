@@ -149,6 +149,10 @@
     <label><input type="checkbox" name="ubicacion_boton" value="1" {{ 'checked' if e.ubicacion_boton }}> Si preguntan dónde están, mandar siempre la ubicación con el botón «Abrir en Maps»</label>
     <label>Qué conviene sugerir (vacío: nada)
       <textarea name="sugerir" rows="3" placeholder="Los tratamientos faciales, si preguntan por estética">{{ e.sugerir or '' }}</textarea></label>
+    <label>Clave de Groq, para entender audios (gratis, se crea en <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>)
+      <span class="ayuda">{{ 'Ya está guardada (' ~ groq ~ '). Déjalo vacío para mantenerla.' if groq else 'Empieza con gsk_. Sin clave, el bot le pide al paciente que escriba.' }}</span>
+      <input name="groq_key" type="password" autocomplete="off" spellcheck="false"></label>
+    {% if groq %}<label><input type="checkbox" name="quitar_groq" value="1"> Quitar la clave: dejar de entender audios</label>{% endif %}
     <button class="boton" type="submit">Guardar cómo atiende</button>
   </form>
 </section>

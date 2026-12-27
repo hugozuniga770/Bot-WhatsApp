@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.29
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.30
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (tarde): la **v3.30** entiende audios en los negocios que cargan su clave de Groq (plan gratis): el bot contesta lo que dijo el paciente, y la dueña puede contar sesiones y cobro hablando (BOT-RF-110, C-58). Sin clave, todo sigue igual. 603 pruebas.
 - Estado al 27/12/2026 (mediodía): la **v3.29** le pregunta a la dueña, después de cada cita, cuántas sesiones faltan, cada cuánto y cuánto cobró; con eso invita al paciente cuando ya le toca y le manda las cuentas de la noche y de la semana (BOT-RF-107 a 109, C-57). 591 pruebas.
 - Estado al 27/12/2026 (mañana): la **v3.28** atiende como pidió Hugo: si preguntan dónde están, siempre va la ubicación con un botón que abre Maps; pueden venir varios pacientes a la misma hora; hay días que no se trabaja ningún año; el administrador escribe qué conviene sugerir, y quien tiene rol Asistente puede no ver dinero (BOT-RF-101 a 105, C-55). Todo se elige por negocio. 565 pruebas.
 - Estado al 27/12/2026 (madrugada): la **v3.27** hace que la dueña no tenga que tocar nada (pedido de Hugo): una hora después de cada cita el bot le pregunta al paciente si fue, su nota y cómo se siente; marca la cita y guarda su historial solo. A la dueña le llega por WhatsApp la lista de hoy con los números de quienes faltan confirmar, a quién llamar y, de noche, una sola pregunta por los que no contestaron. También suma mensajes más cortos con el estilo de la dueña y casillas para esconder pestañas. Todo viene apagado y se enciende por negocio (BOT-RF-96 a 100, C-54, D-54). 517 pruebas.
@@ -131,6 +132,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-107 | **Sesiones y cobro**: cuando un paciente termina la encuesta, o la dueña dice que vino, se le pregunta a ella por WhatsApp cuántas sesiones faltan, cada cuánto y cuánto cobró (una sola pregunta para varios pacientes, de 8:00 a 22:30). Contesta con sus palabras; el modelo económico lo pasa a datos y el bot le repite lo que anotó, por si quiere corregir. Queda en la cita, en la ficha del paciente y en Pagos |
 | BOT-RF-108 | **«Ya te toca»**: dos días antes de la siguiente sesión, si el paciente no tiene cita, el bot lo invita a elegir día (plantilla toca_tu_sesion fuera de las 24 horas). Una vez por sesión; no a quien pidió no recibir recordatorios |
 | BOT-RF-109 | **Cuentas por WhatsApp**: de noche, quién vino, quién no, cuánto entró por consultorio, qué cobro falta anotar y quién debe; el domingo, lo mismo de la semana |
+| BOT-RF-110 | **Audios**: con la clave de Groq del negocio, el audio se pasa a texto y se contesta como un mensaje escrito. Solo se guarda el texto. Los de familia, contactos ignorados y chats en pausa no se envían a Groq |
 
 ## 2. Cómo funciona
 

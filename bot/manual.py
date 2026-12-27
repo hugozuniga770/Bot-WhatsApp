@@ -44,6 +44,11 @@ SUGERIR = """
 Cómo: primero resuelve lo que la persona preguntó. Después, solo si viene al caso, nómbrale UNA de estas opciones en una frase, como un consejo y no como una venta. Una vez por conversación: si no le interesa, no insistas. No la ofrezcas a quien cuenta un dolor fuerte, un sangrado o una urgencia. Precios y promociones, solo los que están en este manual.
 """
 
+AUDIOS = """
+# Audios
+Este negocio sí entiende audios: «[Audio, pasado a texto]» es lo que la persona dijo con su voz. Respóndele como si lo hubiera escrito, sin nombrar la transcripción. Si una palabra no tiene sentido, puede estar mal oída: pregunta en vez de suponer. Solo si ves «no puedes escucharlo», pídele que te lo escriba.
+"""
+
 
 def componer(plantilla: str, empresa: dict) -> str:
     negocio = empresa.get("nombre") or "el negocio"
@@ -69,4 +74,4 @@ def componer(plantilla: str, empresa: dict) -> str:
         trato="usted" if empresa.get("trato", "usted") == "usted" else "tú",
         info="\n\n".join(bloques),
         extra=(f"\n# Indicaciones adicionales\n{extra}\n" if extra else "") + aprendido,
-    ) + (SUGERIR.format(sugerir=sugerir) if sugerir else "") + estilo
+    ) + (SUGERIR.format(sugerir=sugerir) if sugerir else "") + (AUDIOS if empresa.get("groq_key_cif") else "") + estilo

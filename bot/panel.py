@@ -181,6 +181,15 @@ def guardar_atencion(eid):
     empresa = _empresa_o_404(eid)
     cambios = {"ubicacion_boton": f.get("ubicacion_boton") == "1", "mensajes_cortos": f.get("mensajes_cortos") == "1",
                "sugerir": f.get("sugerir", "").strip()[:1500]}
+    if f.get("quitar_groq") == "1":
+        cambios["groq_key_cif"] = ""
+    elif clave := "".join(f.get("groq_key", "").split()):
+        sirve = c.verificador.groq(clave) if clave.startswith("gsk_") else False
+        if sirve is False:
+            flash("Groq no acepta esa clave: cópiala entera, empieza con gsk_. Lo demás sí se guardó.", "error")
+        else:
+            cambios["groq_key_cif"] = c.cifrador.cifrar(clave)
+            flash("El bot ya entiende audios." if sirve else "Clave guardada, pero Groq no respondió para probarla.", "ok")
     c.almacen.actualizar_empresa(eid, cambios, c.ahora())
     flash("Listo, el bot ya atiende así.", "ok")
     if cambios["ubicacion_boton"] and not V.con_mapa(empresa):
@@ -241,7 +250,7 @@ def _detalle(eid: int, acceso_nuevo: dict | None = None):
         "empresa.html",
         r=tablero.resumen(empresa, c.almacen, c.ahora(), c.config.zona_horaria),
         eventos=c.almacen.eventos(eid, 15),
-        mascaras=E.mascaras(empresa, c.cifrador),
+        mascaras=E.mascaras(empresa, c.cifrador), groq=reglas.enmascarar(c.cifrador.descifrar(empresa.get("groq_key_cif", ""))),
         enlace=enlace,
         webhook_url=f"{url_base()}/webhook/{empresa['slug']}",
         privacidad_url=f"{url_base()}/privacidad/{empresa['slug']}",
