@@ -56,16 +56,20 @@ _SIN_MOLESTIA = re.compile(r"\b(?:ya no|no|sin|menos|casi no|nada de|ningun|ning
                            rf"(?: (?:me|tengo|hay|he|siento|senti|tuve|mas|tenido|ningun|ninguna|nada|de|el|la|mucho))* {_MOLESTIA}\b"
                            rf"|\b{_MOLESTIA}(?: (?:ya|se|me|casi|mucho|que|tenia))* {_SE_FUE}\b")
 _NO_BIEN = re.compile(r"\bno (?:me )?(?:siento|senti|estoy|quede)(?: muy| nada| tan)? (?:bien|mejor)\b|\bempeor\w+\b|\bno (?:me|nos) atend\w+\b")
-_NO_FUE = re.compile(r"\bno (?:pude|fui|asisti|llegue|alcance)\b|^no(?:$| (?:gracias|doctora|doc|dra|lastimosamente|lamentablemente|porque|tuve|me|voy|logre)\b)")
+# Solo cuando de verdad dice que faltó: «no me duele nada» habla de cómo está, no de la cita
+_NO_FUE = re.compile(r"\bno (?:fui(?! al bano)|asisti|llegue|alcance|pude)\b"
+                     r"|\bno (?:me fue posible|me dio (?:el )?tiempo|me alcanzo|me dejaron|me presente|me acorde|logre (?:ir|llegar|asistir))\b"
+                     r"|\bno tuve (?:tiempo|como|quien|plata|dinero|permiso|movilidad|transporte|chance|forma)\b"
+                     r"|^no(?:$| (?:gracias|doctora|doc|dra|lastimosamente|lamentablemente|porque|voy)\b)")
 
 
 def leer_asistio(texto: str) -> bool | None:
     """True si dice que fue, False si dice que no, None si no se entiende."""
-    plano = re.sub(r"\bno pude (?:responder|contestar|escribir)\w*", " ", reglas._plano(texto)).strip()  # eso no es faltar
+    plano = re.sub(r"\bno pude (?:responder|contestar|escribir|dormir|descansar|caminar|mover|sentar|levantar|comer|orinar|hacer)\w*", " ", reglas._plano(texto)).strip()  # eso no es faltar
     clave = avisos.leer_respuesta(plano, {"asistio", "no_asistio"})
     if clave:
         return clave == "asistio"
-    if _NO_FUE.search(plano):
+    if _NO_FUE.search(plano) or re.match(r"\s*no\s*[,.;]", texto.lower()):  # «No, me enfermé»
         return False
     if re.match(r"(?:s+i+|sip|claro|por supuesto|obvio)\b", plano) or re.search(r"\b(?:asisti|fui)\b", plano):
         return True

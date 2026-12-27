@@ -1,5 +1,6 @@
 """v3.27: encuesta después de la cita, historial y notas, todo por WhatsApp a la dueña, mensajes cortos y pestañas por negocio.
 Requisitos BOT-RF-96 a 100."""
+from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -415,3 +416,39 @@ def test_RF100_el_admin_guarda_lo_automatico_y_valida_el_enlace_de_google(admin,
     e = almacen.empresa(1)
     assert e["recordatorios"]["automatico"] and e["recordatorios"]["google"] == GOOGLE
     assert "Falta encender «Avisos de cita»" in admin.get("/panel/empresas/1").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("texto, fue, alerta", [
+    ("No me duele nada, estoy mucho mejor", None, False), ("No me siento bien", None, True), ("no tuve dolor", None, False),
+    ("no pude dormir del dolor", None, True), ("sí fui, pero no pude dormir", True, False), ("no me fue posible", False, False),
+    ("no tuve tiempo", False, False), ("No, me enfermé", False, False), ("no pude ir", False, False)])
+def test_RF96_decir_como_esta_no_es_decir_que_falto(texto, fue, alerta):
+    assert Q.leer_asistio(texto) is fue and Q.hay_molestia(texto) is alerta
+
+
+def test_RF96_quien_solo_cuenta_una_molestia_no_queda_como_ausente(almacen, servicios, whatsapp, auto, mensaje):
+    c, _ = con_encuesta(almacen)
+    servicios.atender(auto, mensaje("No me siento bien", numero=ANA), bo("2026-11-07 17:00"))
+    [s] = almacen.seguimientos(1)
+    assert almacen.cita(1, c["id"])["estado"] == "confirmada" and s["asistio"] is None and s["alerta"] is True
+    assert "Llama hoy a Ana Paz" in a_la_duena(whatsapp)[0]
+
+
+def test_RF98_un_si_que_llega_tarde_no_contesta_la_pregunta_de_hoy(almacen, servicios, auto, mensaje):
+    c = cita(almacen, bo("2026-11-07 15:00"))
+    servicios.enviar_recordatorios(auto, bo("2026-11-07 21:00"))
+    for escrito, estado in ((bo("2026-11-06 21:00"), "confirmada"), (bo("2026-11-07 20:50"), "confirmada"), (bo("2026-11-07 21:03"), "atendida")):
+        msg = replace(mensaje("sí", numero=DUENO), enviado=int(escrito.timestamp()))
+        servicios.atender(almacen.empresa(1), msg, bo("2026-11-07 21:05"))
+        assert almacen.cita(1, c["id"])["estado"] == estado
+
+
+def test_RF98_la_lista_larga_llega_completa_aunque_vaya_con_plantilla(almacen, servicios, whatsapp, auto):
+    whatsapp.ok = False  # la dueña no escribió en 24 horas
+    for i in range(18):
+        cita(almacen, bo("2026-11-09 09:00") + timedelta(minutes=30 * i), nombre=f"Paciente Apellido{i:02d}", telefono=f"591700001{i:02d}")
+    servicios.enviar_recordatorios(auto, bo("2026-11-09 08:05"))
+    partes = [p[3][1] for p in whatsapp.plantillas_enviadas if p[0] == DUENO]
+    assert len(partes) > 1 and max(map(len, partes)) <= 900
+    for i in range(18):
+        assert sum(f"Apellido{i:02d}" in p for p in partes) == 1

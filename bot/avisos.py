@@ -412,6 +412,19 @@ def definicion_meta(tipo: str, cfg: dict) -> dict:
     return {"name": p["nombre"], "language": "es", "category": "UTILITY", "components": componentes}
 
 
+LARGO_PARAMETRO = 900
+
+
+def en_partes(texto: str, largo: int = LARGO_PARAMETRO) -> list[str]:
+    """El texto en partes que entran en un parámetro, cortando entre renglones (así no se parte un paciente en dos)."""
+    partes = [""]
+    for renglon in str(texto or "").split("\n"):
+        if partes[-1].strip() and len(partes[-1]) + 1 + len(renglon) > largo:
+            partes.append("")
+        partes[-1] = f"{partes[-1]}\n{renglon}" if partes[-1] else renglon
+    return partes
+
+
 def limpiar_parametro(valor: str) -> str:
     """Meta no acepta saltos de línea, tabulaciones ni más de 4 espacios seguidos en un parámetro."""
-    return re.sub(r"\s{2,}", " ", str(valor or "").replace("\n", " ").replace("\t", " ")).strip()[:900] or "-"
+    return re.sub(r"\s{2,}", " ", str(valor or "").replace("\n", " ").replace("\t", " ")).strip()[:LARGO_PARAMETRO] or "-"

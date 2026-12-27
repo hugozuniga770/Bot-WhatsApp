@@ -511,11 +511,14 @@ class Servicios:
             self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.")
 
     def _mandar_respaldo(self, empresa: dict, whatsapp, numero: str, tipo: str, params: list[str]) -> bool:
+        """El último dato de la plantilla es el texto: si no entra en una, va en varias (la lista de la mañana puede ser larga)."""
         plantilla = avisos.plantilla_aprobada(tipo, (empresa.get("avisos_plantillas") or {}).get("estados") or {})
         if not plantilla:
             return False
+        fijos = [avisos.limpiar_parametro(p) for p in params[:-1]]
         try:
-            return bool(whatsapp.enviar_plantilla(numero, plantilla, "es", [avisos.limpiar_parametro(p) for p in params]))
+            return all([bool(whatsapp.enviar_plantilla(numero, plantilla, "es", [*fijos, avisos.limpiar_parametro(parte)]))
+                        for parte in avisos.en_partes(params[-1])])
         except Exception:
             log.exception("No se pudo mandar la plantilla %s de %s", plantilla, empresa.get("slug"))
             return False
@@ -648,6 +651,8 @@ class Servicios:
         if not pregunta.get("citas") or msg.tipo != "text" or msg.numero != pendientes.numero_de_la_duena(empresa) \
                 or not pendientes.config(empresa)["automatico"] or ahora - datetime.fromisoformat(pregunta["fecha"]) > timedelta(hours=20):
             return None
+        if msg.enviado and msg.enviado < int(datetime.fromisoformat(pregunta["fecha"]).timestamp()):
+            return None  # lo escribió antes de esta pregunta y llegó tarde: contesta otra cosa
         eid = empresa["id"]
         citas = [c for c in (self._almacen.cita(eid, i) for i in pregunta["citas"]) if c and c["estado"] in encuesta.SIN_CERRAR and c["inicio"] < ahora]
         dicho = encuesta.leer_vinieron(msg.texto, citas) if citas else None
