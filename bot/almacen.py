@@ -872,6 +872,14 @@ class AlmacenMemoria:
                      if s["empresa_id"] == empresa_id and (paciente_id is None or s["paciente_id"] == paciente_id)]
             return sorted(suyos, key=lambda s: (s["inicio"], s["id"]), reverse=True)[:limite]
 
+    def planes(self, empresa_id: int) -> list[dict]:
+        """La última visita de cada paciente, si le quedan sesiones con una frecuencia dicha y todavía no se le avisó."""
+        ultimas: dict = {}
+        for s in self.seguimientos(empresa_id):
+            if s["asistio"]:
+                ultimas.setdefault(s["paciente_id"], s)
+        return [s for s in ultimas.values() if s["faltan"] and s["cada_dias"] and not s["avisado"]]
+
 
 class AlmacenPostgres:
     def __init__(self, url: str, max_leidos: int = 100, pool=None):
@@ -1433,6 +1441,13 @@ class AlmacenPostgres:
         donde, params = (" AND s.paciente_id = %s", (empresa_id, paciente_id)) if paciente_id is not None else ("", (empresa_id,))
         filas = self._todos(self._SELECT_SEGUIMIENTO + " WHERE s.empresa_id = %s" + donde + " ORDER BY c.inicio DESC, s.id DESC LIMIT %s",
                             (*params, limite))
+        return [self._seguimiento(f) for f in filas]
+
+    def planes(self, empresa_id: int) -> list[dict]:
+        filas = self._todos(self._SELECT_SEGUIMIENTO + " WHERE s.empresa_id = %s AND s.faltan > 0 AND s.cada_dias > 0 AND s.avisado IS NULL AND s.id IN ("
+                            "SELECT DISTINCT ON (u.paciente_id) u.id FROM seguimientos u JOIN citas d ON d.id = u.cita_id "
+                            "WHERE u.empresa_id = %s AND u.asistio ORDER BY u.paciente_id, d.inicio DESC, u.id DESC) ORDER BY c.inicio DESC, s.id DESC",
+                            (empresa_id, empresa_id))
         return [self._seguimiento(f) for f in filas]
 
 

@@ -26,7 +26,7 @@ SEMANA = (time(18, 0), time(21, 0))      # el de la semana, el domingo
 SEGUIR = (time(10, 0), time(19, 0))      # a qué hora se le escribe al paciente «ya te toca»
 TARDE = 14                               # días después de la fecha que tocaba en que ya no se le escribe
 
-_PARECE = re.compile(r"\d|\b(?:sesi\w+|cobr\w+|pag\w+|deb\w+|sald\w+|nada|ninguna|semana\w*|quincen\w*|mensual|mes|dias?|qr|efectivo|gratis|"
+_PARECE = re.compile(r"\d|\b(?:sesi\w+|cobr\w+|pag\w+|deb\w+|sald\w+|nada|ninguna|semana\w*|quincen\w*|mensual|mes|dias?|qr|transf\w*|tarjeta|efectivo|gratis|"
                      r"una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b")
 
 SISTEMA = """Pasas a datos lo que una doctora contesta por WhatsApp sobre los pacientes que atendió hoy.
@@ -161,18 +161,15 @@ def les_toca(almacen, empresa: dict, ahora: datetime, zona: str) -> list[dict]:
     """El último seguimiento de cada paciente al que ya le toca otra sesión y no tiene cita."""
     if not pendientes.config(empresa)["sesiones"] or not SEGUIR[0] <= avisos._local(ahora, zona).time() <= SEGUIR[1]:
         return []
-    eid, vistos, salida = empresa["id"], set(), []
+    eid, salida = empresa["id"], []
     con_cita = {c["paciente_id"] for c in almacen.citas(eid, ahora, ahora + timedelta(days=90)) if c["estado"] in pendientes.VIVAS}
-    for s in almacen.seguimientos(eid, limite=400):  # de la más nueva a la más vieja
-        if s["paciente_id"] in vistos or not s["asistio"]:
-            continue
-        vistos.add(s["paciente_id"])
-        if not s["faltan"] or not s["cada_dias"] or s["avisado"] or s["paciente_id"] in con_cita:
+    for s in almacen.planes(eid):
+        if s["paciente_id"] in con_cita:
             continue
         toca = reglas.dia_local(s["inicio"], zona) + timedelta(days=s["cada_dias"])
-        antes = 2 if s["cada_dias"] >= 7 else 1
+        antes = 2 if s["cada_dias"] >= 7 else 1 if s["cada_dias"] > 1 else 0
         hoy = reglas.dia_local(ahora, zona)
-        if s["cada_dias"] > 1 and toca - timedelta(days=antes) <= hoy <= toca + timedelta(days=TARDE):
+        if toca - timedelta(days=antes) <= hoy <= toca + timedelta(days=TARDE):
             salida.append(s)
     return salida
 

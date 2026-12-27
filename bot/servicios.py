@@ -221,7 +221,7 @@ class Servicios:
                 self._anotar_candidato(empresa, msg.numero, ahora)
                 return EN_REVISION
 
-        if canal == "whatsapp" and msg.tipo == "audio" and self._almacen.seguimiento_abierto(
+        if canal == "whatsapp" and msg.tipo == "audio" and pendientes.config(empresa)["automatico"] and self._almacen.seguimiento_abierto(
                 eid, reglas.normalizar_numero(msg.numero), encuesta.ABIERTOS, ahora - encuesta.VIGENCIA):
             msg = self._oir(empresa, msg, ahora)
         # v3.27: la encuesta va antes: la responden los pacientes que la dueña tiene en sus contactos o con el chat en pausa
@@ -589,21 +589,23 @@ class Servicios:
         eid, hechos = empresa["id"], []
         fallo = empresa.get("pregunta_sesiones_fallo")  # si WhatsApp no la aceptó, se prueba de nuevo una vez por hora
         espera = fallo and ahora - datetime.fromisoformat(fallo) < timedelta(hours=1)
-        if nuevos := [] if espera else sesiones.por_preguntar(self._almacen, empresa, ahora, self._zona):
+        antes, listas = self._pregunta_de_sesiones(empresa, ahora), (empresa.get("pregunta_sesiones") or {}).get("listas") or []
+        sin_contestar = [i for i in antes if i not in listas]
+        lugar = sesiones.MAXIMO - len(sin_contestar)  # si no caben más, los nuevos esperan: no se pierde ninguno de los que faltan
+        if nuevos := [] if espera else sesiones.por_preguntar(self._almacen, empresa, ahora, self._zona)[:lugar]:
             planes = {}
             for s in nuevos:
                 cambios = planes[s["id"]] = {}
-                antes = next((a for a in self._almacen.seguimientos(eid, s["paciente_id"]) if a["inicio"] < s["inicio"] and a["faltan"] is not None), None)
-                if antes and antes["faltan"] and s["faltan"] is None:  # venía de un plan: esta fue una de esas sesiones
-                    cambios.update(faltan=antes["faltan"] - 1, cada_dias=antes["cada_dias"])
+                plan = next((a for a in self._almacen.seguimientos(eid, s["paciente_id"]) if a["inicio"] < s["inicio"] and a["faltan"] is not None), None)
+                if plan and plan["faltan"] and s["faltan"] is None:  # venía de un plan: esta fue una de esas sesiones
+                    cambios.update(faltan=plan["faltan"] - 1, cada_dias=plan["cada_dias"])
             texto = sesiones.texto_pregunta([{**s, **planes[s["id"]]} for s in nuevos], self._zona)
             if self._escribir_a_la_duena(empresa, texto, ahora):
                 for s in nuevos:
                     self._almacen.actualizar_seguimiento(eid, s["id"], {**planes[s["id"]], "preguntado": ahora}, ahora)
-                antes = self._pregunta_de_sesiones(empresa, ahora)
                 self._almacen.actualizar_empresa(eid, {"pregunta_sesiones_fallo": None, "pregunta_sesiones": {
-                    "citas": (antes + [s["cita_id"] for s in nuevos])[-sesiones.MAXIMO:], "fecha": ahora.isoformat(),
-                    "listas": (empresa.get("pregunta_sesiones") or {}).get("listas") or [] if antes else []}}, ahora)
+                    "citas": ([i for i in antes if i in listas] + sin_contestar + [s["cita_id"] for s in nuevos])[-sesiones.MAXIMO:],
+                    "fecha": ahora.isoformat(), "listas": listas if antes else []}}, ahora)
                 hechos.append(("Sesiones y cobro", texto))
             else:
                 self._almacen.actualizar_empresa(eid, {"pregunta_sesiones_fallo": ahora.isoformat()}, ahora)

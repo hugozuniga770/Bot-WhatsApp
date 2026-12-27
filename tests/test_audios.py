@@ -110,6 +110,15 @@ def test_RF110_el_paciente_contesta_la_encuesta_con_un_audio(oye, almacen, auto,
     assert servicios.atender(auto, audio(ANA), bo("2026-11-07 17:00")) == ENCUESTA and almacen.cita(1, c["id"])["estado"] == "atendida"
 
 
+def test_RF110_con_la_encuesta_apagada_el_audio_de_un_contacto_no_sale(oye, almacen, auto, audio):  # noqa: F811
+    con_encuesta(almacen)
+    almacen.agenda_contacto(1, ANA, "Ana", True, bo("2026-11-07 16:00"))
+    e = almacen.actualizar_empresa(1, {"recordatorios": {**auto["recordatorios"], "automatico": False}}, bo("2026-11-07 16:00"))
+    servicios, t = oye("Sí fui")
+    servicios.atender(e, audio(ANA), bo("2026-11-07 17:00"))
+    assert t.oidos == []
+
+
 def test_RF110_la_duena_cuenta_sesiones_y_cobro_con_un_audio(oye, almacen, asistente, whatsapp, con_sesiones, audio):  # noqa: F811
     c = vino(almacen, bo("2026-11-07 15:00"))
     servicios, t = oye("A Ana le faltan cinco, cada semana, y le cobré doscientos cincuenta")

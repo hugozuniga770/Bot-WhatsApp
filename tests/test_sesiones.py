@@ -194,3 +194,43 @@ def test_RF107_si_borraron_al_paciente_la_respuesta_no_falla(almacen, servicios,
     almacen.borrar_paciente(1, c["paciente_id"])
     texto = mensaje("Ana 5 más, cada semana, 250", numero=DUENO)
     assert servicios.atender(almacen.empresa(1), texto, bo("2026-11-07 18:00")) != SESIONES and almacen.empresa(1)["pregunta_sesiones"] == {}
+
+
+def test_RF107_con_muchos_pacientes_no_se_pierde_ninguno_de_los_que_faltan(almacen, servicios, con_sesiones):
+    citas = [vino(almacen, bo("2026-11-07 15:00"), nombre=f"Paciente{i} Uno", telefono=f"5917100{i:04d}")["id"] for i in range(N.MAXIMO + 1)]
+    servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 17:30"))
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 17:45"))
+    assert almacen.empresa(1)["pregunta_sesiones"]["citas"] == citas[:N.MAXIMO]
+    pregunta = almacen.empresa(1)["pregunta_sesiones"]
+    almacen.actualizar_empresa(1, {"pregunta_sesiones": {**pregunta, "listas": [citas[3]]}}, bo("2026-11-07 17:50"))
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 18:00"))  # contestó por uno: entra el que esperaba
+    quedan = almacen.empresa(1)["pregunta_sesiones"]["citas"]
+    assert citas[-1] in quedan and {*citas} - {*quedan} == {citas[3]}
+
+
+@pytest.mark.parametrize("texto", ["Ana por transferencia", "fue transf", "con tarjeta"])
+def test_RF107_corregir_solo_la_forma_de_pago_tambien_es_una_respuesta(texto):
+    assert N.parece_respuesta(texto)
+
+
+def test_RF108_una_sesion_cada_dia_se_invita_al_dia_siguiente(almacen, con_sesiones):
+    c = vino(almacen, bo("2026-11-07 15:00"))
+    almacen.actualizar_seguimiento(1, seguimiento(almacen, c)["id"], {"faltan": 3, "cada_dias": 1}, bo("2026-11-07 18:00"))
+    assert not N.les_toca(almacen, con_sesiones, bo("2026-11-07 18:30"), ZONA) and N.les_toca(almacen, con_sesiones, bo("2026-11-08 10:15"), ZONA)
+
+
+def test_RF108_los_planes_son_la_ultima_visita_de_cada_paciente(almacen_contrato, ahora):
+    a = almacen_contrato
+    e = a.crear_empresa("Uno", "uno", ahora, {"verify_token": "v"})["id"]
+    def visita(p, dias, **plan):
+        c = a.crear_cita(e, {"paciente_id": p, "inicio": ahora - timedelta(days=dias), "fin": ahora - timedelta(days=dias), "estado": "atendida"}, ahora)
+        s = a.crear_seguimiento(e, p, c["id"], "fin", ahora)
+        return a.actualizar_seguimiento(e, s["id"], {"asistio": True, **plan}, ahora)["id"]
+    ana, luis, eva = (a.crear_paciente(e, n, "", ahora)["id"] for n in ("Ana", "Luis", "Eva"))
+    visita(ana, 40, faltan=5, cada_dias=30)
+    visita(luis, 20, faltan=2, cada_dias=7)
+    visita(luis, 3, faltan=0)
+    visita(eva, 9, faltan=2, cada_dias=7, avisado=ahora)
+    visita(ana, 50, faltan=6, cada_dias=30)
+    [plan] = a.planes(e)
+    assert plan["paciente_nombre"] == "Ana" and plan["faltan"] == 5
