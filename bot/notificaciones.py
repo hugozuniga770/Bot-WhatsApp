@@ -54,6 +54,13 @@ def leer_suscripcion(datos) -> dict | None:
     return {"endpoint": endpoint, "keys": {"p256dh": str(claves["p256dh"]), "auth": str(claves["auth"])}}
 
 
+def es_de(almacen, endpoint: str, empresa_id: int | None, usuario_id: int | None) -> bool:
+    """Si ese celular recibe los avisos de esta cuenta. El navegador tiene una sola suscripción para todo el sitio:
+    con el panel del negocio y el del administrador en el mismo celular, es de la última que tocó «Activar»."""
+    s = almacen.suscripcion(endpoint)
+    return bool(s) and (s["empresa_id"], s["usuario_id"]) == (empresa_id, usuario_id)
+
+
 class Notificador:
     """Manda un aviso a un celular. `enviar` devuelve «ok», «vencida» (hay que borrarla) o «falla»."""
 

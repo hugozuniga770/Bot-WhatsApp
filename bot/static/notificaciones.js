@@ -21,13 +21,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     const texto = caja.dataset.clave.replace(/-/g, "+").replace(/_/g, "/");
     return Uint8Array.from(atob(texto + "=".repeat((4 - (texto.length % 4)) % 4)), (c) => c.charCodeAt(0));
   };
-  const mandar = async (suscripcion, activa) => {
+  const mandar = async (suscripcion, pedido) => {
     const r = await fetch(caja.dataset.guardar, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF": caja.dataset.csrf },
-      body: JSON.stringify({ activa, suscripcion }),
+      body: JSON.stringify({ ...pedido, suscripcion }),
     });
     if (!r.ok) throw new Error("no se guardó");
+    return r.json();
   };
   const mostrar = (activa) => {
     boton.hidden = activa;
@@ -37,7 +38,17 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   const registro = await navigator.serviceWorker.register("/sw.js");
   let actual = await registro.pushManager.getSubscription();
-  mostrar(Boolean(actual) && Notification.permission === "granted");
+  mostrar(false);
+  if (actual && Notification.permission === "granted") {
+    // El navegador tiene una sola suscripción para todo el sitio: puede ser de otra cuenta
+    try {
+      const { activa } = await mandar(actual.toJSON(), { consultar: true });
+      mostrar(activa);
+      if (!activa) decir("Este celular no recibe los avisos de esta cuenta. Si los activas aquí, deja de recibir los de otra.");
+    } catch {
+      decir("No se pudo revisar si este celular recibe los avisos.");
+    }
+  }
 
   boton.addEventListener("click", async () => {
     boton.disabled = true;
@@ -49,7 +60,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       await navigator.serviceWorker.ready;
       if (actual) await actual.unsubscribe(); // por si la clave del bot cambió
       actual = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: clave() });
-      await mandar(actual.toJSON(), true);
+      await mandar(actual.toJSON(), { activa: true });
       mostrar(true);
       decir("Listo. Te mandamos una de prueba.");
     } catch {
@@ -61,7 +72,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   quitar.addEventListener("click", async () => {
     try {
-      if (actual) { await mandar(actual.toJSON(), false); await actual.unsubscribe(); }
+      if (actual) { await mandar(actual.toJSON(), { activa: false }); await actual.unsubscribe(); }
       actual = null;
       mostrar(false);
       decir("Este celular ya no recibe avisos.");

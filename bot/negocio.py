@@ -18,7 +18,7 @@ from . import reglas, tablero
 from . import solicitudes as S
 from .formato import telefono
 from .app import ctx
-from .notificaciones import leer_suscripcion
+from .notificaciones import es_de, leer_suscripcion
 from .seguridad import Limitador, exigir_csrf, ip_cliente, token_csrf
 
 negocio = Blueprint("negocio", __name__, url_prefix="/negocio")
@@ -179,7 +179,7 @@ def hoy():
     _solo_si_activo()
     c = ctx()
     p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
-    abiertas = [s for s in c.almacen.solicitudes(g.empresa["id"], 50) if s["estado"] in S.ABIERTAS]
+    abiertas = c.almacen.solicitudes(g.empresa["id"], None, S.ABIERTAS)
     return render_template("negocio/hoy.html", p=p, dia=_hoy(), sin_escribir=[i for i in p["escribir"] if not i["escrito"]],
                            escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas),
                            clave_push=c.notificador.clave_publica)
@@ -207,14 +207,18 @@ def solicitudes():
 @negocio.post("/notificaciones")
 @requiere_usuario
 def notificaciones():
-    """Guarda (o quita) este celular para recibir los avisos del negocio."""
+    """Guarda (o quita) este celular para recibir los avisos del negocio, o dice si ya los recibe."""
     c = ctx()
     datos = request.get_json(silent=True) or {}
     suscripcion = leer_suscripcion(datos.get("suscripcion") if isinstance(datos, dict) else None)
     if not suscripcion:
         return jsonify(error="El navegador mandó una suscripción que no se reconoce."), 400
+    propia = es_de(c.almacen, suscripcion["endpoint"], g.empresa["id"], g.usuario["id"])
+    if datos.get("consultar"):
+        return jsonify(activa=propia)
     if not datos.get("activa"):
-        c.almacen.borrar_suscripcion(suscripcion["endpoint"])
+        if propia:
+            c.almacen.borrar_suscripcion(suscripcion["endpoint"])
         return jsonify(ok=True)
     c.almacen.guardar_suscripcion(g.empresa["id"], g.usuario["id"], suscripcion["endpoint"], suscripcion, c.ahora())
     c.ejecutar(c.notificador.enviar, suscripcion, "Notificaciones activadas", "Aquí te avisamos cuando un paciente te necesite.", P.ENLACE)

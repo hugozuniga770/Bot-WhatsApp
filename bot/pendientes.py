@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 
-from . import avisos, clientes, reglas
+from . import avisos, clientes, reglas, reservas
 from .formato import telefono
 
 CONFIG_POR_DEFECTO = {
@@ -60,6 +60,9 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
     citas = almacen.citas(eid, desde, hasta)
     pausas = almacen.pausas_activas(eid, ahora)
     ignorados = reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
+    # Los pagos se miran con las mismas fechas que la pestaña Pagos: el de ayer sigue faltando revisar
+    pagos = [c for c in almacen.citas(eid, ahora - timedelta(days=2), ahora + timedelta(days=reservas.DIAS_A_MIRAR + 2))
+             if c["estado"] == "por_revisar"]
     por_confirmar = [c for c in citas if c["estado"] == "por_confirmar" and c["fin"] > ahora]
 
     escribir = []
@@ -81,7 +84,7 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
     return {
         "escribir": escribir,
         "confirmar": [c for c in por_confirmar if c["id"] not in con_pedido],
-        "pagos": [c for c in citas if c["estado"] == "por_revisar"],
+        "pagos": pagos,
         "citas": [c for c in citas if reglas.dia_local(c["inicio"], zona) == hoy and c["estado"] in VIVAS],
     }
 

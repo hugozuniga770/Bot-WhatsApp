@@ -10,7 +10,7 @@ from . import reglas, tablero
 from . import solicitudes as S
 from .app import ctx
 from .manual import CAMPOS_NEGOCIO, componer
-from .notificaciones import leer_suscripcion
+from .notificaciones import es_de, leer_suscripcion
 from .seguridad import Limitador, exigir_csrf, ip_cliente, password_correcta, requiere_admin, token_csrf
 
 panel = Blueprint("panel", __name__, url_prefix="/panel")
@@ -81,7 +81,7 @@ def salir():
 def inicio():
     c = ctx()
     resumenes = [tablero.resumen(e, c.almacen, c.ahora(), c.config.zona_horaria) for e in c.almacen.empresas()]
-    abiertas = [s for s in c.almacen.solicitudes(limite=200) if s["estado"] in S.ABIERTAS]
+    abiertas = c.almacen.solicitudes(limite=None, estados=S.ABIERTAS)
     return render_template("panel.html", resumenes=resumenes, solicitudes_abiertas=len(abiertas))
 
 
@@ -91,11 +91,12 @@ def inicio():
 def solicitudes():
     c = ctx()
     negocios = {e["id"]: e for e in c.almacen.empresas()}
-    todas = [{**s, "negocio": negocios[s["empresa_id"]]["nombre"],
+    cerradas = tuple(e for e in S.ESTADOS if e not in S.ABIERTAS)
+    con_negocio = lambda lista: [{**s, "negocio": negocios[s["empresa_id"]]["nombre"],
               "para_claude": S.texto_para_claude(s, negocios[s["empresa_id"]], f"{reglas.dia_local(s['creada'], c.config.zona_horaria):%d/%m/%Y}")}
-             for s in c.almacen.solicitudes(limite=200)]
-    abiertas = sorted((s for s in todas if s["estado"] in S.ABIERTAS), key=lambda s: (not s["urgente"], s["creada"]))
-    return render_template("solicitudes.html", abiertas=abiertas, cerradas=[s for s in todas if s["estado"] not in S.ABIERTAS][:30],
+             for s in lista]  # noqa: E731
+    abiertas = sorted(con_negocio(c.almacen.solicitudes(limite=None, estados=S.ABIERTAS)), key=lambda s: (not s["urgente"], s["creada"]))
+    return render_template("solicitudes.html", abiertas=abiertas, cerradas=con_negocio(c.almacen.solicitudes(limite=30, estados=cerradas)),
                            estados=S.ESTADOS, clave_push=c.notificador.clave_publica)
 
 
@@ -118,14 +119,18 @@ def cambiar_solicitud(sid):
 @panel.post("/notificaciones")
 @requiere_admin
 def notificaciones():
-    """Guarda (o quita) el celular del administrador para recibir las solicitudes."""
+    """Guarda (o quita) el celular del administrador para recibir las solicitudes, o dice si ya las recibe."""
     c = ctx()
     datos = request.get_json(silent=True) or {}
     suscripcion = leer_suscripcion(datos.get("suscripcion") if isinstance(datos, dict) else None)
     if not suscripcion:
         return jsonify(error="El navegador mandó una suscripción que no se reconoce."), 400
+    propia = es_de(c.almacen, suscripcion["endpoint"], None, None)
+    if datos.get("consultar"):
+        return jsonify(activa=propia)
     if not datos.get("activa"):
-        c.almacen.borrar_suscripcion(suscripcion["endpoint"])
+        if propia:
+            c.almacen.borrar_suscripcion(suscripcion["endpoint"])
         return jsonify(ok=True)
     c.almacen.guardar_suscripcion(None, None, suscripcion["endpoint"], suscripcion, c.ahora())
     c.ejecutar(c.notificador.enviar, suscripcion, "Notificaciones activadas", "Aquí te llegan las solicitudes de los negocios.", S.ENLACE_ADMIN)
