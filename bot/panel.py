@@ -182,6 +182,9 @@ def guardar_atencion(eid):
     empresa = _empresa_o_404(eid)
     cambios = {"ubicacion_boton": f.get("ubicacion_boton") == "1", "mensajes_cortos": f.get("mensajes_cortos") == "1",
                "sugerir": f.get("sugerir", "").strip()[:1500], "consejos": consejos.escribir(consejos.leer(f.get("consejos", "")))}
+    cambios["descansar"] = f.get("descansar") == "1"
+    if not cambios["descansar"]:
+        cambios["descanso"] = {}
     if f.get("quitar_groq") == "1":
         cambios["groq_key_cif"] = ""
     elif clave := "".join(f.get("groq_key", "").split()):
@@ -638,6 +641,7 @@ def borrar_cliente(eid):
         flash("Escribe el número del cliente con código de país, por ejemplo 591 70000000, o su cuenta de Messenger o Instagram (fb:… o ig:…).", "error")
     else:
         n = c.almacen.borrar_cliente(eid, numero)
+        c.servicios.olvidar_espera(eid, numero, c.ahora())
         c.almacen.registrar_evento(eid, "borrado", f"Datos del cliente ...{numero[-4:]} borrados ({n} mensajes).", c.ahora())
         flash(f"Listo: se borraron {n} mensajes y la pausa de ese cliente." if n else "Ese cliente no tenía mensajes guardados.", "ok")
     return redirect(url_for(".detalle", eid=eid) + "#datos")

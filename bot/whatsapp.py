@@ -16,9 +16,17 @@ class Envio:
     ok: bool
     codigo: int | None = None
     detalle: str = ""
+    id: str = ""  # el del mensaje en Meta: con él avisa después si lo entregó o no (v3.34)
 
     def __bool__(self):
         return self.ok
+
+
+def _id_de(r) -> str:
+    try:
+        return str(r.json()["messages"][0]["id"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return ""
 
 
 def _error_json(r) -> dict | None:
@@ -77,7 +85,7 @@ class WhatsApp:
             return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
         if r.ok:
             log.info("Enviado a %s", ocultar_numero(numero))
-            return Envio(True)
+            return Envio(True, id=_id_de(r))
         codigo, mensaje = error_de_meta(r)
         log.error("Meta rechazo el envio a %s: %s %s", ocultar_numero(numero), codigo, mensaje)
         return Envio(False, codigo, mensaje)
@@ -110,7 +118,7 @@ class WhatsApp:
         except requests.RequestException as e:
             return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
         if r.ok:
-            return Envio(True)
+            return Envio(True, id=_id_de(r))
         codigo, mensaje = error_de_meta(r)
         return Envio(False, codigo, mensaje)
 
@@ -124,7 +132,7 @@ class WhatsApp:
         except requests.RequestException as e:
             return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
         if r.ok:
-            return Envio(True)
+            return Envio(True, id=_id_de(r))
         codigo, mensaje = error_de_meta(r)
         return Envio(False, codigo, mensaje)
 
@@ -137,7 +145,7 @@ class WhatsApp:
             r = self._sesion.post(self._url(f"{self._phone_id}/messages"), json=cuerpo, headers=self._headers, timeout=self._timeout)
         except requests.RequestException as e:
             return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
-        return Envio(True) if r.ok else Envio(False, *error_de_meta(r))
+        return Envio(True, id=_id_de(r)) if r.ok else Envio(False, *error_de_meta(r))
 
     def enviar_plantilla(self, numero: str, nombre: str, idioma: str, parametros: list[str]) -> Envio:
         """v3.16: un mensaje de plantilla aprobada (lo único que Meta deja mandar fuera de las 24 horas)."""

@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.33
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.34
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (19:30): con la **v3.34**, si WhatsApp deja de entregar por falta de pago (código 131042), el bot descansa: no llama a Claude, prueba cada rato con un saludo fijo y, cuando Meta vuelve a entregar, contesta a quienes quedaron esperando (BOT-RF-116, C-62, D-55). Se elige por negocio. 684 pruebas.
 - Estado al 27/12/2026 (18:30): la **v3.33** ve y oye los videos de WhatsApp en los negocios con clave de Groq: Claude recibe tres imágenes del video y lo que se dice en él (BOT-RF-115, C-61). Sin clave, todo sigue igual. 659 pruebas.
 - Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 648 pruebas.
 - Estado al 27/12/2026 (noche): la **v3.31** le da a la página web del negocio las horas libres de la agenda, para reservar con calendario, y reconoce a cada paciente por su enlace personal, sin contraseña (BOT-RF-111 y 112, C-59). Se activa poniendo la página web en el panel. 622 pruebas.
@@ -141,6 +142,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-113 | **Citas para dos o más**: «para mí y para mi hija» deja una ficha y una cita para cada una, a la misma hora o a la que digan. Los avisos le llegan a quien escribió |
 | BOT-RF-114 | **Antes de la sesión**: la doctora escribe «Antes de láser: no tomes sol tres días antes» y el bot lo manda una vez con la confirmación o el recordatorio. Si no dijo nada, el bot no inventa |
 | BOT-RF-115 | **Videos**: con la clave de Groq del negocio, el bot saca tres imágenes del video y pasa a texto lo que se oye. El video no se guarda. Los de familia, contactos ignorados y chats en pausa no se abren |
+| BOT-RF-116 | **Descanso si no se entrega**: si Meta rechaza una respuesta por falta de pago, el bot no gasta en Claude hasta que se vuelva a entregar. Guarda lo pendiente, avisa a quién escribirle a mano y contesta al volver, dentro de las 24 horas. Una plantilla rechazada no lo hace descansar, y a quien llega por un anuncio le sigue contestando |
 
 ## 2. Cómo funciona
 

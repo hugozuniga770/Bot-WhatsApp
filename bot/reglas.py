@@ -512,6 +512,17 @@ def extraer_fallas(payload, cuentas: dict | None = None) -> list[FallaDeEntrega]
     return fallas
 
 
+def extraer_entregas(payload, cuentas: dict | None = None) -> set[str]:
+    """Los ids de los mensajes que Meta avisa que llegaron (v3.34). «sent» no alcanza: solo entregado o leído."""
+    if not isinstance(payload, dict):
+        return set()
+    return {str(estado["id"]) for entrada in payload.get("entry") or [] for cambio in entrada.get("changes") or []
+            if cambio.get("field", "messages") == "messages"
+            and not _es_ajena(cuentas, "whatsapp", _numero_del_aviso(cambio.get("value") or {}))
+            for estado in (cambio.get("value") or {}).get("statuses") or []
+            if estado.get("status") in ("delivered", "read") and estado.get("id")}
+
+
 def texto_de_falla(falla: FallaDeEntrega) -> str:
     """El texto que queda en la Actividad del panel."""
     motivo = MOTIVOS_DE_FALLA.get(falla.codigo) or falla.detalle or "Meta no dio el motivo"

@@ -71,6 +71,13 @@ def _registrar_falla_segura(contexto: Contexto, empresa_id: int, falla):
         log.exception("Error inesperado registrando un mensaje no entregado de la empresa %s", empresa_id)
 
 
+def _registrar_entrega_segura(contexto: Contexto, empresa_id: int, mensaje_id: str):
+    try:
+        contexto.servicios.registrar_entrega(contexto.almacen.empresa(empresa_id), mensaje_id, contexto.ahora())
+    except Exception:
+        log.exception("Error inesperado al salir del descanso de la empresa %s", empresa_id)
+
+
 def _token_correcto(recibido: str | None, esperado: str | None) -> bool:
     """Compara sin filtrar por el tiempo de respuesta cuántas letras coinciden."""
     return bool(recibido and esperado) and hmac.compare_digest(recibido.encode(), esperado.encode())
@@ -120,6 +127,10 @@ def recibir(slug):
         c.ejecutar(_atender_seguro, c, empresa["id"], msg)
     for falla in fallas:
         c.ejecutar(_registrar_falla_segura, c, empresa["id"], falla)
+    # v3.34: si el bot descansa porque Meta no entregaba, que llegue su saludo de prueba lo despierta
+    prueba = ((empresa.get("descanso") or {}).get("prueba") or {}).get("id")
+    if prueba and prueba in reglas.extraer_entregas(datos, cuentas):
+        c.ejecutar(_registrar_entrega_segura, c, empresa["id"], prueba)
     # v3.4, coexistencia: lo que la dueña escribe desde el celular, el historial, los contactos y los avisos
     for eco in reglas.extraer_ecos(datos, cuentas):
         c.ejecutar(_registrar_eco_seguro, c, empresa["id"], eco)
@@ -365,8 +376,14 @@ def _una_vuelta(contexto, vigilante) -> None:
                 contexto.servicios.enviar_recordatorios(empresa, ahora)
         except Exception:
             log.exception("Error al mandar los recordatorios a la dueña")
+        descansa = False
         try:
-            if empresa.get("anthropic_key_cif"):
+            if empresa.get("descansar"):
+                descansa = contexto.servicios.revisar_descanso(empresa, ahora)
+        except Exception:
+            log.exception("Error al revisar si Meta ya entrega")
+        try:
+            if empresa.get("anthropic_key_cif") and not descansa:  # v3.34: descansando no se gasta en Claude
                 contexto.servicios.clasificar_pendientes(empresa, ahora)
                 contexto.servicios.aprender(empresa, ahora)  # v3.7
         except Exception:
