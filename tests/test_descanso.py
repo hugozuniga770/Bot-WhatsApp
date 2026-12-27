@@ -12,6 +12,7 @@ from bot.reglas import EcoDelNegocio, FallaDeEntrega
 from bot.servicios import DESCANSO, FALLA_REGISTRADA, RESPONDIDO, Servicios
 from bot.whatsapp import Envio, WhatsApp
 from conftest import CLIENTE, WhatsAppFalso
+from test_reservas import COBRO, HORARIO, LUNES_1030
 
 OTRO = "59170000002"
 MIN = timedelta(minutes=1)
@@ -219,3 +220,60 @@ def test_RF116_a_quien_la_duena_marco_como_familia_mientras_esperaba_no_le_escri
     assert len(wa.enviados) == antes  # ni el saludo de prueba
     dormido.registrar_entrega(almacen.empresa(1), prueba, ahora)
     assert len(wa.enviados) == antes and not dormido.estado()["esperando"]
+
+
+def test_RF116_el_rechazo_que_llega_despues_de_la_duena_no_revive_la_respuesta_vieja(bot, wa, almacen, mensaje, ahora):
+    bot.escribe(mensaje("¿Cuánto cuesta?"))
+    bot.registrar_eco(almacen.empresa(1), EcoDelNegocio("eco.1", CLIENTE, "text", "Hola, soy Rosa. Cuesta Bs 100."), ahora)
+    assert bot.falla() == FALLA_REGISTRADA and not bot.estado()["esperando"]
+
+
+def test_RF116_lo_rechazado_en_el_momento_queda_en_el_historial_antes_de_lo_que_sigue(bot, wa, asistente, almacen, mensaje, ahora):
+    _falla_al_repetir(wa, 131042)
+    assert bot.escribe(mensaje("¿Cuánto cuesta?")) == RESPONDIDO and bot.estado()["activo"]
+    bot.escribe(mensaje("¿Y dónde es?"))
+    assert [m["role"] for m in almacen.historial(1, CLIENTE)] == ["user", "assistant", "user"] and len(asistente.historiales) == 1
+
+
+@pytest.fixture
+def con_reserva(bot, almacen, asistente, wa, ahora):
+    """Claude apartó un horario, explicó el pago y Meta no lo entregó."""
+    almacen.actualizar_empresa(1, {"agenda": HORARIO, "cobro": dict(COBRO)}, ahora)
+    asistente.herramientas_a_usar = (("reservar_turno", {"turno": LUNES_1030, "nombre": "Ana Pérez"}),)
+    asistente.respuestas = ["Aparté tu horario. Paga el adelanto."]
+    return bot
+
+
+def _volver(bot, wa, almacen, mensaje, cuando):
+    bot.escribe(mensaje("Hola", numero=OTRO), cuando)
+    antes = len(wa.enviados)
+    bot.registrar_entrega(almacen.empresa(1), bot.estado()["prueba"]["id"], cuando)
+    return [t for n, t in wa.enviados[antes:] if n == CLIENTE]
+
+
+def test_RF116_una_reserva_en_pie_se_manda_tal_cual(con_reserva, wa, almacen, mensaje, ahora):
+    con_reserva.escribe(mensaje("El lunes 10:30"))
+    con_reserva.falla()
+    assert _volver(con_reserva, wa, almacen, mensaje, ahora + 30 * MIN) == ["Aparté tu horario. Paga el adelanto."]
+
+
+def test_RF116_si_la_reserva_vencio_no_le_pide_el_pago_y_se_lo_dice(con_reserva, wa, almacen, mensaje, ahora):
+    con_reserva.escribe(mensaje("El lunes 10:30"))
+    con_reserva.falla()
+    con_reserva.vencer_reservas(almacen.empresa(1), ahora + timedelta(hours=3))
+    dicho = _volver(con_reserva, wa, almacen, mensaje, ahora + timedelta(hours=3))
+    assert len(dicho) == 1 and "Se liberó su horario" in dicho[0]
+
+
+def test_RF116_si_ademas_pregunto_algo_claude_sabe_que_la_reserva_ya_no_vale(con_reserva, wa, asistente, almacen, mensaje, ahora):
+    con_reserva.escribe(mensaje("El lunes 10:30"))
+    con_reserva.falla()
+    asistente.herramientas_a_usar, asistente.respuestas = (), ["Ese horario se liberó. ¿Te busco otro?"]
+    con_reserva.escribe(mensaje("¿A qué cuenta pago?"), ahora + MIN)
+    con_reserva.falla(ahora + MIN)
+    con_reserva.vencer_reservas(almacen.empresa(1), ahora + timedelta(hours=3))
+    prueba = con_reserva.estado()["prueba"]
+    almacen.actualizar_empresa(1, {"descanso": {**con_reserva.estado(), "prueba": {**prueba, "rechazada": False}}}, ahora)
+    antes = len(wa.enviados)
+    con_reserva.registrar_entrega(almacen.empresa(1), prueba["id"], ahora + timedelta(hours=3))
+    assert wa.enviados[antes:] == [(CLIENTE, "Ese horario se liberó. ¿Te busco otro?")] and descanso.YA_NO_VALE in asistente.extra_sistema

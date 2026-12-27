@@ -369,7 +369,7 @@ class Servicios:
                 # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                     + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno)
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno) + rafaga.get("nota", "")
                 herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion)
                 respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
                                                                ejecutar=ejecutar, **fotos)
@@ -1549,15 +1549,23 @@ class Servicios:
         if not empresa.get("descansar") or not self._puede_descansar or reglas.canal_de(numero) != "whatsapp":
             return whatsapp
 
-        def anotar(a_quien, mandado, envio):
-            if envio.id:
-                with self._guardia:
-                    self._mandados[(empresa["id"], envio.id)] = (a_quien, mandado)
-                    while len(self._mandados) > 300:
-                        del self._mandados[next(iter(self._mandados))]
-            elif envio.codigo == descanso.SIN_PAGO:
-                self._empezar_descanso(empresa, a_quien, mandado, ahora)
+        def anotar(mandado, envio):
+            reserva = reservas.reserva_activa(self._almacen, empresa["id"], numero, ahora) if reservas.activo(empresa) else None
+            sin_pagar = [reserva["id"], reserva["inicio"].isoformat()] if reserva and reserva["estado"] == "pendiente_pago" else None
+            return self._anotar_envio(empresa, numero, [*mandado, sin_pagar], envio, ahora)
         return descanso.Anotador(whatsapp, numero, anotar)
+
+    def _anotar_envio(self, empresa: dict, numero: str, mandado: list, envio, ahora: datetime) -> bool:
+        """Recuerda lo mandado por si Meta avisa después que no lo entregó. True si ya lo rechazó por falta de pago."""
+        if envio.id:
+            with self._guardia:
+                self._mandados[(empresa["id"], envio.id)] = (numero, mandado)
+                while len(self._mandados) > 300:
+                    del self._mandados[next(iter(self._mandados))]
+        elif not envio and envio.codigo == descanso.SIN_PAGO:
+            self._empezar_descanso(empresa, numero, mandado, ahora)
+            return True
+        return False
 
     def _guardar_descanso(self, eid: int, d: dict, ahora: datetime) -> None:
         self._almacen.actualizar_empresa(eid, {"descanso": d}, ahora)
@@ -1614,7 +1622,11 @@ class Servicios:
             return espera
 
     def olvidar_espera(self, eid: int, numero: str, ahora: datetime) -> None:
-        """Se borró el chat en el panel, o la dueña ya le escribió a mano: sale de la fila."""
+        """Se borró el chat en el panel, o la dueña ya le escribió a mano: sale de la fila, y si después llega el
+        rechazo de una respuesta vieja, tampoco vuelve."""
+        with self._guardia:
+            for clave in [k for k, (quien, _) in self._mandados.items() if k[0] == eid and quien == numero]:
+                del self._mandados[clave]
         self._sacar_de_espera(eid, numero, ahora)
 
     def _se_le_puede_escribir(self, eid: int, numero: str, ahora: datetime) -> bool:
@@ -1694,12 +1706,17 @@ class Servicios:
 
     def _repetir_envios(self, empresa: dict, numero: str, espera: dict, ahora: datetime) -> bool:
         """Lo que Claude ya había contestado y no llegó sale tal cual, sin volver a gastar. False: algo falló y vuelve a la fila."""
-        eid, whatsapp = empresa["id"], self._whatsapp_de(empresa, numero, ahora)
-        for i, (metodo, args, opciones) in enumerate(espera["envios"]):
+        eid, whatsapp = empresa["id"], self._whatsapp(empresa)
+        for i, mandado in enumerate(espera["envios"]):
+            metodo, args, opciones, reserva = mandado
+            cita = self._almacen.cita(eid, reserva[0]) if reserva else None
+            if not descanso.sigue_en_pie(reserva, cita, ahora):
+                self._avisar_que_vencio(empresa, numero, espera, cita, whatsapp, ahora)
+                continue
             envio = getattr(whatsapp, metodo)(numero, *args, **opciones)
+            sin_pago = self._anotar_envio(empresa, numero, mandado, envio, ahora)  # si es por eso, ya volvió a la fila
             if envio:
                 continue
-            sin_pago = envio.codigo == descanso.SIN_PAGO  # ese ya volvió a la fila, en `_empezar_descanso`
             intentos = espera.get("intentos", 0) + (not sin_pago)
             if intentos >= descanso.INTENTOS:
                 self._almacen.registrar_evento(eid, "derivado", f"No se pudo mandar una respuesta a {reglas.etiqueta_contacto(numero)}: "
@@ -1708,6 +1725,25 @@ class Servicios:
             self._devolver_a_la_fila(eid, numero, {**espera, "envios": espera["envios"][i + sin_pago:], "intentos": intentos}, ahora)
             return False
         return True
+
+    def _avisar_que_vencio(self, empresa: dict, numero: str, espera: dict, cita: dict | None, whatsapp, ahora: datetime) -> None:
+        """Lo guardado hablaba de una reserva que ya no está en pie: no se manda, y se le dice una sola vez."""
+        eid, primera = empresa["id"], not espera.get("nota")
+        espera["nota"] = descanso.YA_NO_VALE
+        if not primera or espera["msg"]:
+            return  # Claude le contesta lo que preguntó, sabiendo que esa reserva ya no vale
+        vencio = bool(cita and cita.get("reserva_vence") and cita["reserva_vence"] <= ahora)
+        if vencio and cita["estado"] == "pendiente_pago":
+            return  # la tarea que libera los horarios todavía no pasó: ella le avisa
+        if vencio and cita["estado"] == "cancelada":
+            r = reservas.resumen(cita, self._zona)
+            texto = AVISO_VENCIDA[reglas.trato(empresa)].format(dia=r["dia"], hora=r["hora"], sede=r["sede"])
+            envio = whatsapp.enviar_texto(numero, texto)
+            if self._anotar_envio(empresa, numero, ["enviar_texto", [texto], {}, None], envio, ahora) or envio:
+                self._almacen.agregar(eid, numero, "assistant", texto, ahora)
+                return
+        self._almacen.registrar_evento(eid, "derivado", f"La reserva de {reglas.etiqueta_contacto(numero)} cambió mientras WhatsApp no entregaba: "
+                                       "escríbele tú desde el celular.", ahora)
 
     def _devolver_a_la_fila(self, eid: int, numero: str, espera: dict, ahora: datetime) -> None:
         with self._lock_de(eid, "descanso"):

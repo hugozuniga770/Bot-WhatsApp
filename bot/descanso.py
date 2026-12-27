@@ -5,7 +5,7 @@ saberlo, cada tanto sale un saludo fijo a alguien que espera: si Meta lo rechaza
 
     {"activo": bool, "desde": iso, "prueba": {"numero", "id", "fecha", "rechazada"} | None,
      "rechazados": [números a los que Meta no entregó en este descanso],
-     "esperando": {número: {"envios": [[método, argumentos, opciones]], "msg": {…} | None, "tipos", "fotos", "videos", "paciente", "intentos"}}}
+     "esperando": {número: {"envios": [[método, argumentos, opciones, reserva sin pagar o None]], "msg": {…} | None, "tipos", "fotos", "videos", "paciente", "intentos"}}}
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 
 from .reglas import MensajeEntrante
+from .whatsapp import Envio
 
 SIN_PAGO = 131042
 VENTANA = timedelta(hours=24)            # después, WhatsApp ya no deja contestar con un mensaje normal
@@ -21,6 +22,8 @@ ENTRE_PRUEBAS = timedelta(minutes=10)
 SIN_RECHAZO = timedelta(minutes=2)       # Meta rechaza en segundos: si en este rato no lo hizo, el saludo salió
 ENVIOS = ("enviar_texto", "enviar_botones", "enviar_enlace", "enviar_imagen")
 DE_ANUNCIO = "[Llegó desde un anuncio de Meta."
+YA_NO_VALE = ("\n\n# Ojo\nLa reserva de la que le hablaste ya no está en pie: el horario se liberó o cambió. No le pidas ese pago; mira cómo "
+              "está su reserva o los turnos libres antes de contestarle.\n")
 SALUDO = {"usted": "Hola, recibimos su mensaje. En un momento le respondemos.",
           "tu": "Hola, recibimos tu mensaje. En un momento te respondemos."}
 PAGOS = "https://business.facebook.com/billing_hub/accounts"
@@ -62,6 +65,15 @@ def a_quien_probar(d: dict, sirve) -> str | None:
     return next((n for n in fila if sirve(n)), None)
 
 
+def sigue_en_pie(reserva: list | None, cita: dict | None, ahora: datetime) -> bool:
+    """Si lo que se escribió cuando había una reserva sin pagar todavía se puede mandar."""
+    if not reserva:
+        return True
+    return bool(cita) and cita["inicio"].isoformat() == reserva[1] and (
+        cita["estado"] in ("por_revisar", "confirmada")
+        or cita["estado"] == "pendiente_pago" and not (cita.get("reserva_vence") and cita["reserva_vence"] <= ahora))
+
+
 def salio(prueba: dict | None, ahora: datetime) -> bool:
     return bool(prueba) and not prueba["rechazada"] and ahora - datetime.fromisoformat(prueba["fecha"]) >= SIN_RECHAZO
 
@@ -83,7 +95,7 @@ class Anotador:
 
         def enviar(numero, *args, **opciones):
             envio = metodo(numero, *args, **opciones)
-            if numero == self._numero:
-                self._anotar(numero, [nombre, list(args), opciones], envio)
+            if numero == self._numero and self._anotar([nombre, list(args), opciones], envio):
+                return Envio(True, detalle="en espera")  # sale al volver: para el historial es como si ya se hubiera mandado
             return envio
         return enviar
