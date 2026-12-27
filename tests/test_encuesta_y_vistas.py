@@ -212,6 +212,33 @@ def test_RF96_una_molestia_en_forma_de_pregunta_siempre_le_llega_a_la_duena(alma
     assert almacen.cita(1, c["id"])["estado"] == ("atendida" if antes else "confirmada")  # si no dijo que fue, no se inventa
 
 
+def test_RF96_una_encuesta_nueva_retira_la_anterior(almacen, servicios, whatsapp, auto, mensaje):
+    c1, _ = con_encuesta(almacen)
+    cita(almacen, bo("2026-11-08 15:00"))
+    servicios.enviar_avisos(auto, bo("2026-11-08 16:35"))
+    for i, texto in enumerate(("si", "5", "mejor", "gracias", "si")):
+        servicios.atender(auto, mensaje(texto, numero=ANA), bo("2026-11-08 17:00") + timedelta(minutes=i))
+    assert almacen.cita(1, c1["id"])["estado"] == "confirmada"  # ese último «si» no era para la cita del día anterior
+
+
+@pytest.mark.parametrize("texto, esperado", [
+    ("Ana no", {}), ("solo vino Ana", {}), ("Pedro no", {}), ("Ana Paz no", {1: False, 2: True, 3: True}), ("Luis no", {1: True, 2: True, 3: False}),
+    ("no, el bot no funciona hoy", None), ("si todos", {1: True, 2: True, 3: True})])
+def test_RF98_un_nombre_repetido_o_desconocido_no_marca_a_nadie(texto, esperado):
+    citas = [{"id": i, "paciente_nombre": n} for i, n in enumerate(("Ana Paz", "Ana Rojas", "Luis Sol"), 1)]
+    assert Q.leer_vinieron(texto, citas) == esperado
+
+
+def test_RF100_esconder_pacientes_tambien_cierra_su_ficha(app, almacen, auto, ahora):
+    p = almacen.crear_paciente(1, "Ana Paz", ANA, ahora)
+    web, csrf, _ = entrar(app, almacen, auto, ahora)
+    assert web.get(f"/negocio/pacientes/{p['id']}").status_code == 200
+    almacen.actualizar_empresa(1, {"vistas_ocultas": ["pacientes", "clientes"]}, ahora)
+    assert web.get(f"/negocio/pacientes/{p['id']}").status_code == 302
+    web.post(f"/negocio/pacientes/{p['id']}/borrar", data={"csrf": csrf})
+    assert almacen.paciente(1, p["id"])
+
+
 def test_RF98_no_se_no_es_un_no(almacen, servicios, whatsapp, auto, mensaje):
     c = cita(almacen, bo("2026-11-07 15:00"))
     servicios.enviar_recordatorios(auto, bo("2026-11-07 21:00"))

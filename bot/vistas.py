@@ -1,14 +1,14 @@
 """v3.27: qué pestañas ve cada negocio en su panel. Las elige el administrador en /panel (BOT-RF-100).
 
-Una pestaña escondida tampoco se abre con su dirección. Los datos se siguen guardando: solo no se muestran.
+Una pestaña escondida tampoco se abre con su dirección (la ficha de una cita sí: también se llega desde «Hoy» y «Mes»). Los datos se siguen guardando: solo no se muestran.
 """
 # clave: (nombre en el menú, endpoints de la pestaña, endpoints que se bloquean si está escondida)
 VISTAS = {
     "hoy": ("Hoy", ("hoy",)),
     "semana": ("Agenda", ("semana", "dia")),
     "mes": ("Mes", ("mes",)),
-    "clientes": ("Clientes", ("clientes",)),
-    "pacientes": ("Pacientes", ("pacientes",)),
+    "clientes": ("Clientes", ("clientes", "cliente", "reactivar_bot", "etapa_cliente", "clasificar_cliente", "borrar_cliente")),
+    "pacientes": ("Pacientes", ("pacientes", "paciente", "borrar_paciente")),
     "opiniones": ("Opiniones", ("opiniones",)),
     "horario": ("Horario", ("horario", "nuevo_bloqueo", "borrar_bloqueo")),
     "pagos": ("Pagos", ("pagos", "cobros")),
@@ -16,7 +16,7 @@ VISTAS = {
     "solicitudes": ("Pedir un cambio", ("solicitudes",)),
 }
 # las que hacen marcar la pestaña como actual, además de las propias
-DENTRO_DE = {"semana": ("nueva_cita", "cita"), "clientes": ("cliente",), "pacientes": ("paciente",), "hoy": ("solicitudes",)}
+DENTRO_DE = {"semana": ("nueva_cita", "cita"), "hoy": ("solicitudes",)}
 CON_RECORDATORIOS = ("hoy", "solicitudes")  # solo existen si el negocio tiene activados los recordatorios
 
 

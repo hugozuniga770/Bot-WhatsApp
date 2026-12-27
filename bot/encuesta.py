@@ -208,6 +208,19 @@ _SOLO = re.compile(r"\b(?:solo|solamente|unicamente)\b")
 _TODOS = re.compile(r"\b(?:tod[oa]s|los dos|las dos|ambos|ambas|los tres|las tres)\b")
 
 
+# lo que puede acompañar a un «sí» o un «no» que vale para todas: con otra palabra («Pedro no») no se supone nada
+_PARA_TODAS = set("""si sii siii no ni ya ok claro bien muy gracias hijo doctora vino vinieron asistio asistieron llego llegaron falto faltaron
+cancelo cancelaron tampoco tambien nadie ninguno ninguna todos todas ambos ambas los las el ella ellos ellas dos tres de a su sus cita citas
+paciente pacientes hoy ayer""".split())
+
+
+def _ambiguo(parte: str, nombrados: list[int], citas: list[dict]) -> bool:
+    """Dice «Ana» y hay dos: hace falta el apellido."""
+    primeros = {c["id"]: reglas._plano(c["paciente_nombre"]).split()[:1] for c in citas}
+    dichos = [n for n in primeros.values() if n and n[0] in parte.split()]
+    return any(n not in [primeros[i] for i in nombrados] for n in dichos)
+
+
 def _nombra(parte: str, cita: dict, citas: list[dict]) -> bool:
     """Si esa parte del mensaje nombra a este paciente. Con dos «Ana», hace falta el apellido."""
     nombre = reglas._plano(cita["paciente_nombre"]).split()
@@ -229,7 +242,7 @@ def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
     """Lo que respondió la dueña a «¿vinieron?»: {id de la cita: vino}. None si no se entiende.
 
     «sí» o «todos» valen para todas; «Luis no» deja a Luis como que faltó y al resto como que vino; «solo Ana», al revés.
-    {} si dijo que no todos vinieron pero no quién faltó: hay que preguntárselo."""
+    {} si no queda claro quién faltó («no todos», «Ana no» con dos Ana, un nombre que no está): hay que preguntárselo."""
     plano = re.sub(r"\s+", " ", " , ".join(reglas._plano(p) for p in re.split(r"[,.;\n]", texto or "") if reglas._plano(p)))
     if not plano or len(plano.split()) > 30:
         return None
@@ -237,6 +250,8 @@ def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
     dicho, sin_valor, solo, dudosos = {}, [], False, []
     for parte in partes:
         nombrados = [c["id"] for c in citas if _nombra(parte, c, citas)]
+        if _ambiguo(parte, nombrados, citas):
+            return {}
         if _DUDA.search(parte):  # «Ana sí, Luis no sé»: a Luis no se lo marca
             dudosos, sin_valor = dudosos + sin_valor + nombrados, []
             continue
@@ -259,6 +274,8 @@ def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
         return None
     if _NO.search(plano) and re.search(r"\bs+i+\b", plano):
         return None
+    if set(plano.replace(",", " ").split()) - _PARA_TODAS and len(citas) > 1:
+        return {} if len(partes) == 1 and len(plano.split()) <= 3 and (_NO.search(plano) or _SI.search(plano)) else None
     if _NO.search(plano) and _TODOS.search(plano) and len(citas) > 1:
         return {}
     if _NO.search(plano):

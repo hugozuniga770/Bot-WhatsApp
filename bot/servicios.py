@@ -643,7 +643,8 @@ class Servicios:
         citas = [c for c in (self._almacen.cita(eid, i) for i in pregunta["citas"]) if c and c["estado"] in encuesta.SIN_CERRAR and c["inicio"] < ahora]
         dicho = encuesta.leer_vinieron(msg.texto, citas) if citas else None
         if dicho == {}:
-            self._whatsapp(empresa).enviar_texto(msg.numero, f"¿Quién no vino? Respóndeme, por ejemplo, «{citas[-1]['paciente_nombre'].split()[0]} no».")
+            self._whatsapp(empresa).enviar_texto(msg.numero, "¿Quién no vino? Dímelo con nombre y apellido, por ejemplo "
+                                                 f"«{citas[-1]['paciente_nombre']} no».")
             return ASISTENCIA
         if not dicho:
             if citas and encuesta.duda(msg.texto):
@@ -996,8 +997,11 @@ class Servicios:
         self._almacen.agregar(eid, numero, "assistant", texto, ahora)  # así Claude sabe qué se le dijo
         self._almacen.registrar_evento(eid, "aviso", f"📅 Aviso «{tipo}» ({como}) a ...{numero[-4:]} por la cita #{cita['id']}.", ahora)
         if tipo == "despues" and pendientes.config(empresa)["automatico"]:
+            # una encuesta sin terminar de otra cita ya no vale: si no, un «sí» cualquiera la contestaría después
+            while vieja := self._almacen.seguimiento_abierto(eid, numero, encuesta.ABIERTOS, ahora - encuesta.VIGENCIA):
+                self._almacen.actualizar_seguimiento(eid, vieja["id"], {"paso": "fin"}, ahora)
             s = self._almacen.crear_seguimiento(eid, cita["paciente_id"], cita["id"], "asistio", ahora)
-            if s["creada"] < cita["inicio"]:  # la cita se movió después de una encuesta anterior: se pregunta de nuevo
+            if s["creada"] != ahora:  # la cita se movió después de una encuesta anterior: se pregunta de nuevo
                 self._almacen.actualizar_seguimiento(eid, s["id"], encuesta.NUEVA, ahora)
         return anotar(ahora.isoformat())
 
