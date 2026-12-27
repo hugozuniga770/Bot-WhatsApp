@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.31
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.32
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 635 pruebas.
 - Estado al 27/12/2026 (noche): la **v3.31** le da a la página web del negocio las horas libres de la agenda, para reservar con calendario, y reconoce a cada paciente por su enlace personal, sin contraseña (BOT-RF-111 y 112, C-59). Se activa poniendo la página web en el panel. 622 pruebas.
 - Estado al 27/12/2026 (tarde): la **v3.30** entiende audios en los negocios que cargan su clave de Groq (plan gratis): el bot contesta lo que dijo el paciente, y la dueña puede contar sesiones y cobro hablando (BOT-RF-110, C-58). Sin clave, todo sigue igual. 603 pruebas.
 - Estado al 27/12/2026 (mediodía): la **v3.29** le pregunta a la dueña, después de cada cita, cuántas sesiones faltan, cada cuánto y cuánto cobró; con eso invita al paciente cuando ya le toca y le manda las cuentas de la noche y de la semana (BOT-RF-107 a 109, C-57). 591 pruebas.
@@ -136,6 +137,8 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-110 | **Audios**: con la clave de Groq del negocio, el audio se pasa a texto y se contesta como un mensaje escrito. Solo se guarda el texto. Los de familia, contactos ignorados y chats en pausa no se envían a Groq |
 | BOT-RF-111 | **Horas libres para la web**: `/web/<número>/horas` da los días y horas con lugar de cada consultorio, sin datos de pacientes. La reserva termina en WhatsApp, así el número queda comprobado |
 | BOT-RF-112 | **Enlace personal**: al confirmar la cita, el paciente recibe un enlace a la web que lo saluda por su nombre y le muestra su próxima cita. Sin contraseña, y sin apellido, teléfono ni motivo de la consulta |
+| BOT-RF-113 | **Citas para dos o más**: «para mí y para mi hija» deja una ficha y una cita para cada una, a la misma hora o a la que digan. Los avisos le llegan a quien escribió |
+| BOT-RF-114 | **Antes de la sesión**: la doctora escribe «Antes de láser: no tomes sol tres días antes» y el bot lo manda una vez con la confirmación o el recordatorio. Si no dijo nada, el bot no inventa |
 
 ## 2. Cómo funciona
 

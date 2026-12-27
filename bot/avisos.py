@@ -248,10 +248,12 @@ def estado_avisos(cita: dict) -> dict:
     """Los avisos de la cita, vacíos si la cita se movió de hora desde que se mandaron."""
     avisos = cita.get("avisos") or {}
     propio = {"hora_del_paciente": bool(avisos.get("hora_del_paciente"))}  # v3.17: se conserva aunque se mueva
+    if avisos.get("con"):
+        propio["con"] = avisos["con"]  # v3.32: el teléfono de quien la trae
     if avisos.get("para") != cita["inicio"].isoformat():
         return {"para": cita["inicio"].isoformat(), "enviados": {}, "respuesta": "", **propio}
     return {"para": avisos["para"], "enviados": dict(avisos.get("enviados") or {}), "respuesta": avisos.get("respuesta", ""),
-            **propio}
+            **({"consejo": True} if avisos.get("consejo") else {}), **propio}
 
 
 def cuenta_como_confirmada(cita: dict) -> bool:

@@ -5,9 +5,9 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 
 from . import agenda as A
 from . import empresas as E
+from . import consejos, reglas, tablero
 from . import encuesta as Q
 from . import pendientes as P
-from . import reglas, tablero
 from . import solicitudes as S
 from . import vistas as W
 from .app import ctx
@@ -181,7 +181,7 @@ def guardar_atencion(eid):
     c, f = ctx(), request.form
     empresa = _empresa_o_404(eid)
     cambios = {"ubicacion_boton": f.get("ubicacion_boton") == "1", "mensajes_cortos": f.get("mensajes_cortos") == "1",
-               "sugerir": f.get("sugerir", "").strip()[:1500]}
+               "sugerir": f.get("sugerir", "").strip()[:1500], "consejos": consejos.escribir(consejos.leer(f.get("consejos", "")))}
     if f.get("quitar_groq") == "1":
         cambios["groq_key_cif"] = ""
     elif clave := "".join(f.get("groq_key", "").split()):

@@ -63,6 +63,7 @@ def componer(plantilla: str, empresa: dict) -> str:
                 valor = (f"Horario cargado en la agenda del negocio (es el vigente; si algo de abajo lo contradice, vale este):\n{agenda}"
                          + (f"\n\n{valor}" if valor else ""))
         bloques.append(f"## {titulo}\n{valor if valor else 'Sin información. Si preguntan, di que ' + dueno + ' le confirmará.'}")
+    from . import consejos
     from .aprendizaje import seccion_manual
     extra = (empresa.get("instrucciones_extra") or "").strip()
     estilo = ESTILO_CORTO.format(dueno=dueno) if empresa.get("mensajes_cortos") else ""
@@ -73,5 +74,5 @@ def componer(plantilla: str, empresa: dict) -> str:
         dueno=dueno,
         trato="usted" if empresa.get("trato", "usted") == "usted" else "tú",
         info="\n\n".join(bloques),
-        extra=(f"\n# Indicaciones adicionales\n{extra}\n" if extra else "") + aprendido,
+        extra=(f"\n# Indicaciones adicionales\n{extra}\n" if extra else "") + consejos.seccion_manual(empresa) + aprendido,
     ) + (SUGERIR.format(sugerir=sugerir) if sugerir else "") + (AUDIOS if empresa.get("groq_key_cif") else "") + estilo

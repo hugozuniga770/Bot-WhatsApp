@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, avisos, canales, clientes, coexistencia, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
+from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
                ventas, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from .web_publica import enlace_personal
@@ -67,6 +67,7 @@ VIEJO = "viejo"          # v3.25: Meta lo entregó más de 24 horas tarde: la re
 ENCUESTA = "encuesta"    # v3.27: el paciente respondió la encuesta de después de la cita
 SESIONES = "sesiones"    # v3.29: la dueña contó cuántas sesiones faltan y cuánto cobró
 ASISTENCIA = "asistencia"  # v3.27: la dueña respondió si vinieron los pacientes que no contestaron
+CONSEJO = "consejo"      # v3.32: la dueña dijo qué hacer antes de una sesión
 SOLICITUD = "solicitud"  # v3.26: la dueña le pidió algo a quien administra el bot («Solicitud: …»)
 PACIENTE = "paciente"    # v3.10: dijo que ya es paciente: se le avisa que la dueña le escribe y el bot se calla para siempre
 
@@ -184,6 +185,12 @@ class Servicios:
                 return SESIONES
         if canal == "whatsapp" and (pedido := self._es_solicitud(empresa, msg)) is not None:
             return self._recibir_solicitud(empresa, msg, pedido, ahora)
+        if canal == "whatsapp" and msg.numero == pendientes.numero_de_la_duena(empresa) and msg.tipo == "text" \
+                and pendientes.config(empresa)["activo"] and (dicho := consejos.leer_mensaje(msg.texto)):
+            nuevos, respuesta = consejos.anotar(empresa.get("consejos") or "", *dicho)
+            self._almacen.actualizar_empresa(eid, {"consejos": nuevos}, ahora)
+            self._whatsapp(empresa).enviar_texto(msg.numero, respuesta)
+            return CONSEJO
         if canal == "whatsapp" and (resultado := self._respuesta_de_sesiones(empresa, msg, ahora) or self._respuesta_de_la_duena(empresa, msg, ahora)):
             return resultado
         if canal != "whatsapp" and not canales.canal_encendido(empresa, canal):
@@ -933,7 +940,8 @@ class Servicios:
             if dia and reglas.cerrado_siempre(dia, empresa.get("agenda") or {}):
                 return {"ok": False, "motivo": "ese_dia_no_se_atiende", "que_decir": "Ese día no se atiende: pide que elija otro."}
             tarjeta = self._almacen.anotar_contacto(eid, numero, ahora)
-            texto = " · ".join(x for x in (p["motivo"], p["sede"], p["preferencia"], p["notas"]) if x)
+            con = ventas.texto_acompanantes(p)
+            texto = " · ".join(x for x in (p["motivo"], p["sede"], p["preferencia"], p["notas"], con) if x)
             cambios = {"pedido": f"{p['nombre']}: {texto}", "pedido_fecha": ahora}
             if not tarjeta.get("nombre"):
                 cambios["nombre"] = p["nombre"]
@@ -949,7 +957,7 @@ class Servicios:
             self._avisar_del_paciente(empresa, whatsapp, ventas.AVISO_PEDIDO.format(
                 nombre=p["nombre"], telefono=reglas.etiqueta_contacto(numero), motivo=p["motivo"],
                 sede=f"Sede: {p['sede']}. " if p["sede"] else "", preferencia=p["preferencia"],
-                notas=f" Nota: {p['notas']}." if p["notas"] else "") + ultima, numero, ahora)
+                notas=(f" Nota: {p['notas']}." if p["notas"] else "") + (f" {con[0].upper()}{con[1:]}." if con else "")) + ultima, numero, ahora)
             if pendientes.config(empresa)["activo"]:
                 atendidas = self._almacen.citas_por_telefono(eid, ahora).get(numero, {}).get("atendidas", 0)
                 self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas))
@@ -1161,6 +1169,8 @@ class Servicios:
         botones = avisos.PLANTILLAS[tipo]["botones"]
         ultimo = self._almacen.ultimo_del_cliente(eid, numero)
         if ultimo and ahora - ultimo < avisos.VENTANA:
+            if tipo in ("confirmacion", "dia") and not estado.get("consejo") and (consejo := consejos.para_la_cita(empresa, cita["servicio"])):
+                texto += f"\n\nAntes de venir: {consejo}"
             if tipo == "confirmacion" and (enlace := enlace_personal(self._firmar, empresa, cita["paciente_id"])):
                 texto += f"\n\nTu enlace para ver tu cita o reservar otra: {enlace}"
             envio = whatsapp.enviar_botones(numero, texto, botones) if botones else whatsapp.enviar_texto(numero, texto)
@@ -1181,6 +1191,8 @@ class Servicios:
             self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el aviso «{tipo}» de la cita #{cita['id']} "
                                                          f"(código {envio.codigo}): {envio.detalle or 'sin detalle'}.", ahora)
             return anotar(f"error: {envio.codigo}")
+        if "\n\nAntes de venir: " in texto:
+            estado["consejo"] = True
         self._almacen.agregar(eid, numero, "assistant", texto, ahora)  # así Claude sabe qué se le dijo
         self._almacen.registrar_evento(eid, "aviso", f"📅 Aviso «{tipo}» ({como}) a ...{numero[-4:]} por la cita #{cita['id']}.", ahora)
         if tipo == "despues" and pendientes.config(empresa)["automatico"]:
