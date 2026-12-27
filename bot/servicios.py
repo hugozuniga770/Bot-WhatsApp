@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
 from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
-               ventas, vigilancia)
+               ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from .web_publica import enlace_personal
 
@@ -28,6 +28,7 @@ AVISO_POCO_CREDITO = ("⚠️ Bot de {negocio}: le quedan unos US$ {restante:.2f
                       "Al mes sale unos US$ {mes:.2f}. Carga saldo en platform.claude.com → Facturación y actualízalo en el panel.")
 PLAZO_RESPALDO = timedelta(minutes=15)  # cuánto después puede avisar Meta que no entregó un aviso
 ESPERA_RAFAGA = (3.0, 9.0)  # segundos que espera el bot por más mensajes: solo texto / con fotos o videos
+MAX_VIDEOS = 2              # videos de la ráfaga que se abren (los últimos)
 MAX_FOTOS_CLAUDE = 3        # fotos de la ráfaga que ve Claude (las últimas)
 LADO_FOTO = 1280            # las fotos se achican a este lado máximo antes de mandarlas a Claude
 RESPUESTA_ERROR = "Disculpe, tuve un problema para responder. En un momento le contestamos."
@@ -249,7 +250,8 @@ class Servicios:
                 resultado = self._recibir_comprobante(empresa, msg, whatsapp, ahora)
                 if resultado:
                     return resultado
-            entrada = reglas.entrada_de(msg.tipo, msg.texto)
+            ve_video = msg.tipo == "video" and bool(msg.media_id) and canal == "whatsapp" and self._transcriptor_de(empresa) is not None
+            entrada = reglas.entrada_de(msg.tipo, msg.texto, ve_video)
             if entrada is None:
                 return SIN_RESPUESTA  # una reacción (👍) o un mensaje vacío
             if msg.voz:
@@ -259,13 +261,15 @@ class Servicios:
                 entrada = f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n{entrada}"
             self._almacen.agregar(eid, msg.numero, "user", entrada, ahora)
             with self._guardia:
-                rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": [], "paciente": False})
+                rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": [], "videos": [], "paciente": False})
                 rafaga["ultimo"] = msg.id
                 rafaga["tipos"].append(msg.tipo)
                 if msg.tipo == "text" and reglas.dice_paciente_antiguo(msg.texto):
                     rafaga["paciente"] = True
                 if msg.tipo == "image" and msg.media_id and canal == "whatsapp":
                     rafaga["fotos"] = (rafaga["fotos"] + [msg.media_id])[-MAX_FOTOS_CLAUDE:]
+                if ve_video:
+                    rafaga["videos"].append(msg.media_id)
                 con_media = any(t not in ("text", "sticker") for t in rafaga["tipos"])
             if msg.tipo != "sticker":
                 self._mostrar_escribiendo(whatsapp, canal, msg)
@@ -308,10 +312,12 @@ class Servicios:
                         self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
                                             lineas_despues=[("bot", fija[:reglas.LARGO_LINEA])])
                     return RAPIDA
+            del_video = self._ver_videos(empresa, whatsapp, msg.numero, rafaga["videos"], ahora) if rafaga["videos"] else []
             limite = int(empresa.get("historial_limite") or 20)
             historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
             anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
             imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"], ahora) if rafaga["fotos"] else []
+            imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
 
             enviar_qr, notas, con_ubicacion = [], [], False
 
@@ -895,7 +901,7 @@ class Servicios:
 
     def _oir(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> MensajeEntrante:
         """v3.30: el mismo mensaje con lo que dice el audio, o igual que llegó si no se pudo (o el negocio no tiene clave)."""
-        transcriptor = self._transcriptor(empresa) if self._transcriptor else None
+        transcriptor = self._transcriptor_de(empresa)
         if not transcriptor or not msg.media_id:
             return msg
         try:
@@ -906,10 +912,38 @@ class Servicios:
             return msg
         if not texto:
             return msg
-        if not self.es_privado(empresa, msg.numero):  # la tarjeta de Clientes ya contó el mensaje, pero sin lo que decía
-            self._anotar_seguro(empresa["id"], msg.numero, ahora, fecha=ahora, de="cliente", sumar=0,
-                                lineas_despues=[("cliente", texto[:reglas.LARGO_LINEA])], por_clasificar=True)
+        self._anotar_lo_dicho(empresa, msg.numero, texto, ahora)
         return replace(msg, tipo="text", texto=texto, voz=True)
+
+    def _transcriptor_de(self, empresa: dict):
+        return self._transcriptor(empresa) if self._transcriptor else None
+
+    def _anotar_lo_dicho(self, empresa: dict, numero: str, texto: str, ahora: datetime) -> None:
+        if not self.es_privado(empresa, numero):  # la tarjeta de Clientes ya contó el mensaje, pero sin lo que decía
+            self._anotar_seguro(empresa["id"], numero, ahora, fecha=ahora, de="cliente", sumar=0,
+                                lineas_despues=[("cliente", texto[:reglas.LARGO_LINEA])], por_clasificar=True)
+
+    def _ver_videos(self, empresa: dict, whatsapp, numero: str, media_ids: list[str], ahora: datetime) -> list[tuple]:
+        """v3.33: las imágenes de los últimos videos de la ráfaga. Lo que dicen queda escrito en la conversación.
+
+        Se llama solo cuando el bot va a contestar: los videos de familia o de un chat en pausa no salen de WhatsApp."""
+        todas = []
+        if sobran := len(media_ids[:-MAX_VIDEOS]):
+            self._almacen.agregar(empresa["id"], numero, "user", f"[Mandó {sobran} video{'s' if sobran > 1 else ''} más; no puedes verlo{'s' if sobran > 1 else ''}]", ahora)
+        for media_id in media_ids[-MAX_VIDEOS:]:
+            imagenes, dicho = [], ""
+            try:
+                ok, datos = whatsapp.descargar_media(media_id, maximo=videos.MAXIMO)
+                if ok:
+                    imagenes, sonido = videos.abrir(datos[0])
+                    dicho = self._transcriptor_de(empresa).texto(*sonido) if sonido else ""
+            except Exception:
+                log.exception("Falló un video de %s", ocultar_numero(numero))
+            if dicho:
+                self._anotar_lo_dicho(empresa, numero, dicho, ahora)
+            self._almacen.agregar(empresa["id"], numero, "user", reglas.nota_de_video(len(imagenes), dicho), ahora)
+            todas += imagenes
+        return todas
 
     def _fotos_para_claude(self, empresa: dict, whatsapp, numero: str, media_ids: list[str], ahora: datetime) -> list[tuple]:
         """v3.8: baja las últimas fotos de la ráfaga y las achica, para que Claude las vea.

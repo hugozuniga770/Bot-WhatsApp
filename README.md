@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.32
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.33
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (18:30): la **v3.33** ve y oye los videos de WhatsApp en los negocios con clave de Groq: Claude recibe tres imágenes del video y lo que se dice en él (BOT-RF-115, C-61). Sin clave, todo sigue igual. 659 pruebas.
 - Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 648 pruebas.
 - Estado al 27/12/2026 (noche): la **v3.31** le da a la página web del negocio las horas libres de la agenda, para reservar con calendario, y reconoce a cada paciente por su enlace personal, sin contraseña (BOT-RF-111 y 112, C-59). Se activa poniendo la página web en el panel. 622 pruebas.
 - Estado al 27/12/2026 (tarde): la **v3.30** entiende audios en los negocios que cargan su clave de Groq (plan gratis): el bot contesta lo que dijo el paciente, y la dueña puede contar sesiones y cobro hablando (BOT-RF-110, C-58). Sin clave, todo sigue igual. 603 pruebas.
@@ -139,6 +140,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-112 | **Enlace personal**: al confirmar la cita, el paciente recibe un enlace a la web que lo saluda por su nombre y le muestra su próxima cita. Sin contraseña, y sin apellido, teléfono ni motivo de la consulta |
 | BOT-RF-113 | **Citas para dos o más**: «para mí y para mi hija» deja una ficha y una cita para cada una, a la misma hora o a la que digan. Los avisos le llegan a quien escribió |
 | BOT-RF-114 | **Antes de la sesión**: la doctora escribe «Antes de láser: no tomes sol tres días antes» y el bot lo manda una vez con la confirmación o el recordatorio. Si no dijo nada, el bot no inventa |
+| BOT-RF-115 | **Videos**: con la clave de Groq del negocio, el bot saca tres imágenes del video y pasa a texto lo que se oye. El video no se guarda. Los de familia, contactos ignorados y chats en pausa no se abren |
 
 ## 2. Cómo funciona
 

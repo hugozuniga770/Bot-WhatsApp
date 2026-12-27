@@ -44,7 +44,7 @@ class WhatsAppFalso:
     archivo = (b"\x89PNG-comprobante", "image/png")
     descarga_ok = True
 
-    def descargar_media(self, media_id):
+    def descargar_media(self, media_id, **_):
         self.descargados = getattr(self, "descargados", []) + [media_id]
         return (True, self.archivo) if self.descarga_ok else (False, (None, "No se pudo bajar"))
 

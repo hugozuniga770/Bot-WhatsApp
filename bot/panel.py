@@ -1206,7 +1206,7 @@ class _Capturador:
     def marcar_escribiendo(self, *a, **k):
         return None
 
-    def descargar_media(self, media_id):
+    def descargar_media(self, media_id, **_):
         return False, (None, "simulador")
 
 
