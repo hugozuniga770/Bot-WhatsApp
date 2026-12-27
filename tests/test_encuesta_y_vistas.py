@@ -452,3 +452,18 @@ def test_RF98_la_lista_larga_llega_completa_aunque_vaya_con_plantilla(almacen, s
     assert len(partes) > 1 and max(map(len, partes)) <= 900
     for i in range(18):
         assert sum(f"Apellido{i:02d}" in p for p in partes) == 1
+
+
+def test_RF96_un_si_escrito_antes_de_la_encuesta_no_la_contesta(almacen, servicios, auto, mensaje):
+    c, s = con_encuesta(almacen)
+    for escrito, estado in ((s["creada"] - timedelta(hours=3), "confirmada"), (s["creada"] + timedelta(minutes=1), "atendida")):
+        servicios.atender(auto, replace(mensaje("sí", numero=ANA), enviado=int(escrito.timestamp())), bo("2026-11-07 17:00"))
+        assert almacen.cita(1, c["id"])["estado"] == estado
+
+
+def test_RF100_sin_agenda_el_mes_sigue_abriendo_cada_dia(app, almacen, auto, ahora):
+    web, _, _ = entrar(app, almacen, auto, ahora)
+    almacen.actualizar_empresa(1, {"vistas_ocultas": ["semana"]}, ahora)
+    assert web.get("/negocio/dia").status_code == 200 and web.get("/negocio/semana").status_code == 302
+    almacen.actualizar_empresa(1, {"vistas_ocultas": ["semana", "mes"]}, ahora)
+    assert web.get("/negocio/dia").status_code == 302

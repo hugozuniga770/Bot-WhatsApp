@@ -36,6 +36,8 @@ def visibles(empresa: dict) -> list[str]:
 def bloqueada(empresa: dict, endpoint: str) -> bool:
     """Si `endpoint` (sin el prefijo «negocio.») es de una pestaña que el administrador escondió."""
     ven = visibles(empresa)
+    if endpoint == "dia" and "mes" in ven:  # cada fecha del mes abre su día
+        return False
     return any(endpoint in VISTAS[v][1] for v in existentes(empresa) if v not in ven)
 
 

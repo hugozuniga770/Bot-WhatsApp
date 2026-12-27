@@ -592,7 +592,7 @@ class Servicios:
         eid = empresa["id"]
         with self._lock_de(eid, msg.numero):
             s = self._almacen.seguimiento_abierto(eid, reglas.normalizar_numero(msg.numero), encuesta.ABIERTOS, ahora - encuesta.VIGENCIA)
-            if not s:
+            if not s or (msg.enviado and msg.enviado < int(s["creada"].timestamp())):  # lo escribió antes de la encuesta y llegó tarde
                 return None
             if s["inicio"] > s["actualizada"]:  # la cita se movió para después de la encuesta: esa pregunta ya no vale
                 self._almacen.actualizar_seguimiento(eid, s["id"], {"paso": "fin"}, ahora)
