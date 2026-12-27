@@ -141,7 +141,8 @@ def config(empresa: dict) -> dict:
     cfg = {**CONFIG_POR_DEFECTO, **(empresa.get("avisos") or {})}
     if not cfg["doctora"]:
         cfg["doctora"] = empresa.get("dueno_nombre") or "la doctora"
-    if (empresa.get("recordatorios") or {}).get("automatico"):
+    recordatorios = empresa.get("recordatorios") or {}
+    if recordatorios.get("activo") and recordatorios.get("automatico"):
         # v3.27: se pregunta la víspera a todos, así en la mañana la dueña ya sabe a quién llamar; y la encuesta, a la hora
         cfg.update(temprano_hasta="23:59", horas_despues=1)
     return cfg

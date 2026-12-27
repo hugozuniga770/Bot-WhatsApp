@@ -26,10 +26,12 @@ ABIERTOS = ("asistio", "nota", "como", "motivo", "proxima")
 VIGENCIA = timedelta(days=3)  # después, lo que escriba ya no se toma como respuesta a la encuesta
 NOTA_BAJA = 3
 LARGO_TEXTO = 600
+NUEVA = {"paso": "asistio", "asistio": None, "nota": None, "comentario": "", "motivo": "", "alerta": False}
 SIN_CERRAR = ("confirmada", "por_confirmar")  # las citas que la encuesta puede dar por atendidas o no asistidas
 
 TEXTOS = {
     "nota": "¡Qué bueno, {nombre}! Del 1 al 5, ¿cómo te fue en tu sesión? (5 es excelente)",
+    "nota_molestia": "Gracias por contarme, {nombre}. Le aviso ahora a {doctora}. Y del 1 al 5, ¿cómo te fue en tu sesión?",
     "como": "Gracias, {nombre}. ¿Y cómo te sientes ahora? ¿Notaste alguna mejoría o alguna molestia?",
     "como_baja": "Gracias por decírmelo, {nombre}. Le aviso a {doctora}. ¿Qué pasó? Cuéntame con confianza.",
     "motivo": "Gracias por avisarme, {nombre}. ¿Qué pasó? Si quieres, dime qué día te queda bien y buscamos otro horario.",
@@ -74,6 +76,11 @@ def leer_nota(texto: str) -> int | None:
     """La nota, solo si escribió un número del 1 al 5: «bien» o «regular» no se convierten en un número."""
     m = _NOTA.match(reglas._plano(texto))
     return (_NUMEROS.get(m.group(1)) or int(m.group(1))) if m else None
+
+
+def _cuenta_algo(texto: str) -> bool:
+    """Si además del número o del «sí» contó algo que valga la pena guardar."""
+    return len(texto.split()) > 4 or hay_molestia(texto)
 
 
 def hay_molestia(texto: str) -> bool:
@@ -135,22 +142,23 @@ def responder(seguimiento: dict, texto: str, nombre: str, doctora: str, google: 
         fue = leer_asistio(texto)
         if fue is None:
             return None
-        largo = texto if len(texto.split()) > 4 else ""  # «Sí, y ya me siento mejor» ya cuenta algo
+        largo = texto if _cuenta_algo(texto) else ""  # «Sí, y ya me siento mejor» ya cuenta algo
         if not fue:
             if largo:
                 return Paso({"asistio": False, "motivo": largo[:LARGO_TEXTO], "paso": "fin"}, seguir=True)
             return Paso({"asistio": False, "paso": "motivo"}, TEXTOS["motivo"].format(**datos))
-        return Paso({"asistio": True, "paso": "nota", "comentario": largo[:LARGO_TEXTO]}, TEXTOS["nota"].format(**datos),
-                    alerta=bool(largo) and hay_molestia(largo))
+        molestia = hay_molestia(texto)
+        return Paso({"asistio": True, "paso": "nota", "comentario": largo[:LARGO_TEXTO]},
+                    TEXTOS["nota_molestia" if molestia else "nota"].format(**datos), alerta=molestia)
     if paso == "nota":
         nota = leer_nota(texto)
         if "?" in texto and nota is None:
             return Paso({"paso": "fin"}, seguir=True)
         cambios, contado = {"nota": nota}, seguimiento.get("comentario") or ""
-        if nota is None or len(texto.split()) > 4:
+        if nota is None or _cuenta_algo(texto):
             cambios["comentario"] = contado = _sumar(contado, texto)
         baja = nota is not None and nota <= NOTA_BAJA
-        molestia = (nota is None or len(texto.split()) > 4) and hay_molestia(texto)
+        molestia = hay_molestia(texto)
         if molestia or (contado and len(contado.split()) > 4):  # ya contó cómo se siente: no se le pregunta otra vez
             return Paso({**cambios, "paso": "proxima"}, _cierre(datos, molestia or bool(seguimiento.get("alerta")), baja, google),
                         alerta=baja or molestia)
@@ -190,6 +198,7 @@ def puntuacion(seguimientos: list[dict]) -> dict:
 # ------------------------------------------------------------------ «¿vinieron?», a la dueña
 _SI = re.compile(r"\b(?:s+i+|vino|vinieron|asistio|asistieron|llego|llegaron)\b")
 _NO = re.compile(r"\b(?:no|falto|faltaron|cancelo|cancelaron|tampoco|nadie|ninguno|ninguna|menos|excepto)\b")
+_SOLO = re.compile(r"\b(?:solo|solamente|unicamente)\b")
 _TODOS = re.compile(r"\b(?:tod[oa]s|los dos|las dos|ambos|ambas|los tres|las tres)\b")
 
 
@@ -208,15 +217,18 @@ def _nombra(parte: str, cita: dict, citas: list[dict]) -> bool:
 def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
     """Lo que respondió la dueña a «¿vinieron?»: {id de la cita: vino}. None si no se entiende.
 
-    «sí» o «todos» valen para todas; «Luis no» deja a Luis como que faltó y al resto como que vino."""
+    «sí» o «todos» valen para todas; «Luis no» deja a Luis como que faltó y al resto como que vino; «solo Ana», al revés.
+    {} si dijo que no todos vinieron pero no quién faltó: hay que preguntárselo."""
     plano = re.sub(r"\s+", " ", " , ".join(reglas._plano(p) for p in re.split(r"[,.;\n]", texto or "") if reglas._plano(p)))
     if not plano or len(plano.split()) > 30:
         return None
     partes = [p.strip() for p in re.split(r",|\by\b|\bpero\b|\bni\b", plano) if p.strip()]
-    dicho, sin_valor = {}, []
+    dicho, sin_valor, solo = {}, [], False
     for parte in partes:
         nombrados = [c["id"] for c in citas if _nombra(parte, c, citas)]
         valor = False if _NO.search(parte) else True if _SI.search(parte) else None
+        if nombrados and valor is not False and _SOLO.search(parte):
+            valor = solo = True
         if nombrados and valor is None:
             sin_valor += nombrados  # «Ana y Luis no»: vale lo que diga el siguiente
         elif nombrados:
@@ -225,25 +237,31 @@ def leer_vinieron(texto: str, citas: list[dict]) -> dict[int, bool] | None:
     if sin_valor:
         return None
     if dicho:
-        if not any(dicho.values()) or _TODOS.search(plano):
-            resto = not re.search(r"\b(?:nadie|ninguno|ninguna)\b", plano)
+        if solo or not any(dicho.values()) or _TODOS.search(plano):
+            resto = not solo and not re.search(r"\b(?:nadie|ninguno|ninguna)\b", plano)
             dicho = {**{c["id"]: resto for c in citas}, **dicho}
         return dicho
     if len(plano.split()) > 6:
         return None
     if _NO.search(plano) and re.search(r"\bs+i+\b", plano):
         return None
-    if _NO.search(plano) and (len(citas) == 1 or not _TODOS.search(plano)):
+    if _NO.search(plano) and _TODOS.search(plano) and len(citas) > 1:
+        return {}
+    if _NO.search(plano):
         return {c["id"]: False for c in citas}
     if _SI.search(plano) or _TODOS.search(plano):
         return {c["id"]: True for c in citas}
     return None
 
 
-def texto_vinieron(citas: list[dict], zona: str) -> str:
+def texto_vinieron(citas: list[dict], zona: str, ahora=None) -> str:
+    def cuando(c: dict) -> str:
+        ayer = ahora and reglas.dia_local(c["inicio"], zona) < reglas.dia_local(ahora, zona)
+        return f"{'ayer ' if ayer else ''}{avisos._local(c['inicio'], zona):%H:%M}"
+
     if len(citas) == 1:
         c = citas[0]
-        return f"¿Vino {c['paciente_nombre']} a su cita de las {avisos._local(c['inicio'], zona):%H:%M}? Respóndeme «sí» o «no»."
-    lista = "\n".join(f"• {avisos._local(c['inicio'], zona):%H:%M} {c['paciente_nombre']}" for c in citas)
+        return f"¿Vino {c['paciente_nombre']} a su cita ({cuando(c)})? Respóndeme «sí» o «no»."
+    lista = "\n".join(f"• {cuando(c)} {c['paciente_nombre']}" for c in citas)
     ejemplo = citas[-1]["paciente_nombre"].split()[0]
     return f"Estos pacientes no me contestaron:\n{lista}\n¿Vinieron? Respóndeme «sí», «ninguno» o, por ejemplo, «{ejemplo} no»."

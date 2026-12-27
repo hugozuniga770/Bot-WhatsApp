@@ -97,9 +97,9 @@
 
 <section class="seccion" aria-labelledby="t-termino">
   <h2 id="t-termino">¿Cómo terminó?</h2>
-  {% if cita.estado != 'atendida' %}
-  <details {% if cita.inicio <= ahora and cita.estado == 'confirmada' %}open{% endif %}>
-    <summary>Marcar como atendida</summary>
+  {% if cita.estado != 'atendida' or cita.cobrado is none %}
+  <details {% if cita.estado == 'atendida' or cita.inicio <= ahora and cita.estado == 'confirmada' %}open{% endif %}>
+    <summary>{{ 'Anotar cuánto se cobró' if cita.estado == 'atendida' else 'Marcar como atendida' }}</summary>
     <form method="post" action="{{ url_for('negocio.estado_cita', cid=cita.id) }}">
       <input type="hidden" name="csrf" value="{{ csrf() }}">
       <input type="hidden" name="estado" value="atendida">
@@ -111,7 +111,7 @@
         <label><input type="radio" name="metodo_pago" value="{{ m }}" {% if loop.first %}checked{% endif %}> {{ texto }}</label>
         {% endfor %}
       </div>
-      <div class="acciones"><button class="boton principal" type="submit">Guardar como atendida</button></div>
+      <div class="acciones"><button class="boton principal" type="submit">{{ 'Guardar el cobro' if cita.estado == 'atendida' else 'Guardar como atendida' }}</button></div>
     </form>
   </details>
   {% endif %}

@@ -29,7 +29,7 @@ VIGENCIA_RECORDATORIO = timedelta(hours=24)  # más viejo que esto, no se recuer
 HORARIO = (time(8, 0), time(21, 0))
 MANANA = (time(8, 0), time(11, 0))   # cuándo sale el resumen de hoy
 NOCHE = (time(19, 0), time(21, 30))  # y el de mañana
-PREGUNTA = (time(20, 45), time(21, 30))  # v3.27: «¿vinieron?», por los que no contestaron la encuesta
+PREGUNTA = (time(21, 0), time(21, 30))  # v3.27: «¿vinieron?», por los que no contestaron la encuesta
 MAXIMO_NOMBRES = 4
 MAXIMO_CITAS = 8
 VIVAS = ("por_confirmar", "pendiente_pago", "por_revisar", "confirmada")
@@ -211,6 +211,9 @@ def sin_saber_si_vinieron(almacen, empresa: dict, ahora: datetime, zona: str) ->
     """v3.27: las citas de hoy y de ayer que ya pasaron y nadie dijo si el paciente vino. Se preguntan una sola vez."""
     if not config(empresa)["automatico"] or not PREGUNTA[0] <= avisos._local(ahora, zona).time() <= PREGUNTA[1]:
         return []
+    antes = (empresa.get("pregunta_duena") or {}).get("fecha")
+    if antes and reglas.dia_local(datetime.fromisoformat(antes), zona) == reglas.dia_local(ahora, zona):
+        return []  # una sola pregunta por noche: la que recién terminó va en la de mañana
     return [c for c in almacen.citas(empresa["id"], ahora - timedelta(hours=36), ahora - timedelta(minutes=90))
             if c["fin"] <= ahora - timedelta(minutes=90) and avisos.cuenta_como_confirmada(c)
-            and almacen.es_nuevo(empresa["id"], f"vino:{c['id']}", ahora)]
+            and almacen.es_nuevo(empresa["id"], f"vino:{c['id']}:{c['inicio'].isoformat()}", ahora)]

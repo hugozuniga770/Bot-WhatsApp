@@ -192,6 +192,41 @@ def test_RF96_apagado_todo_sigue_como_antes(almacen, servicios, whatsapp, empres
     assert V.config(e)["horas_despues"] != 1 and P.config(e)["whatsapp"] is False
 
 
+@pytest.mark.parametrize("texto", ["5 tengo fiebre", "5, me duele"])
+def test_RF96_una_molestia_corta_junto_a_la_nota_tambien_avisa(almacen, servicios, whatsapp, auto, mensaje, texto):
+    con_encuesta(almacen)
+    servicios.atender(auto, mensaje("si", numero=ANA), bo("2026-11-07 17:00"))
+    servicios.atender(auto, mensaje(texto, numero=ANA), bo("2026-11-07 17:01"))
+    [s] = almacen.seguimientos(1)
+    assert s["nota"] == 5 and s["comentario"] == texto and s["alerta"] is True and texto in a_la_duena(whatsapp)[0]
+
+
+def test_RF96_si_la_cita_se_mueve_la_encuesta_vieja_no_vale_y_despues_se_pregunta_de_nuevo(almacen, servicios, whatsapp, auto, mensaje):
+    c, _ = con_encuesta(almacen)
+    nuevo = bo("2026-11-08 15:00")
+    almacen.actualizar_cita(1, c["id"], {"inicio": nuevo, "fin": nuevo + timedelta(minutes=30)}, bo("2026-11-07 17:00"))
+    assert servicios.atender(auto, mensaje("si", numero=ANA), bo("2026-11-07 17:05")) != ENCUESTA
+    assert almacen.cita(1, c["id"])["estado"] == "confirmada"
+    assert "despues" in [t for _, t, _ in servicios.enviar_avisos(auto, bo("2026-11-08 16:35"))]
+    assert servicios.atender(auto, mensaje("si", numero=ANA), bo("2026-11-08 17:00")) == ENCUESTA
+    assert almacen.cita(1, c["id"])["estado"] == "atendida"
+
+
+def test_RF96_con_los_recordatorios_apagados_lo_automatico_no_cambia_los_avisos(almacen, auto, ahora):
+    e = almacen.actualizar_empresa(1, {"recordatorios": {"activo": False, "automatico": True}}, ahora)
+    assert V.config(e)["horas_despues"] != 1 and V.config(e)["temprano_hasta"] != "23:59"
+
+
+def test_RF96_el_cobro_se_puede_anotar_aunque_ya_este_atendida(app, almacen, servicios, auto, mensaje, ahora):
+    c, _ = con_encuesta(almacen)
+    servicios.atender(auto, mensaje("si", numero=ANA), bo("2026-11-07 17:00"))
+    web, csrf, _ = entrar(app, almacen, auto, ahora)
+    assert "Anotar cuánto se cobró" in web.get(f"/negocio/citas/{c['id']}").get_data(as_text=True)
+    web.post(f"/negocio/citas/{c['id']}/estado", data={"csrf": csrf, "estado": "atendida", "cobrado": "200", "metodo_pago": "qr"})
+    assert almacen.cita(1, c["id"])["cobrado"] == 200
+    assert "Anotar cuánto se cobró" not in web.get(f"/negocio/citas/{c['id']}").get_data(as_text=True)
+
+
 # ------------------------------------------------------------------ RF-97: historial y notas
 def test_RF97_seguimientos_en_memoria_y_en_postgres(almacen_contrato, ahora):
     a = almacen_contrato
@@ -265,10 +300,30 @@ def test_RF98_de_noche_pregunta_una_vez_por_los_que_no_contestaron(almacen, serv
     assert servicios.atender(almacen.empresa(1), mensaje("si", numero=DUENO), bo("2026-11-07 21:15")) != ASISTENCIA
 
 
+def test_RF98_una_sola_pregunta_por_noche_y_la_que_termino_tarde_va_al_dia_siguiente(almacen, servicios, whatsapp, auto, mensaje):
+    a = cita(almacen, bo("2026-11-07 18:00"))
+    b = cita(almacen, bo("2026-11-07 19:10"), nombre="Luis Rojas", telefono=LUIS)
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 21:05"))
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 21:20"))
+    assert len(a_la_duena(whatsapp)) == 1
+    servicios.atender(almacen.empresa(1), mensaje("no todos", numero=DUENO), bo("2026-11-07 21:22"))  # con una sola es «no»
+    assert [almacen.cita(1, c["id"])["estado"] for c in (a, b)] == ["no_asistio", "confirmada"]
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-08 21:05"))
+    assert "Luis Rojas a su cita (ayer 19:10)" in a_la_duena(whatsapp)[-1]
+
+
+def test_RF98_si_dice_que_no_todos_vinieron_pregunta_quien(almacen, servicios, whatsapp, auto, mensaje):
+    c = [cita(almacen, bo("2026-11-07 15:00")), cita(almacen, bo("2026-11-07 16:00"), nombre="Luis Rojas", telefono=LUIS)]
+    servicios.enviar_recordatorios(auto, bo("2026-11-07 21:00"))
+    assert servicios.atender(almacen.empresa(1), mensaje("no todos", numero=DUENO), bo("2026-11-07 21:05")) == ASISTENCIA
+    assert "¿Quién no vino?" in a_la_duena(whatsapp)[-1] and {almacen.cita(1, x["id"])["estado"] for x in c} == {"confirmada"}
+
+
 @pytest.mark.parametrize("texto, esperado", [
     ("sí", {1: True, 2: True}), ("si los dos", {1: True, 2: True}), ("ninguno", {1: False, 2: False}), ("Luis no", {1: True, 2: False}),
     ("todos menos Luis", {1: True, 2: False}), ("Ana sí, Luis no", {1: True, 2: False}), ("Ana y Luis no", {1: False, 2: False}),
-    ("solo vino Ana", {1: True}), ("vinieron todos, Ana sí", {1: True, 2: True}), ("¿Qué citas tengo mañana?", None), ("ok", None)])
+    ("solo vino Ana", {1: True, 2: False}), ("solo Ana", {1: True, 2: False}), ("Ana sí", {1: True}), ("no todos", {}),
+    ("no vinieron los dos", {}), ("no todos, Luis no", {1: True, 2: False}), ("vinieron todos, Ana sí", {1: True, 2: True}), ("¿Qué citas tengo mañana?", None), ("ok", None)])
 def test_RF98_entiende_como_responde_la_duena(texto, esperado):
     assert Q.leer_vinieron(texto, [{"id": 1, "paciente_nombre": "Ana Paz"}, {"id": 2, "paciente_nombre": "Luis Rojas"}]) == esperado
 
