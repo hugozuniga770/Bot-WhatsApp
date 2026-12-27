@@ -122,6 +122,25 @@ def test_RF110_la_duena_cuenta_sesiones_y_cobro_con_un_audio(oye, almacen, asist
     assert whatsapp.enviados[-1] == (DUENO, "No pude escuchar el audio. ¿Me lo escribes?")
 
 
+@pytest.mark.parametrize("como", ["ignorada", "en_pausa"])
+def test_RF110_sin_una_pregunta_abierta_el_audio_de_la_duena_sigue_las_reglas_de_todos(oye, almacen, con_sesiones, audio, como):  # noqa: F811
+    from datetime import timedelta
+    ahora, (servicios, t) = bo("2026-11-07 18:00"), oye("nota personal")
+    if como == "ignorada":
+        almacen.actualizar_empresa(1, {"numeros_ignorados": DUENO}, ahora)
+    else:
+        almacen.pausar(1, DUENO, ahora + timedelta(hours=2))
+    servicios.atender(almacen.empresa(1), audio(DUENO), ahora)
+    assert t.oidos == []
+
+
+def test_RF110_lo_que_dijo_queda_en_la_tarjeta_del_cliente(oye, almacen, empresa, audio, ahora):
+    servicios, _ = oye("Quiero el láser para mi mamá")
+    servicios.atender(empresa, audio(), ahora)
+    [c] = almacen.contactos_por_clasificar(1, 10)
+    assert ["cliente", "Quiero el láser para mi mamá"] in c["extracto"] and c["mensajes"] == 1
+
+
 # ------------------------------------------------------------------ panel, manual y privacidad
 def test_RF110_la_clave_se_prueba_se_guarda_cifrada_y_se_puede_quitar(admin, almacen, empresa, verificador, config, app):
     web, csrf = admin

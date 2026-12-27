@@ -7,6 +7,7 @@ import pytest
 
 from bot import sesiones as N
 from bot.servicios import SESIONES
+from bot.whatsapp import Envio
 from conftest import DUENO
 from test_avisos import WhatsAppAvisos
 from test_encuesta_y_vistas import ANA, LUIS, a_la_duena, al_paciente, auto, bo, cita  # noqa: F401
@@ -171,3 +172,25 @@ def test_RF107_el_plan_se_guarda_igual_en_memoria_y_en_postgres(almacen_contrato
     al.actualizar_seguimiento(e["id"], s["id"], plan, ahora)
     [s] = al.seguimientos(e["id"])
     assert {k: s[k] for k in plan} == plan and isinstance(s["saldo"], float)
+
+
+def test_RF107_si_whatsapp_no_acepta_la_pregunta_se_prueba_de_nuevo_a_la_hora(almacen, servicios, con_sesiones, whatsapp, monkeypatch):
+    vino(almacen, bo("2026-11-07 15:00"))
+    preguntas = lambda: [t for n, t in whatsapp.enviados if n == DUENO and "sesiones" in t]  # noqa: E731
+    with monkeypatch.context() as m:
+        m.setattr(whatsapp, "enviar_texto", lambda *a: Envio(False, 131042, "pago"))
+        servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 17:30"))
+    assert not almacen.empresa(1).get("pregunta_sesiones")
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 17:45"))
+    assert not preguntas()
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 18:31"))
+    servicios.enviar_recordatorios(almacen.empresa(1), bo("2026-11-07 18:46"))
+    assert len(preguntas()) == 1 and almacen.empresa(1)["pregunta_sesiones"]["citas"]
+
+
+def test_RF107_si_borraron_al_paciente_la_respuesta_no_falla(almacen, servicios, con_sesiones, mensaje):
+    c = vino(almacen, bo("2026-11-07 15:00"))
+    servicios.enviar_recordatorios(con_sesiones, bo("2026-11-07 17:30"))
+    almacen.borrar_paciente(1, c["paciente_id"])
+    texto = mensaje("Ana 5 más, cada semana, 250", numero=DUENO)
+    assert servicios.atender(almacen.empresa(1), texto, bo("2026-11-07 18:00")) != SESIONES and almacen.empresa(1)["pregunta_sesiones"] == {}

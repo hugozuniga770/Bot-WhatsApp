@@ -176,8 +176,9 @@ class Servicios:
         # v3.5: toda persona que escribe tiene su tarjeta (aunque el bot no le responda)
         tarjeta = self._anotar_entrante(empresa, msg, ahora)
         canal = reglas.canal_de(msg.numero)
-        if canal == "whatsapp" and msg.tipo == "audio" and msg.numero == pendientes.numero_de_la_duena(empresa):
-            msg = self._oir(empresa, msg)
+        if canal == "whatsapp" and msg.tipo == "audio" and msg.numero == pendientes.numero_de_la_duena(empresa) \
+                and self._se_espera_a_la_duena(empresa, ahora):  # sin una pregunta abierta, su audio sigue el camino de todos
+            msg = self._oir(empresa, msg, ahora)
             if msg.tipo == "audio" and self._pregunta_de_sesiones(empresa, ahora):
                 self._whatsapp(empresa).enviar_texto(msg.numero, "No pude escuchar el audio. ¿Me lo escribes?")
                 return SESIONES
@@ -215,7 +216,7 @@ class Servicios:
 
         if canal == "whatsapp" and msg.tipo == "audio" and self._almacen.seguimiento_abierto(
                 eid, reglas.normalizar_numero(msg.numero), encuesta.ABIERTOS, ahora - encuesta.VIGENCIA):
-            msg = self._oir(empresa, msg)
+            msg = self._oir(empresa, msg, ahora)
         # v3.27: la encuesta va antes: la responden los pacientes que la dueña tiene en sus contactos o con el chat en pausa
         if canal == "whatsapp" and (resultado := self._responder_encuesta(empresa, msg, tarjeta, ahora)):
             return resultado
@@ -228,7 +229,7 @@ class Servicios:
         if reservas.activo(empresa):
             self.vencer_reservas(empresa, ahora)
         if canal == "whatsapp" and msg.tipo == "audio" and not reglas.esta_pausado(self._almacen.pausado_hasta(eid, msg.numero), ahora):
-            msg = self._oir(empresa, msg)  # solo los que el bot va a contestar: los de familia y los que atiende ella no salen de WhatsApp
+            msg = self._oir(empresa, msg, ahora)  # solo los que el bot va a contestar: los de familia y los que atiende ella no salen de WhatsApp
 
         clave = (eid, msg.numero)
         with self._lock_de(eid, msg.numero):
@@ -579,21 +580,26 @@ class Servicios:
     def _seguir_sesiones(self, empresa: dict, ahora: datetime) -> list[tuple[str, str]]:
         """Le pregunta a la dueña por los que vinieron, invita a los pacientes a los que ya les toca y manda las cuentas."""
         eid, hechos = empresa["id"], []
-        if nuevos := sesiones.por_preguntar(self._almacen, empresa, ahora, self._zona):
-            listos = []
+        fallo = empresa.get("pregunta_sesiones_fallo")  # si WhatsApp no la aceptó, se prueba de nuevo una vez por hora
+        espera = fallo and ahora - datetime.fromisoformat(fallo) < timedelta(hours=1)
+        if nuevos := [] if espera else sesiones.por_preguntar(self._almacen, empresa, ahora, self._zona):
+            planes = {}
             for s in nuevos:
-                cambios = {"preguntado": ahora}
+                cambios = planes[s["id"]] = {}
                 antes = next((a for a in self._almacen.seguimientos(eid, s["paciente_id"]) if a["inicio"] < s["inicio"] and a["faltan"] is not None), None)
                 if antes and antes["faltan"] and s["faltan"] is None:  # venía de un plan: esta fue una de esas sesiones
                     cambios.update(faltan=antes["faltan"] - 1, cada_dias=antes["cada_dias"])
-                listos.append(self._almacen.actualizar_seguimiento(eid, s["id"], cambios, ahora))
-            texto = sesiones.texto_pregunta(listos, self._zona)
-            self._escribir_a_la_duena(empresa, texto, ahora)
-            antes = self._pregunta_de_sesiones(empresa, ahora)
-            self._almacen.actualizar_empresa(eid, {"pregunta_sesiones": {
-                "citas": (antes + [s["cita_id"] for s in listos])[-sesiones.MAXIMO:], "fecha": ahora.isoformat(),
-                "listas": (empresa.get("pregunta_sesiones") or {}).get("listas") or [] if antes else []}}, ahora)
-            hechos.append(("Sesiones y cobro", texto))
+            texto = sesiones.texto_pregunta([{**s, **planes[s["id"]]} for s in nuevos], self._zona)
+            if self._escribir_a_la_duena(empresa, texto, ahora):
+                for s in nuevos:
+                    self._almacen.actualizar_seguimiento(eid, s["id"], {**planes[s["id"]], "preguntado": ahora}, ahora)
+                antes = self._pregunta_de_sesiones(empresa, ahora)
+                self._almacen.actualizar_empresa(eid, {"pregunta_sesiones_fallo": None, "pregunta_sesiones": {
+                    "citas": (antes + [s["cita_id"] for s in nuevos])[-sesiones.MAXIMO:], "fecha": ahora.isoformat(),
+                    "listas": (empresa.get("pregunta_sesiones") or {}).get("listas") or [] if antes else []}}, ahora)
+                hechos.append(("Sesiones y cobro", texto))
+            else:
+                self._almacen.actualizar_empresa(eid, {"pregunta_sesiones_fallo": ahora.isoformat()}, ahora)
         cfg_avisos = avisos.config(empresa)
         for s in sesiones.les_toca(self._almacen, empresa, ahora, self._zona) if cfg_avisos["activo"] else []:
             if not self._almacen.es_nuevo(eid, f"sesion:{s['cita_id']}:{reglas.dia_local(ahora, self._zona)}", ahora):
@@ -626,6 +632,9 @@ class Servicios:
             return None  # llegó tarde: es de antes de la pregunta
         todos = {s["cita_id"]: s for s in self._almacen.seguimientos(eid, limite=400)}
         lista = [todos[i] for i in ids if i in todos]
+        if not lista:  # se borraron esos pacientes: ya no hay nada que preguntar
+            self._almacen.actualizar_empresa(eid, {"pregunta_sesiones": {}}, ahora)
+            return None
         whatsapp = self._whatsapp(empresa)
         leidos: list[dict] | None = []
         try:
@@ -755,6 +764,12 @@ class Servicios:
         self._escribir_a_la_duena(empresa, f"⚠️ Llama hoy a {s['paciente_nombre']} 👉 {reglas.etiqueta_contacto(numero)}. "
                                   f"Después de su cita {encuesta.resumen(s) or 'contó que algo no estuvo bien'}.", ahora)
 
+    def _se_espera_a_la_duena(self, empresa: dict, ahora: datetime) -> bool:
+        """Si hay una pregunta del bot que la dueña todavía puede contestar (sesiones y cobro, o «¿vinieron?»)."""
+        cfg, pregunta = pendientes.config(empresa), empresa.get("pregunta_duena") or {}
+        return bool(cfg["sesiones"] and self._pregunta_de_sesiones(empresa, ahora)) or bool(
+            cfg["automatico"] and pregunta.get("citas") and ahora - datetime.fromisoformat(pregunta["fecha"]) <= timedelta(hours=20))
+
     def _respuesta_de_la_duena(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> str | None:
         """«sí», «Luis no»: lo que contesta la dueña a «¿vinieron?»."""
         pregunta = empresa.get("pregunta_duena") or {}
@@ -866,7 +881,7 @@ class Servicios:
             except Exception:
                 log.warning("No se pudo mostrar «escribiendo…» a %s", ocultar_numero(msg.numero))
 
-    def _oir(self, empresa: dict, msg: MensajeEntrante) -> MensajeEntrante:
+    def _oir(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> MensajeEntrante:
         """v3.30: el mismo mensaje con lo que dice el audio, o igual que llegó si no se pudo (o el negocio no tiene clave)."""
         transcriptor = self._transcriptor(empresa) if self._transcriptor else None
         if not transcriptor or not msg.media_id:
@@ -877,7 +892,12 @@ class Servicios:
         except Exception:
             log.exception("Falló un audio de %s", ocultar_numero(msg.numero))
             return msg
-        return replace(msg, tipo="text", texto=texto, voz=True) if texto else msg
+        if not texto:
+            return msg
+        if not self.es_privado(empresa, msg.numero):  # la tarjeta de Clientes ya contó el mensaje, pero sin lo que decía
+            self._anotar_seguro(empresa["id"], msg.numero, ahora, fecha=ahora, de="cliente", sumar=0,
+                                lineas_despues=[("cliente", texto[:reglas.LARGO_LINEA])], por_clasificar=True)
+        return replace(msg, tipo="text", texto=texto, voz=True)
 
     def _fotos_para_claude(self, empresa: dict, whatsapp, numero: str, media_ids: list[str], ahora: datetime) -> list[tuple]:
         """v3.8: baja las últimas fotos de la ráfaga y las achica, para que Claude las vea.
