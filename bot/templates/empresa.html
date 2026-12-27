@@ -147,6 +147,8 @@
     <input type="hidden" name="csrf" value="{{ csrf() }}">
     <label><input type="checkbox" name="mensajes_cortos" value="1" {{ 'checked' if e.mensajes_cortos }}> Mensajes cortos: una o dos frases, con el estilo de la dueña</label>
     <label><input type="checkbox" name="ubicacion_boton" value="1" {{ 'checked' if e.ubicacion_boton }}> Si preguntan dónde están, mandar siempre la ubicación con el botón «Abrir en Maps»</label>
+    <label><input type="checkbox" name="descansar" value="1" {{ 'checked' if e.descansar }}> Descansar si WhatsApp no entrega por falta de pago: no gasta en Claude, prueba solo y contesta al volver</label>
+    {% if e.descansar and e.descanso and e.descanso.activo %}<p class="ayuda">Ahora descansa. Esperan respuesta: {{ e.descanso.esperando|length }}. Falta el pago en <a href="https://business.facebook.com/billing_hub/accounts" target="_blank" rel="noopener noreferrer">Meta</a>.</p>{% endif %}
     <label>Qué conviene sugerir (vacío: nada)
       <textarea name="sugerir" rows="3" placeholder="Los tratamientos faciales, si preguntan por estética">{{ e.sugerir or '' }}</textarea></label>
     <label>Qué hacer antes de la sesión, uno por línea (vacío: nada)

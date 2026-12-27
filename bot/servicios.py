@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
+from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from .web_publica import enlace_personal
@@ -64,6 +64,7 @@ ECO = "eco"        # v3.4: la dueña respondió a mano desde el celular
 AVISO = "aviso"    # v3.4: historial, contactos o aviso de la cuenta (coexistencia)
 SIN_BOT = "sin_bot"  # v3.5: la tarjeta dice familia o proveedor: el bot no le responde
 EN_AGENDA = "en_agenda"  # v3.10: está guardado en los contactos del celular del negocio: el bot no le responde
+DESCANSO = "descanso"    # v3.34: Meta no entrega por falta de pago: queda en espera, sin llamar a Claude
 VIEJO = "viejo"          # v3.25: Meta lo entregó más de 24 horas tarde: la respuesta ya no llegaría
 ENCUESTA = "encuesta"    # v3.27: el paciente respondió la encuesta de después de la cita
 SESIONES = "sesiones"    # v3.29: la dueña contó cuántas sesiones faltan y cuánto cobró
@@ -163,12 +164,21 @@ class Servicios:
         self._espera_texto, self._espera_media = espera_rafaga
         self._dormir = dormir or time.sleep
         self._rafagas: dict[tuple, dict] = {}
+        # v3.34: lo último que se les mandó a los pacientes, por si Meta avisa que no lo entregó por falta de pago
+        self._mandados: dict[tuple, tuple[str, list]] = {}
+        self._puede_descansar = True
 
     def _lock_de(self, empresa_id: int, numero: str) -> threading.Lock:
         with self._guardia:
             return self._locks.setdefault((empresa_id, numero), threading.Lock())
 
     def atender(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> str:
+        resultado = self._atender(empresa, msg, ahora)
+        if resultado == DESCANSO:
+            self._probar_entrega(empresa["id"], ahora)
+        return resultado
+
+    def _atender(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> str:
         eid = empresa["id"]
         if empresa.get("estado") not in ("activa", "revision"):
             return INACTIVA
@@ -293,131 +303,144 @@ class Servicios:
                 return PAUSADO
             if all(t == "sticker" for t in rafaga["tipos"]):
                 return SIN_RESPUESTA
-            # v3.10: dijo que ya es paciente o que ya habló con la dueña: aviso fijo y el bot no vuelve a escribir
-            if rafaga.get("paciente"):
-                return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
-            # v3.16: respuesta a un aviso de cita («Sí asistí», «Necesito reprogramar», «sin recordatorios»…)
-            if rafaga["tipos"] == ["text"] and canal == "whatsapp":
-                resultado = self._respuesta_a_aviso(empresa, msg, whatsapp, ahora)
-                if resultado:
-                    return resultado
-            # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
-            if rafaga["tipos"] == ["text"] and not msg.anuncio:
-                fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
-                if fija:
-                    fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
-                    if whatsapp.enviar_texto(msg.numero, fija):
-                        self._almacen.agregar(eid, msg.numero, "assistant", fija, ahora)
-                        self._almacen.marcar_actividad(eid, "respuesta", ahora)
-                        self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
-                                            lineas_despues=[("bot", fija[:reglas.LARGO_LINEA])])
-                    return RAPIDA
-            del_video = self._ver_videos(empresa, whatsapp, msg.numero, rafaga["videos"], ahora) if rafaga["videos"] else []
-            limite = int(empresa.get("historial_limite") or 20)
-            historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
-            anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
-            imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"], ahora) if rafaga["fotos"] else []
-            imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
+            if canal == "whatsapp" and empresa.get("descansar") and self._puede_descansar:
+                if self._dejar_en_espera(empresa, msg, rafaga, tarjeta, ahora):
+                    return DESCANSO
+                if previo := self._sacar_de_espera(eid, msg.numero, ahora):  # ya se entrega y seguía en la fila: todo junto
+                    self._repetir_envios(empresa, msg.numero, previo, ahora)
+                    rafaga = descanso.con_mensaje(previo, msg, rafaga)
+            return self._responder(empresa, msg, rafaga, tarjeta, canal, ahora)
 
-            enviar_qr, notas, con_ubicacion = [], [], False
-
-            def ejecutar(nombre, entrada):
-                if nombre in ventas.NOMBRES:
-                    return self._herramienta_de_venta(empresa, msg.numero, nombre, entrada, whatsapp, ahora, notas)
-                r = reservas.ejecutar_herramienta(nombre, entrada, self._almacen, empresa, msg.numero, ahora, self._zona)
-                if nombre == "reservar_turno" and r.get("ok") and r.get("se_envia_qr"):
-                    enviar_qr.append(True)
-                return r
-
-            try:
-                fotos = {"imagenes": imagenes} if imagenes else {}
-                if canal != "whatsapp":
-                    extra = EXTRA_SOCIAL[reglas.trato(empresa)].format(canal=reglas.NOMBRES_CANAL[canal])
-                    respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra)
-                else:
-                    # v3.6: en WhatsApp siempre hay herramientas de venta (pedir cita, botones, imagen de
-                    # precios). Con la agenda activa, la cita se reserva con las de la agenda.
-                    dueno = empresa.get("dueno_nombre") or "la dueña"
-                    # v3.11: con un QR subido en Cobros (y sin agenda con adelanto), el bot lo manda a quien quiera pagar
-                    cobro = reservas.cobro(empresa)
-                    con_ubicacion = bool(empresa.get("ubicacion_boton") and avisos.con_mapa(empresa))
-                    con_qr = bool(cobro.get("qr_id")) and not usa_agenda and bool(self._url_base)
-                    # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
-                    extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
-                        + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                               datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno)
-                    herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion)
-                    respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
-                                                                   ejecutar=ejecutar, **fotos)
-            except Exception as e:
-                log.exception("Fallo el asistente de %s para %s", empresa.get("slug"), ocultar_numero(msg.numero))
-                if "credit balance" in str(e).lower():
-                    # v3.8.5: sin saldo en Anthropic el bot NO le escribe nada al cliente (ni la disculpa) y le
-                    # avisa al dueño una vez por día, con lo que se gastó y lo que sale el mes
-                    self._avisar_sin_credito(empresa, whatsapp, ahora)
-                    return SIN_CREDITO
-                else:
-                    self._almacen.registrar_evento(eid, "error", f"Claude no respondió: {e.__class__.__name__}", ahora)
-                if reglas.normalizar_texto(anterior) != reglas.normalizar_texto(RESPUESTA_ERROR):
-                    whatsapp.enviar_texto(msg.numero, RESPUESTA_ERROR)
-                    self._almacen.agregar(eid, msg.numero, "assistant", RESPUESTA_ERROR, ahora)
-                return ERROR
-
-            self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida,
-                                   getattr(respuesta, "costo", None))
-            if getattr(respuesta, "costo", None):
-                self._avisar_poco_credito(empresa, whatsapp, ahora)
-            texto, es_paciente = reglas.separar_paciente(respuesta.texto)
-            if es_paciente:
-                return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
-            texto, pide_humano = reglas.separar_marca(texto)
-            texto = reglas.cierre_redes(texto, empresa, canal)  # v3.23: siempre manda al WhatsApp del negocio
-            if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
-                # v3.8: nunca el mismo mensaje dos veces seguidas
-                log.warning("[%s] respuesta igual a la anterior para %s: no se manda", empresa.get("slug"), ocultar_numero(msg.numero))
-                return REPETIDO
-            if notas and not texto:
-                # Solo mandó botones o una imagen: queda anotado para que Claude sepa qué mostró
-                self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas), ahora)
-                self._almacen.marcar_actividad(eid, "respuesta", ahora)
-            if texto:
-                envio = whatsapp.enviar_texto(msg.numero, texto)
-                if envio:
-                    self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas + [texto]), ahora)
+    def _responder(self, empresa: dict, msg: MensajeEntrante, rafaga: dict, tarjeta: dict | None, canal: str, ahora: datetime) -> str:
+        """Contesta lo que escribió la persona. Se llama con el candado de ese chat tomado."""
+        eid = empresa["id"]
+        whatsapp = self._whatsapp_de(empresa, msg.numero, ahora)
+        usa_agenda = reservas.activo(empresa) and canal == "whatsapp"
+        # v3.10: dijo que ya es paciente o que ya habló con la dueña: aviso fijo y el bot no vuelve a escribir
+        if rafaga.get("paciente"):
+            return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
+        # v3.16: respuesta a un aviso de cita («Sí asistí», «Necesito reprogramar», «sin recordatorios»…)
+        if rafaga["tipos"] == ["text"] and canal == "whatsapp":
+            resultado = self._respuesta_a_aviso(empresa, msg, whatsapp, ahora)
+            if resultado:
+                return resultado
+        # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
+        if rafaga["tipos"] == ["text"] and not msg.anuncio:
+            fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
+            if fija:
+                fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
+                if whatsapp.enviar_texto(msg.numero, fija):
+                    self._almacen.agregar(eid, msg.numero, "assistant", fija, ahora)
                     self._almacen.marcar_actividad(eid, "respuesta", ahora)
                     self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
-                                        lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
-                else:
-                    # En Messenger e Instagram el motivo explica qué falta (revisión de la app, 24 horas, token)
-                    motivo = f": {envio.detalle}" if canal != "whatsapp" and envio.detalle else ""
-                    self._almacen.registrar_evento(eid, "error", f"Meta no aceptó la respuesta (código {envio.codigo}){motivo}.", ahora)
-            if enviar_qr and self._url_base:
-                qr = reservas.cobro(empresa)["qr_id"]
-                envio = whatsapp.enviar_imagen(msg.numero, f"{self._url_base}/pago/{empresa['slug']}/qr?v={qr}", "QR para pagar el adelanto")
-                if not envio:
-                    self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el QR de cobro (código {envio.codigo}).", ahora)
+                                        lineas_despues=[("bot", fija[:reglas.LARGO_LINEA])])
+                return RAPIDA
+        del_video = self._ver_videos(empresa, whatsapp, msg.numero, rafaga["videos"], ahora) if rafaga["videos"] else []
+        limite = int(empresa.get("historial_limite") or 20)
+        historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
+        anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
+        imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"][-MAX_FOTOS_CLAUDE:], ahora) if rafaga["fotos"] else []
+        imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
 
-            if con_ubicacion and avisos.pide_ubicacion(msg.texto) and not any(x in " ".join([texto or "", *notas]) for x in ("https://", "[Mandaste la ubicación]")):
-                # v3.28: preguntó dónde es y la respuesta no llevaba el mapa: se manda igual
-                extra_notas = []
-                self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{msg.texto} {texto or ''}"), whatsapp, extra_notas)
-                if extra_notas:
-                    self._almacen.agregar(eid, msg.numero, "assistant", " ".join(extra_notas), ahora)
-                    notas += extra_notas
+        enviar_qr, notas, con_ubicacion = [], [], False
 
-            if pide_humano:
-                horas = float(empresa.get("pausa_horas") or 12)
-                self._pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, horas))
-                # En Messenger e Instagram va la cuenta completa (fb:… / ig:…; no es un teléfono): es lo
-                # que el admin copia para borrar los datos si esa persona lo pide (BOT-RF-20, C-20).
-                quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
-                self._almacen.registrar_evento(eid, "derivado", f"Chat {quien} pasado a {empresa.get('dueno_nombre') or 'la dueña'}.", ahora)
-                self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO.format(
-                    cliente=reglas.etiqueta_contacto(msg.numero), horas=horas), msg.numero, ahora)
-                self._notificar_paciente(empresa, tarjeta, msg.numero, "quiere hablar contigo")
-                return DERIVADO
+        def ejecutar(nombre, entrada):
+            if nombre in ventas.NOMBRES:
+                return self._herramienta_de_venta(empresa, msg.numero, nombre, entrada, whatsapp, ahora, notas)
+            r = reservas.ejecutar_herramienta(nombre, entrada, self._almacen, empresa, msg.numero, ahora, self._zona)
+            if nombre == "reservar_turno" and r.get("ok") and r.get("se_envia_qr"):
+                enviar_qr.append(True)
+            return r
 
-            return RESPONDIDO if texto or notas else VACIO
+        try:
+            fotos = {"imagenes": imagenes} if imagenes else {}
+            if canal != "whatsapp":
+                extra = EXTRA_SOCIAL[reglas.trato(empresa)].format(canal=reglas.NOMBRES_CANAL[canal])
+                respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra)
+            else:
+                # v3.6: en WhatsApp siempre hay herramientas de venta (pedir cita, botones, imagen de
+                # precios). Con la agenda activa, la cita se reserva con las de la agenda.
+                dueno = empresa.get("dueno_nombre") or "la dueña"
+                # v3.11: con un QR subido en Cobros (y sin agenda con adelanto), el bot lo manda a quien quiera pagar
+                cobro = reservas.cobro(empresa)
+                con_ubicacion = bool(empresa.get("ubicacion_boton") and avisos.con_mapa(empresa))
+                con_qr = bool(cobro.get("qr_id")) and not usa_agenda and bool(self._url_base)
+                # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
+                extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
+                    + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno)
+                herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion)
+                respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
+                                                               ejecutar=ejecutar, **fotos)
+        except Exception as e:
+            log.exception("Fallo el asistente de %s para %s", empresa.get("slug"), ocultar_numero(msg.numero))
+            if "credit balance" in str(e).lower():
+                # v3.8.5: sin saldo en Anthropic el bot NO le escribe nada al cliente (ni la disculpa) y le
+                # avisa al dueño una vez por día, con lo que se gastó y lo que sale el mes
+                self._avisar_sin_credito(empresa, whatsapp, ahora)
+                return SIN_CREDITO
+            else:
+                self._almacen.registrar_evento(eid, "error", f"Claude no respondió: {e.__class__.__name__}", ahora)
+            if reglas.normalizar_texto(anterior) != reglas.normalizar_texto(RESPUESTA_ERROR):
+                whatsapp.enviar_texto(msg.numero, RESPUESTA_ERROR)
+                self._almacen.agregar(eid, msg.numero, "assistant", RESPUESTA_ERROR, ahora)
+            return ERROR
+
+        self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), respuesta.entrada, respuesta.salida,
+                               getattr(respuesta, "costo", None))
+        if getattr(respuesta, "costo", None):
+            self._avisar_poco_credito(empresa, whatsapp, ahora)
+        texto, es_paciente = reglas.separar_paciente(respuesta.texto)
+        if es_paciente:
+            return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
+        texto, pide_humano = reglas.separar_marca(texto)
+        texto = reglas.cierre_redes(texto, empresa, canal)  # v3.23: siempre manda al WhatsApp del negocio
+        if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
+            # v3.8: nunca el mismo mensaje dos veces seguidas
+            log.warning("[%s] respuesta igual a la anterior para %s: no se manda", empresa.get("slug"), ocultar_numero(msg.numero))
+            return REPETIDO
+        if notas and not texto:
+            # Solo mandó botones o una imagen: queda anotado para que Claude sepa qué mostró
+            self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas), ahora)
+            self._almacen.marcar_actividad(eid, "respuesta", ahora)
+        if texto:
+            envio = whatsapp.enviar_texto(msg.numero, texto)
+            if envio:
+                self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas + [texto]), ahora)
+                self._almacen.marcar_actividad(eid, "respuesta", ahora)
+                self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
+                                    lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
+            else:
+                # En Messenger e Instagram el motivo explica qué falta (revisión de la app, 24 horas, token)
+                motivo = f": {envio.detalle}" if canal != "whatsapp" and envio.detalle else ""
+                self._almacen.registrar_evento(eid, "error", f"Meta no aceptó la respuesta (código {envio.codigo}){motivo}.", ahora)
+        if enviar_qr and self._url_base:
+            qr = reservas.cobro(empresa)["qr_id"]
+            envio = whatsapp.enviar_imagen(msg.numero, f"{self._url_base}/pago/{empresa['slug']}/qr?v={qr}", "QR para pagar el adelanto")
+            if not envio:
+                self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el QR de cobro (código {envio.codigo}).", ahora)
+
+        if con_ubicacion and avisos.pide_ubicacion(msg.texto) and not any(x in " ".join([texto or "", *notas]) for x in ("https://", "[Mandaste la ubicación]")):
+            # v3.28: preguntó dónde es y la respuesta no llevaba el mapa: se manda igual
+            extra_notas = []
+            self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{msg.texto} {texto or ''}"), whatsapp, extra_notas)
+            if extra_notas:
+                self._almacen.agregar(eid, msg.numero, "assistant", " ".join(extra_notas), ahora)
+                notas += extra_notas
+
+        if pide_humano:
+            horas = float(empresa.get("pausa_horas") or 12)
+            self._pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, horas))
+            # En Messenger e Instagram va la cuenta completa (fb:… / ig:…; no es un teléfono): es lo
+            # que el admin copia para borrar los datos si esa persona lo pide (BOT-RF-20, C-20).
+            quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
+            self._almacen.registrar_evento(eid, "derivado", f"Chat {quien} pasado a {empresa.get('dueno_nombre') or 'la dueña'}.", ahora)
+            self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO.format(
+                cliente=reglas.etiqueta_contacto(msg.numero), horas=horas), msg.numero, ahora)
+            self._notificar_paciente(empresa, tarjeta, msg.numero, "quiere hablar contigo")
+            return DERIVADO
+
+        return RESPONDIDO if texto or notas else VACIO
 
     def _pausar(self, eid: int, numero: str, hasta: datetime) -> None:
         """Pausa el chat hasta `hasta`, sin acortar una pausa más larga (v3.10: la de un paciente es para siempre)."""
@@ -455,8 +478,10 @@ class Servicios:
 
     def simulador(self, capturador) -> "Servicios":
         """v3.9.1: la misma atención del bot, pero lo que «manda» queda en `capturador` (para probar desde el panel)."""
-        return Servicios(self._almacen, lambda e: capturador, self._asistente, self._zona, self._url_base,
-                         fabrica_clasificador=self._clasificador, fabrica_economica=self._economica, firmar=self._firmar)
+        copia = Servicios(self._almacen, lambda e: capturador, self._asistente, self._zona, self._url_base,
+                          fabrica_clasificador=self._clasificador, fabrica_economica=self._economica, firmar=self._firmar)
+        copia._puede_descansar = False
+        return copia
 
     def resumen_gasto(self, empresa: dict, ahora: datetime) -> dict:
         """Crédito y gasto de la empresa (lo mismo que muestra el panel)."""
@@ -1302,6 +1327,8 @@ class Servicios:
         self._anotar_aprendizaje(empresa, eco, ahora)
         with self._lock_de(eid, eco.cliente):
             self._cerrar_encuesta(empresa, eco.cliente, ahora)
+            if empresa.get("descansar"):
+                self.olvidar_espera(eid, eco.cliente, ahora)
             ya_pausado = reglas.esta_pausado(self._almacen.pausado_hasta(eid, eco.cliente), ahora)
             texto = eco.texto or f"[{quien} mandó {'una foto' if eco.tipo == 'image' else 'un mensaje'} desde el WhatsApp Business]"
             self._almacen.agregar(eid, eco.cliente, "assistant", texto, ahora)
@@ -1513,6 +1540,177 @@ class Servicios:
                 break  # sin crédito o sin conexión: se reintenta en la próxima vuelta
         return hechas
 
+    # ------------------------------------------------------------------ descanso si Meta no entrega (v3.34)
+    # Orden de los candados: primero el del chat y después el del descanso; nunca al revés.
+    def _whatsapp_de(self, empresa: dict, numero: str, ahora: datetime):
+        """El WhatsApp de la empresa; si puede descansar, además recuerda lo que se le manda a esta persona."""
+        whatsapp = self._whatsapp(empresa)
+        if not empresa.get("descansar") or not self._puede_descansar or reglas.canal_de(numero) != "whatsapp":
+            return whatsapp
+
+        def anotar(a_quien, mandado, envio):
+            if envio.id:
+                with self._guardia:
+                    self._mandados[(empresa["id"], envio.id)] = (a_quien, mandado)
+                    while len(self._mandados) > 300:
+                        del self._mandados[next(iter(self._mandados))]
+            elif envio.codigo == descanso.SIN_PAGO:
+                self._empezar_descanso(empresa, a_quien, mandado, ahora)
+        return descanso.Anotador(whatsapp, numero, anotar)
+
+    def _guardar_descanso(self, eid: int, d: dict, ahora: datetime) -> None:
+        self._almacen.actualizar_empresa(eid, {"descanso": d}, ahora)
+
+    def _empezar_descanso(self, empresa: dict, numero: str, mandado: list, ahora: datetime) -> None:
+        """Meta no entregó esta respuesta por falta de pago: se guarda para mandarla después y el bot descansa."""
+        eid = empresa["id"]
+        with self._lock_de(eid, "descanso"):
+            d = descanso.estado(self._almacen.empresa(eid))
+            empieza, nuevo = not d["activo"], numero not in d["esperando"]
+            espera = d["esperando"].setdefault(numero, descanso.nueva())
+            espera["envios"] = [*espera["envios"], mandado]
+            if numero not in d["rechazados"]:
+                d["rechazados"].append(numero)
+            if empieza:
+                d.update(activo=True, desde=ahora.isoformat(), prueba=None)
+            self._guardar_descanso(eid, d, ahora)
+        if empieza:
+            log.warning("[%s] Meta no entrega por falta de pago: el bot descansa", empresa.get("slug"))
+            self._almacen.registrar_evento(eid, "error", "WhatsApp dejó de entregar las respuestas por falta de pago en Meta. El bot descansa "
+                                           "para no gastar en Claude, prueba solo cada rato y vuelve cuando se entreguen. Falta poner la "
+                                           f"tarjeta en {descanso.PAGOS}", ahora)
+            if self._almacen.es_nuevo(eid, f"descanso:{reglas.dia_local(ahora, self._zona)}", ahora):
+                self.notificar(None, f"{empresa.get('nombre')}: WhatsApp no entrega", "Falta el pago en Meta. El bot descansa hasta que se arregle.")
+        if nuevo:
+            self._avisar_que_espera(empresa, None, numero, ahora)
+
+    def _avisar_que_espera(self, empresa: dict, tarjeta: dict | None, numero: str, ahora: datetime) -> None:
+        self._almacen.registrar_evento(empresa["id"], "derivado", f"{reglas.etiqueta_contacto(numero)} espera respuesta y WhatsApp no la entrega "
+                                       "por falta de pago: escríbele tú desde el celular.", ahora)
+        self._notificar_paciente(empresa, tarjeta, numero, "espera respuesta")
+
+    def _dejar_en_espera(self, empresa: dict, msg: MensajeEntrante, rafaga: dict, tarjeta: dict | None, ahora: datetime) -> bool:
+        """True si el bot descansa: lo que escribió queda guardado para contestarlo después."""
+        eid = empresa["id"]
+        with self._lock_de(eid, "descanso"):
+            fresca = self._almacen.empresa(eid)
+            d = descanso.estado(fresca)
+            if not descanso.descansa(fresca) or descanso.es_libre(d, msg.numero, self._almacen.historial(eid, msg.numero)):
+                return False
+            nuevo = msg.numero not in d["esperando"]
+            d["esperando"][msg.numero] = descanso.con_mensaje(d["esperando"].get(msg.numero), msg, rafaga)
+            self._guardar_descanso(eid, d, ahora)
+        if nuevo:
+            self._avisar_que_espera(empresa, tarjeta, msg.numero, ahora)
+        return True
+
+    def _sacar_de_espera(self, eid: int, numero: str, ahora: datetime) -> dict | None:
+        with self._lock_de(eid, "descanso"):
+            d = descanso.estado(self._almacen.empresa(eid))
+            espera = d["esperando"].pop(numero, None)
+            if espera:
+                self._guardar_descanso(eid, d, ahora)
+            return espera
+
+    def olvidar_espera(self, eid: int, numero: str, ahora: datetime) -> None:
+        """Se borró el chat en el panel, o la dueña ya le escribió a mano: sale de la fila."""
+        self._sacar_de_espera(eid, numero, ahora)
+
+    def _se_le_puede_escribir(self, eid: int, numero: str, ahora: datetime) -> bool:
+        ultimo = self._almacen.ultimo_del_cliente(eid, numero)
+        return bool(ultimo) and ahora - ultimo < descanso.VENTANA
+
+    def _probar_entrega(self, eid: int, ahora: datetime) -> None:
+        """Manda un saludo fijo a alguien que espera, o da por bueno el anterior si Meta no lo rechazó."""
+        with self._lock_de(eid, "descanso"):
+            empresa = self._almacen.empresa(eid)
+            d = descanso.estado(empresa)
+            if not descanso.descansa(empresa):
+                return
+            volvio = descanso.salio(d["prueba"], ahora)
+            if not volvio:
+                if not descanso.toca_probar(d["prueba"], ahora):
+                    return
+                numero = descanso.a_quien_probar(d, lambda n: self._se_le_puede_escribir(eid, n, ahora))
+                if not numero:
+                    return
+                envio = self._whatsapp(empresa).enviar_texto(numero, descanso.SALUDO[reglas.trato(empresa)])
+                d["prueba"] = {"numero": numero, "id": envio.id, "fecha": ahora.isoformat(), "rechazada": not envio}
+                self._guardar_descanso(eid, d, ahora)
+        if volvio:
+            self._terminar_descanso(eid, ahora)
+
+    def _falla_en_descanso(self, empresa: dict, falla: FallaDeEntrega, ahora: datetime) -> bool:
+        """True si la falla era del saludo de prueba o de una respuesta que Meta no entregó por falta de pago."""
+        eid = empresa["id"]
+        with self._lock_de(eid, "descanso"):
+            d = descanso.estado(self._almacen.empresa(eid))
+            if d["prueba"] and d["prueba"]["id"] == falla.id:
+                d["prueba"]["rechazada"] = True
+                self._guardar_descanso(eid, d, ahora)
+                return True
+        if falla.codigo != descanso.SIN_PAGO:
+            return False
+        with self._guardia:
+            numero, mandado = self._mandados.pop((eid, falla.id), (None, None))
+        if not numero:
+            return False  # una plantilla o un aviso al equipo: se cobran siempre, no dicen nada de las respuestas
+        self._empezar_descanso(empresa, numero, mandado, ahora)
+        return True
+
+    def registrar_entrega(self, empresa: dict, mensaje_id: str, ahora: datetime) -> None:
+        """Meta avisó que un mensaje llegó: si era el saludo de prueba, el bot vuelve."""
+        d = descanso.estado(empresa)
+        if d["activo"] and d["prueba"] and d["prueba"]["id"] == mensaje_id:
+            self._terminar_descanso(empresa["id"], ahora)
+
+    def _terminar_descanso(self, eid: int, ahora: datetime) -> None:
+        with self._lock_de(eid, "descanso"):
+            d = descanso.estado(self._almacen.empresa(eid))
+            if not d["activo"]:
+                return
+            d.update(activo=False, prueba=None, rechazados=[])
+            self._guardar_descanso(eid, d, ahora)
+        self._almacen.registrar_evento(eid, "aviso", "WhatsApp volvió a entregar: el bot terminó el descanso y contesta a "
+                                       f"{len(d['esperando'])} persona(s) que esperaban.", ahora)
+        self._ponerse_al_dia(eid, ahora)
+
+    def revisar_descanso(self, empresa: dict, ahora: datetime) -> bool:
+        """Lo corre la tarea de fondo. Devuelve si el bot sigue descansando."""
+        eid = empresa["id"]
+        if descanso.descansa(empresa):
+            self._probar_entrega(eid, ahora)
+        elif descanso.estado(empresa)["esperando"]:  # se cortó a medias (por ejemplo, un reinicio)
+            self._ponerse_al_dia(eid, ahora)
+        return descanso.descansa(self._almacen.empresa(eid))
+
+    def _repetir_envios(self, empresa: dict, numero: str, espera: dict, ahora: datetime) -> None:
+        """Lo que Claude ya había contestado y no llegó sale tal cual, sin volver a gastar."""
+        whatsapp = self._whatsapp_de(empresa, numero, ahora)
+        for metodo, args, opciones in espera["envios"]:
+            getattr(whatsapp, metodo)(numero, *args, **opciones)
+
+    def _ponerse_al_dia(self, eid: int, ahora: datetime) -> None:
+        """Contesta, uno por uno, a los que quedaron esperando. Si Meta vuelve a rechazar, los demás siguen en la fila."""
+        for numero in list(descanso.estado(self._almacen.empresa(eid))["esperando"]):
+            with self._lock_de(eid, numero):
+                empresa = self._almacen.empresa(eid)
+                if descanso.descansa(empresa) or empresa.get("estado") not in ("activa", "revision"):
+                    return
+                espera = self._sacar_de_espera(eid, numero, ahora)
+                if not espera:
+                    continue  # ya se le contestó
+                if not self._se_le_puede_escribir(eid, numero, ahora):
+                    self._almacen.registrar_evento(eid, "derivado", f"{reglas.etiqueta_contacto(numero)} quedó sin respuesta y ya pasaron 24 horas: "
+                                                   "escríbele tú desde el celular.", ahora)
+                    continue
+                try:
+                    self._repetir_envios(empresa, numero, espera, ahora)
+                    if espera["msg"] and not reglas.esta_pausado(self._almacen.pausado_hasta(eid, numero), ahora):
+                        self._responder(empresa, MensajeEntrante(**espera["msg"]), espera, self._almacen.contacto_por_numero(eid, numero), "whatsapp", ahora)
+                except Exception:
+                    log.exception("[%s] no se pudo contestar a %s al volver del descanso", empresa.get("slug"), ocultar_numero(numero))
+
     def registrar_falla(self, empresa: dict, falla: FallaDeEntrega, ahora: datetime) -> str:
         """Meta avisó que no pudo entregar un mensaje del bot: queda en la Actividad con el motivo.
 
@@ -1524,5 +1722,7 @@ class Servicios:
             return DUPLICADO
         if self._rescatar_aviso(empresa, falla, ahora):
             return AVISO_RESCATADO
+        if empresa.get("descansar") and self._falla_en_descanso(empresa, falla, ahora):
+            return DESCANSO
         self._almacen.registrar_evento(eid, "error", reglas.texto_de_falla(falla), ahora)
         return FALLA_REGISTRADA
