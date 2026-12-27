@@ -7,14 +7,18 @@ del panel de administración).
 from datetime import date, timedelta
 from functools import wraps
 
-from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template, request, session,
+from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, session,
                    url_for)
 
 from . import agenda as A
 from . import clientes as K
-from . import reglas
+from . import empresas as E
+from . import pendientes as P
+from . import reglas, tablero
+from . import solicitudes as S
 from .formato import telefono
 from .app import ctx
+from .notificaciones import leer_suscripcion
 from .seguridad import Limitador, exigir_csrf, ip_cliente, token_csrf
 
 negocio = Blueprint("negocio", __name__, url_prefix="/negocio")
@@ -90,7 +94,7 @@ def entrar():
                 if usuario["debe_cambiar"]:
                     return redirect(url_for(".clave"))
                 siguiente = request.args.get("siguiente", "")
-                return redirect(siguiente if siguiente.startswith("/negocio") else url_for(".semana"))
+                return redirect(siguiente if siguiente.startswith("/negocio") else _portada(c.almacen.empresa(usuario["empresa_id"])))
             limitador().fallo(ip)
             error = "Usuario o contraseña incorrectos."
     return render_template("negocio/acceso.html", modo="entrar", error=error, errores={}), (401 if error else 200)
@@ -117,10 +121,15 @@ def clave():
 
 
 # ------------------------------------------------------------------ agenda
+def _portada(empresa: dict) -> str:
+    """Lo primero que se ve al entrar: «Hoy» si está activado, y si no la agenda."""
+    return url_for(".hoy" if P.config(empresa)["activo"] else ".semana")
+
+
 @negocio.get("/")
 @requiere_usuario
 def inicio():
-    return redirect(url_for(".semana"))
+    return redirect(_portada(g.empresa))
 
 
 @negocio.get("/semana")
@@ -156,6 +165,115 @@ def mes():
     siguiente = date(anio + (m == 12), m % 12 + 1, 1)
     return render_template("negocio/mes.html", semanas=semanas, por_dia=por_dia, anio=anio, mes=m, hoy=hoy,
                            anterior=anterior, siguiente=siguiente)
+
+
+# ------------------------------------------------------------------ hoy, solicitudes y crédito (v3.26)
+def _solo_si_activo() -> None:
+    if not P.config(g.empresa)["activo"]:
+        abort(404)
+
+
+@negocio.get("/hoy")
+@requiere_usuario
+def hoy():
+    _solo_si_activo()
+    c = ctx()
+    p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
+    abiertas = [s for s in c.almacen.solicitudes(g.empresa["id"], 50) if s["estado"] in S.ABIERTAS]
+    return render_template("negocio/hoy.html", p=p, dia=_hoy(), sin_escribir=[i for i in p["escribir"] if not i["escrito"]],
+                           escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas),
+                           clave_push=c.notificador.clave_publica)
+
+
+@negocio.route("/solicitudes", methods=["GET", "POST"])
+@requiere_usuario
+def solicitudes():
+    """Lo que el negocio le pide a quien administra el bot. Pedir no cambia nada solo."""
+    _solo_si_activo()
+    c = ctx()
+    error, texto = None, ""
+    if request.method == "POST":
+        texto = S.limpiar(request.form.get("texto", ""))
+        if len(texto) < 5:
+            error = "Escribe qué necesitas."
+        else:
+            s = c.servicios.crear_solicitud(g.empresa, g.usuario["nombre"], texto, request.form.get("urgente") == "1", "panel", c.ahora())
+            flash(f"Enviada: es tu solicitud n.º {s['id']}. Aquí ves cuándo está lista.", "ok")
+            return redirect(url_for(".solicitudes"))
+    return render_template("negocio/solicitudes.html", solicitudes=c.almacen.solicitudes(g.empresa["id"], 50), estados=S.ESTADOS,
+                           error=error, texto=texto, maximo=S.LARGO_MAXIMO)
+
+
+@negocio.post("/notificaciones")
+@requiere_usuario
+def notificaciones():
+    """Guarda (o quita) este celular para recibir los avisos del negocio."""
+    c = ctx()
+    datos = request.get_json(silent=True) or {}
+    suscripcion = leer_suscripcion(datos.get("suscripcion") if isinstance(datos, dict) else None)
+    if not suscripcion:
+        return jsonify(error="El navegador mandó una suscripción que no se reconoce."), 400
+    if not datos.get("activa"):
+        c.almacen.borrar_suscripcion(suscripcion["endpoint"])
+        return jsonify(ok=True)
+    c.almacen.guardar_suscripcion(g.empresa["id"], g.usuario["id"], suscripcion["endpoint"], suscripcion, c.ahora())
+    c.ejecutar(c.notificador.enviar, suscripcion, "Notificaciones activadas", "Aquí te avisamos cuando un paciente te necesite.", P.ENLACE)
+    return jsonify(ok=True)
+
+
+@negocio.get("/credito")
+@requiere_usuario
+def credito():
+    """Cuánto saldo de Claude queda, para cuántos días, y qué inteligencia usa el bot."""
+    c = ctx()
+    r = tablero.resumen(g.empresa, c.almacen, c.ahora(), _zona())
+    cr, dias = r["credito"], {}
+    if cr["estado"] in ("ok", "poco"):
+        uso = c.almacen.uso(g.empresa["id"], _hoy() - timedelta(days=7))
+        actual = g.empresa.get("modelo") or reglas.MODELO_POR_DEFECTO
+        dias = {m: cr["dias"] if m == actual else reglas.dias_con_modelo(cr["restante"], uso, _hoy(), m) for m, _, _ in reglas.MODELOS}
+    return render_template("negocio/credito.html", r=r, cr=cr, dias=dias, modelo=g.empresa.get("modelo") or reglas.MODELO_POR_DEFECTO)
+
+
+def _solo_dueno() -> bool:
+    if g.usuario["rol"] == "dueno":
+        return True
+    flash("Esto lo cambia la dueña o el dueño.", "error")
+    return False
+
+
+@negocio.post("/credito/saldo")
+@requiere_usuario
+def guardar_saldo():
+    c = ctx()
+    if not _solo_dueno():
+        return redirect(url_for(".credito"))
+    valor = request.form.get("saldo_usd", "").strip().replace(",", ".")
+    errores = reglas.errores_de_formato({"saldo_usd": valor})
+    if errores or not valor:
+        flash(errores.get("saldo_usd", "Escribe cuántos dólares tiene la cuenta."), "error")
+    else:
+        c.almacen.actualizar_empresa(g.empresa["id"], {"saldo_usd": float(valor), "saldo_desde": _hoy().isoformat()}, c.ahora())
+        c.almacen.registrar_evento(g.empresa["id"], "saldo", f"{g.usuario['nombre']} actualizó el saldo a USD {float(valor):.2f}.", c.ahora())
+        flash("Saldo guardado. La cuenta de días empieza de nuevo desde hoy.", "ok")
+    return redirect(url_for(".credito"))
+
+
+@negocio.post("/credito/modelo")
+@requiere_usuario
+def guardar_modelo():
+    c = ctx()
+    if not _solo_dueno():
+        return redirect(url_for(".credito"))
+    nombres = {clave: nombre for clave, nombre, _ in reglas.MODELOS}
+    modelo = request.form.get("modelo", "")
+    if modelo not in nombres:
+        flash("Elige una de las opciones.", "error")
+    elif modelo != g.empresa.get("modelo"):
+        c.almacen.actualizar_empresa(g.empresa["id"], {"modelo": modelo, **E.precios_por_modelo(g.empresa, {"modelo": modelo})}, c.ahora())
+        c.almacen.registrar_evento(g.empresa["id"], "modelo", f"{g.usuario['nombre']} cambió la inteligencia del bot a {nombres[modelo]}.", c.ahora())
+        flash(f"Listo: desde el próximo mensaje el bot responde con {nombres[modelo]}.", "ok")
+    return redirect(url_for(".credito"))
 
 
 # ------------------------------------------------------------------ citas
@@ -327,7 +445,7 @@ def pedido_listo(cid):
     ctx().almacen.actualizar_contacto(g.empresa["id"], cid, {"pedido": ""})
     flash(f"Pedido de {K.nombre_de(actual) or telefono(actual['numero'])} marcado como atendido.", "ok")
     destino = request.form.get("volver") or ""
-    return redirect(destino if destino.startswith("/negocio/clientes") else url_for(".clientes", etapa="pedidos"))
+    return redirect(destino if destino.startswith(("/negocio/clientes", "/negocio/hoy")) else url_for(".clientes", etapa="pedidos"))
 
 
 @negocio.post("/clientes/<int:cid>/etapa")

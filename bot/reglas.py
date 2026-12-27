@@ -29,8 +29,7 @@ PRECIOS = {
 MODELOS = (
     ("claude-sonnet-5-5", "Claude Sonnet 5.5", "Recomendado: entiende bien el contexto y responde rápido."),
     ("claude-haiku-5-5", "Claude Haiku 5.5", "El más económico (unas 20 veces menos que Sonnet); piensa antes de responder en los mensajes difíciles."),
-    ("claude-opus-5-5", "Claude Opus 5.5", "El más inteligente; cuesta el doble que Sonnet y tarda un poco más."),
-)
+)  # v3.26: Opus ya no se ofrece (Hugo, 27/12/2026: «jamás va a ser necesario»); quien ya lo tenga lo sigue usando
 
 
 def costo_cada_100(modelo: str, entrada: int = 8000, salida: int = 150) -> float | None:
@@ -663,6 +662,17 @@ def costo_llamada(modelo: str, entrada: int, salida: int, cache_escrita: int = 0
         return None
     pe, ps = PRECIOS[modelo]
     return (entrada * pe + cache_escrita * pe * (2 if cache_1h else 1.25) + cache_leida * pe * 0.1 + salida * ps) / 1_000_000
+
+
+def dias_con_modelo(restante: float, uso: list[dict], hoy: date, modelo: str, ventana: int = 7) -> int | None:
+    """v3.26: para cuántos días alcanzaría el saldo con otro modelo y el mismo movimiento (aproximado).
+    None si no hay uso en la ventana o el modelo no está en la tabla de precios."""
+    recientes = [u for u in uso if hoy - timedelta(days=ventana) < u["dia"] <= hoy and (u["entrada"] or u["salida"])]
+    if not recientes or modelo not in PRECIOS:
+        return None
+    dias = (hoy - min(u["dia"] for u in recientes)).days + 1
+    diario = sum(costo_usd(int(u["entrada"]), int(u["salida"]), *PRECIOS[modelo]) for u in recientes) / dias
+    return int(restante / diario) if diario > 0 else None
 
 
 def serie_diaria(uso: list[dict], hoy: date, dias: int, precio_entrada: float, precio_salida: float) -> list[dict]:

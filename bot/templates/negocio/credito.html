@@ -1,0 +1,60 @@
+{% extends "negocio/_base.html" %}
+{% from "_macros.html" import medidor %}
+{% block titulo %}Crédito · {{ g.empresa.nombre }}{% endblock %}
+{% block contenido %}
+<h1>Crédito del bot</h1>
+<section class="tanque" aria-label="Crédito que queda">
+  {% if cr.estado in ('ok', 'poco') %}
+    {% set d = cr.dias | duracion %}<div class="cifra">{{ d[0] }} <small>{{ d[1] }}</small></div>
+    <p>Te quedan unos <strong>{{ cr.restante | dinero }}</strong>. El bot gasta cerca de {{ cr.gasto_diario | dinero }} por día, {{ cr.gasto_mensual | dinero }} al mes{% if cr.dias < 365 %}, y alcanza hasta el {{ cr.hasta | fecha_anio }}{% endif %}.</p>
+    {% if cr.estado == 'poco' %}<p><strong>Carga saldo pronto:</strong> cuando se termina, el bot deja de responder.</p>{% endif %}
+  {% elif cr.estado == 'agotado' %}
+    <div class="cifra">0 <small>días</small></div>
+    <p>Según lo contado, el saldo se terminó. Sin saldo el bot no responde.</p>
+  {% elif cr.estado == 'sin_uso' %}
+    <div class="cifra">{{ cr.restante | dinero }}</div>
+    <p>Todavía no hay uso para calcular cuántos días alcanza.</p>
+  {% else %}
+    <div class="cifra">—</div>
+    <p>Falta escribir cuánto saldo tiene la cuenta de Claude. Con eso calculamos los días.</p>
+  {% endif %}
+  {% if cr.estado != 'sin_saldo' %}
+  {{ medidor(cr.porcentaje) }}
+  <dl class="datos-credito">
+    <div><dt>Hoy</dt><dd>{{ r.hoy.llamadas }} respuesta{{ '' if r.hoy.llamadas == 1 else 's' }}</dd></div>
+    <div><dt>Tokens de hoy</dt><dd>{{ r.hoy.tokens | tokens }}</dd></div>
+    <div><dt>Gastado hoy</dt><dd>{{ r.hoy.costo | dinero }}</dd></div>
+    <div><dt>Desde el {{ r.saldo_desde | fecha }}</dt><dd>{{ cr.gastado | dinero }}</dd></div>
+  </dl>
+  {% endif %}
+</section>
+<p class="suave chico">Es un cálculo con lo que gastó el bot en los últimos 7 días. El saldo exacto está en platform.claude.com.</p>
+
+{% if g.usuario.rol == 'dueno' %}
+<section class="seccion" aria-labelledby="t-saldo">
+  <h2 id="t-saldo">Cargué saldo</h2>
+  <form method="post" action="{{ url_for('negocio.guardar_saldo') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <div class="campo"><label for="saldo">Dólares que muestra tu cuenta ahora<span class="ayuda">Lo ves arriba a la derecha en platform.claude.com.</span></label>
+      <input id="saldo" name="saldo_usd" type="number" min="0" step="0.01" inputmode="decimal" required></div>
+    <button class="boton" type="submit">Guardar saldo</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="seccion" aria-labelledby="t-modelo">
+  <h2 id="t-modelo">Inteligencia del bot</h2>
+  <form method="post" action="{{ url_for('negocio.guardar_modelo') }}">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <div class="opciones opciones-modelo">
+      {% for clave, nombre, detalle in modelos %}
+      <label><input type="radio" name="modelo" value="{{ clave }}" {% if modelo == clave %}checked{% endif %} {% if g.usuario.rol != 'dueno' %}disabled{% endif %}>
+        <span><strong>{{ nombre }}</strong>. {{ detalle }}{% if dias.get(clave) is not none and clave in dias %} {% set d = dias[clave] | duracion %}<br><span class="suave chico">Con tu saldo alcanza para {{ 'cerca de ' if modelo != clave }}{{ d[0] }} {{ d[1] }}.</span>{% endif %}</span></label>
+      {% endfor %}
+      {% if modelo not in modelos | map(attribute=0) | list %}<label><input type="radio" name="modelo" value="{{ modelo }}" checked disabled> {{ modelo }} (el que usa ahora)</label>{% endif %}
+    </div>
+    {% if g.usuario.rol == 'dueno' %}<div class="acciones"><button class="boton principal" type="submit">Usar esta</button></div>
+    <p class="suave chico">Puedes cambiarla cuando quieras. Sonnet entiende mejor las conversaciones con pacientes; Haiku sirve para gastar menos.</p>{% else %}<p class="suave chico">La cambia la dueña o el dueño.</p>{% endif %}
+  </form>
+</section>
+{% endblock %}

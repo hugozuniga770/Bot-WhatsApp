@@ -49,3 +49,12 @@
   {% if errores.get(nombre) %}<p class="error-campo">{{ errores[nombre] }}</p>{% endif %}
 </div>
 {%- endmacro %}
+
+{% macro notificaciones(clave, guardar, csrf, para_que) -%}
+<div class="caja" data-notificaciones data-clave="{{ clave }}" data-guardar="{{ guardar }}" data-csrf="{{ csrf }}">
+  <p><strong>Notificaciones en este celular</strong><br><span class="suave">{{ para_que }}</span></p>
+  <button class="boton principal" type="button" data-activar>Activar notificaciones</button>
+  <button class="boton texto" type="button" data-quitar hidden>Dejar de recibir</button>
+  <p class="chico" data-estado role="status"></p>
+</div>
+{%- endmacro %}

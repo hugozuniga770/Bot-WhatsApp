@@ -4,6 +4,7 @@ Las dependencias externas (almacen, Meta, Claude, verificaciones, reloj) se
 pueden reemplazar al crear la app: asi los tests no tocan la red.
 """
 import hmac
+import json
 import logging
 import os
 import threading
@@ -37,7 +38,7 @@ class Contexto:
     reloj: object
     conector: object = None  # v3.3: conexión guiada de Messenger e Instagram
     registro: object = None  # v3.4: coexistencia del número del WhatsApp Business
-
+    notificador: object = None  # v3.26: notificaciones del panel en el celular
 
     def ahora(self) -> datetime:
         return self.reloj()
@@ -259,6 +260,29 @@ def salud_base():
     return {"ok": True}, 200
 
 
+@webhook.get("/sw.js")
+def trabajador():
+    """Lo que recibe las notificaciones en el celular. Va en la raíz para que sirva en /negocio y en /panel."""
+    respuesta = current_app.send_static_file("sw.js")
+    respuesta.headers["Cache-Control"] = "no-cache"
+    return respuesta
+
+
+@webhook.get("/app-<cual>.webmanifest")
+def manifiesto(cual):
+    """Para agregar el panel a la pantalla de inicio como una app (en iPhone hace falta para las notificaciones)."""
+    inicios = {"negocio": ("Mi agenda", "/negocio/"), "panel": ("Bots", "/panel/")}
+    if cual not in inicios:
+        abort(404)
+    nombre, inicio = inicios[cual]
+    return current_app.response_class(json.dumps({
+        "name": nombre, "short_name": nombre, "id": inicio, "start_url": inicio, "scope": "/", "lang": "es", "display": "standalone",
+        "background_color": "#EEF1EC", "theme_color": "#17302B",
+        "icons": [{"src": url_for("static", filename=f"icono-{lado}.png"), "sizes": f"{lado}x{lado}", "type": "image/png",
+                   "purpose": "any maskable"} for lado in (192, 512)],
+    }, ensure_ascii=False), mimetype="application/manifest+json")
+
+
 CONTACTO_PROVEEDOR = "59169246105"
 
 
@@ -337,6 +361,11 @@ def _una_vuelta(contexto, vigilante) -> None:
         except Exception:
             log.exception("Error al mandar avisos de cita")
         try:
+            if (empresa.get("recordatorios") or {}).get("activo"):
+                contexto.servicios.enviar_recordatorios(empresa, ahora)
+        except Exception:
+            log.exception("Error al mandar los recordatorios a la dueña")
+        try:
             if empresa.get("anthropic_key_cif"):
                 contexto.servicios.clasificar_pendientes(empresa, ahora)
                 contexto.servicios.aprender(empresa, ahora)  # v3.7
@@ -349,7 +378,7 @@ def _una_vuelta(contexto, vigilante) -> None:
 
 
 def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecutar=None, reloj=None, tareas=None,
-              conector=None, registro=None):
+              conector=None, registro=None, notificador=None):
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     config_venia_del_entorno = config is None
     if config is None:
@@ -361,6 +390,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
     from .canales import Conector, Mensajeria, Messenger, config_de
     from .coexistencia import Registro
     from .manual import componer
+    from .notificaciones import Notificador
     from .servicios import ESPERA_RAFAGA, Servicios
     from .verificaciones import Verificador
     from .whatsapp import WhatsApp
@@ -368,6 +398,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
 
     cifrador = Cifrador(config.clave_maestra)
     almacen = almacen or crear_almacen(config)
+    notificador = notificador or Notificador(config.secret_key, config.url_publica or "https://bots-whatsapp.invalid")
     if servicios is None:
         def fabrica_whatsapp(empresa):
             # v3.3: devuelve una Mensajeria que manda cada mensaje por su canal (WhatsApp,
@@ -400,7 +431,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
         servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica,
                               fabrica_clasificador=fabrica_clasificador, fabrica_economica=fabrica_economica,
                               firmar=lambda texto: firma_de(config.secret_key, texto),
-                              espera_rafaga=ESPERA_RAFAGA)
+                              espera_rafaga=ESPERA_RAFAGA, notificador=notificador)
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
@@ -419,6 +450,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
         reloj=reloj or (lambda: datetime.now(timezone.utc)),
         conector=conector or Conector(config.graph_version),
         registro=registro or Registro(config.graph_version),
+        notificador=notificador,
     )
 
     from .panel import panel

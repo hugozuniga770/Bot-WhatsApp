@@ -2,7 +2,8 @@
 {% from "_macros.html" import etiqueta_estado, medidor, SALUD %}
 {% block titulo %}Empresas · Bots de WhatsApp{% endblock %}
 {% block contenido %}
-<h1>Empresas</h1>
+<div class="cabecera-agenda"><h1>Empresas</h1>
+  <a class="boton" href="{{ url_for('panel.solicitudes') }}">Solicitudes{% if solicitudes_abiertas %} <span class="contador">{{ solicitudes_abiertas }}</span>{% endif %}</a></div>
 
 {% if resumenes %}
 <ul class="empresas">

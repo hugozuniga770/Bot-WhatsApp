@@ -1,0 +1,174 @@
+"""v3.26: lo que la dueña tiene pendiente con sus pacientes, y los recordatorios que le llegan solos
+(pedido de Hugo del 27/12/2026: «tienes un paciente nuevo», «tienes que escribirle», «mañana tiene una
+cita pero está por confirmar»).
+
+- **Pantalla «Hoy»** (BOT-RF-90): quién espera respuesta, qué citas faltan confirmar, qué pagos revisar.
+- **Recordatorios** (BOT-RF-91): apenas alguien pide cita; una vez más si pasó una hora (se puede cambiar)
+  y nadie le escribió; a la mañana, el día de hoy; a la noche, el día de mañana.
+
+Nunca se nombra el motivo de la consulta: el aviso se ve con el celular bloqueado.
+"""
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+
+from . import avisos, clientes, reglas
+from .formato import telefono
+
+CONFIG_POR_DEFECTO = {
+    "activo": False,     # la pantalla «Hoy», las solicitudes y los recordatorios
+    "whatsapp": False,   # además de la notificación del panel, mandarlos por WhatsApp (Meta los cobra)
+    "numero": "",        # a qué WhatsApp (vacío: el personal de la dueña)
+    "minutos": 60,       # cuánto puede esperar un paciente antes del recordatorio
+}
+DIAS_PEDIDO = 7          # en la pantalla; los más viejos siguen en Clientes → Pidieron cita
+DIAS_SIN_RESPUESTA = 3
+VIGENCIA_RECORDATORIO = timedelta(hours=24)  # más viejo que esto, no se recuerda uno por uno: va en el resumen
+HORARIO = (time(8, 0), time(21, 0))
+MANANA = (time(8, 0), time(11, 0))   # cuándo sale el resumen de hoy
+NOCHE = (time(19, 0), time(21, 30))  # y el de mañana
+MAXIMO_NOMBRES = 4
+MAXIMO_CITAS = 8
+VIVAS = ("por_confirmar", "pendiente_pago", "por_revisar", "confirmada")
+ENLACE = "/negocio/hoy"
+
+
+def config(empresa: dict) -> dict:
+    return {**CONFIG_POR_DEFECTO, **(empresa.get("recordatorios") or {})}
+
+
+def numero_de_la_duena(empresa: dict) -> str:
+    return config(empresa)["numero"] or empresa.get("dueno_numero") or ""
+
+
+def _nombre(tarjeta: dict) -> str:
+    return clientes.nombre_de(tarjeta) or telefono(tarjeta["numero"])
+
+
+def _ya_le_escribio(tarjeta: dict) -> bool:
+    """La última respuesta que recibió el paciente fue de la dueña (a mano) y no del bot."""
+    ultimos = [tarjeta["ultimo_de"]] + [de for de, _ in reversed(tarjeta.get("extracto") or [])]
+    return next((de for de in ultimos if de in ("negocio", "bot")), "") == "negocio"
+
+
+def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
+    """{«escribir»: a quién escribirle, «confirmar»: citas por confirmar, «pagos»: comprobantes, «citas»: las de hoy}."""
+    eid = empresa["id"]
+    hoy = reglas.dia_local(ahora, zona)
+    desde, _ = reglas.rango_del_dia(hoy, zona)
+    _, hasta = reglas.rango_del_dia(hoy + timedelta(days=DIAS_PEDIDO), zona)
+    citas = almacen.citas(eid, desde, hasta)
+    pausas = almacen.pausas_activas(eid, ahora)
+    ignorados = reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
+    por_confirmar = [c for c in citas if c["estado"] == "por_confirmar" and c["fin"] > ahora]
+
+    escribir = []
+    for t in almacen.contactos(eid):
+        if t["numero"] in ignorados or (t.get("etapa_manual") and t.get("etapa") in clientes.ETAPAS_SIN_BOT):
+            continue
+        base = {"id": t["id"], "numero": t["numero"], "nombre": _nombre(t), "es_telefono": reglas.canal_de(t["numero"]) == "whatsapp"}
+        if t.get("pedido") and t.get("pedido_fecha") and ahora - t["pedido_fecha"] <= timedelta(days=DIAS_PEDIDO):
+            cita = next((c for c in por_confirmar if c.get("paciente_telefono") == t["numero"]), None)
+            escribir.append({**base, "tipo": "pedido", "desde": t["pedido_fecha"], "escrito": _ya_le_escribio(t),
+                             "pedido": t["pedido"], "cita": cita})
+        elif t["numero"] in pausas and t["ultimo_de"] in ("bot", "cliente") and t.get("ultimo_contacto") \
+                and ahora - t["ultimo_contacto"] <= timedelta(days=DIAS_SIN_RESPUESTA):
+            # El bot le pasó el chat (y se calló), o ella respondió y el paciente volvió a escribir
+            escribir.append({**base, "tipo": "espera", "desde": t["ultimo_contacto"], "escrito": _ya_le_escribio(t),
+                             "pedido": "", "cita": None})
+    con_pedido = {i["cita"]["id"] for i in escribir if i["cita"]}
+    escribir.sort(key=lambda x: (x["escrito"], x["desde"]))
+    return {
+        "escribir": escribir,
+        "confirmar": [c for c in por_confirmar if c["id"] not in con_pedido],
+        "pagos": [c for c in citas if c["estado"] == "por_revisar"],
+        "citas": [c for c in citas if reglas.dia_local(c["inicio"], zona) == hoy and c["estado"] in VIVAS],
+    }
+
+
+# ------------------------------------------------------------------ textos
+def _juntar(partes: list[str], maximo: int = MAXIMO_NOMBRES) -> str:
+    """«Ana, Luis y Eva», o «Ana, Luis, Eva, Sol y 3 más»."""
+    if len(partes) > maximo:
+        return f"{', '.join(partes[:maximo])} y {len(partes) - maximo} más"
+    return partes[0] if len(partes) == 1 else f"{', '.join(partes[:-1])} y {partes[-1]}"
+
+
+def _hora(cita: dict, zona: str) -> str:
+    return f"{avisos._local(cita['inicio'], zona):%H:%M}"
+
+
+def _citas(n: int) -> str:
+    return "1 cita" if n == 1 else f"{n} citas"
+
+
+def texto_paciente_nuevo(nombre: str, preferencia: str, sede: str, nuevo: bool) -> tuple[str, str]:
+    cuando = f" Prefiere: {preferencia}." if preferencia else ""
+    return (f"{'Paciente nuevo' if nuevo else 'Pedido de cita'}: {nombre}",
+            f"Pidió una cita{' en ' + sede if sede else ''}.{cuando} Escríbele o llama lo antes posible para confirmar.")
+
+
+def texto_sin_escribir(items: list[dict], ahora: datetime) -> tuple[str, str]:
+    if len(items) == 1:
+        i = items[0]
+        que = "pidió una cita" if i["tipo"] == "pedido" else "pidió hablar contigo"
+        return f"{i['nombre']} espera tu respuesta", f"{que[:1].upper()}{que[1:]} {reglas.hace(i['desde'], ahora)}. Escríbele o llama lo antes posible."
+    return f"{len(items)} pacientes esperan tu respuesta", f"Escríbeles o llama lo antes posible: {_juntar([i['nombre'] for i in items])}."
+
+
+def texto_del_dia(citas: list[dict], esperan: list[dict], zona: str) -> tuple[str, str] | None:
+    """El resumen de la mañana, o None si no hay nada que decir."""
+    if not citas and not esperan:
+        return None
+    partes = []
+    if citas:
+        partes.append(_juntar([f"{_hora(c, zona)} {c['paciente_nombre']}{' (por confirmar)' if c['estado'] == 'por_confirmar' else ''}"
+                               for c in citas], MAXIMO_CITAS) + ".")
+    if esperan:
+        partes.append(f"{'Espera' if len(esperan) == 1 else 'Esperan'} tu respuesta: {_juntar([i['nombre'] for i in esperan])}.")
+    return (f"Hoy tienes {_citas(len(citas))}" if citas else "Pendientes de hoy"), " ".join(partes)
+
+
+def texto_de_manana(citas: list[dict], zona: str) -> tuple[str, str] | None:
+    if not citas:
+        return None
+    faltan = [c for c in citas if c["estado"] == "por_confirmar"]
+    titulo = f"Mañana tienes {_citas(len(citas))}"
+    if not faltan:
+        return titulo, _juntar([f"{_hora(c, zona)} {c['paciente_nombre']}" for c in citas], MAXIMO_CITAS) + "."
+    return titulo, (f"{'Falta' if len(faltan) == 1 else 'Faltan'} confirmar: "
+                    f"{_juntar([f'''{c['paciente_nombre']} a las {_hora(c, zona)}''' for c in faltan])}. "
+                    f"{'Escríbele' if len(faltan) == 1 else 'Escríbeles'} o llama hoy.")
+
+
+# ------------------------------------------------------------------ qué recordar en esta vuelta
+def recordar(almacen, empresa: dict, ahora: datetime, zona: str) -> list[tuple[str, str]]:
+    """[(título, texto)] que tocan ahora. Cada uno sale una sola vez (queda anotado en el almacén)."""
+    cfg = config(empresa)
+    hora = avisos._local(ahora, zona).time()
+    if not cfg["activo"] or not HORARIO[0] <= hora <= NOCHE[1]:
+        return []
+    eid, hoy, salida = empresa["id"], reglas.dia_local(ahora, zona), []
+    p = lista(almacen, empresa, ahora, zona)
+    esperan = [i for i in p["escribir"] if not i["escrito"]]
+    clave = lambda i: f"recordar:{i['tipo']}:{i['id']}:{i['desde'].isoformat()}"  # noqa: E731
+
+    if MANANA[0] <= hora <= MANANA[1]:
+        citas = [c for c in p["citas"] if c["fin"] > ahora]
+        if (t := texto_del_dia(citas, esperan, zona)) and almacen.es_nuevo(eid, f"recordar:hoy:{hoy}", ahora):
+            salida.append(t)
+            for i in esperan:  # ya van en el resumen: no se repiten uno por uno en esta vuelta
+                almacen.es_nuevo(eid, clave(i), ahora)
+
+    if hora <= HORARIO[1]:
+        espera = timedelta(minutes=cfg["minutos"])
+        tarde = [i for i in esperan if espera <= ahora - i["desde"] <= VIGENCIA_RECORDATORIO and almacen.es_nuevo(eid, clave(i), ahora)]
+        if tarde:
+            salida.append(texto_sin_escribir(tarde, ahora))
+
+    if NOCHE[0] <= hora <= NOCHE[1]:
+        desde, hasta = reglas.rango_del_dia(hoy + timedelta(days=1), zona)
+        citas = [c for c in almacen.citas(eid, desde, hasta) if c["estado"] in VIVAS]
+        if (t := texto_de_manana(citas, zona)) and almacen.es_nuevo(eid, f"recordar:manana:{hoy}", ahora):
+            salida.append(t)
+    return salida

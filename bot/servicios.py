@@ -10,7 +10,8 @@ import time
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import aprendizaje, avisos, canales, clientes, coexistencia, reglas, reservas, ventas
+from . import (aprendizaje, avisos, canales, clientes, coexistencia, notificaciones, pendientes, reglas, reservas, solicitudes,
+               ventas, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 
 log = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ AVISO_SIN_CREDITO = ("⚠️ Bot de {negocio}: se acabó el crédito de Claude y
                      "Carga saldo en platform.claude.com → Facturación y actualiza el saldo en el panel.")
 AVISO_POCO_CREDITO = ("⚠️ Bot de {negocio}: le quedan unos US$ {restante:.2f} de crédito de Claude, alcanza para {dias} día(s). "
                       "Al mes sale unos US$ {mes:.2f}. Carga saldo en platform.claude.com → Facturación y actualízalo en el panel.")
+PLAZO_RESPALDO = timedelta(minutes=15)  # cuánto después puede avisar Meta que no entregó un aviso
 ESPERA_RAFAGA = (3.0, 9.0)  # segundos que espera el bot por más mensajes: solo texto / con fotos o videos
 MAX_FOTOS_CLAUDE = 3        # fotos de la ráfaga que ve Claude (las últimas)
 LADO_FOTO = 1280            # las fotos se achican a este lado máximo antes de mandarlas a Claude
@@ -59,6 +61,7 @@ AVISO = "aviso"    # v3.4: historial, contactos o aviso de la cuenta (coexistenc
 SIN_BOT = "sin_bot"  # v3.5: la tarjeta dice familia o proveedor: el bot no le responde
 EN_AGENDA = "en_agenda"  # v3.10: está guardado en los contactos del celular del negocio: el bot no le responde
 VIEJO = "viejo"          # v3.25: Meta lo entregó más de 24 horas tarde: la respuesta ya no llegaría
+SOLICITUD = "solicitud"  # v3.26: la dueña le pidió algo a quien administra el bot («Solicitud: …»)
 PACIENTE = "paciente"    # v3.10: dijo que ya es paciente: se le avisa que la dueña le escribe y el bot se calla para siempre
 
 # v3.3: en Messenger e Instagram el bot conversa, pero las reservas y los pagos siguen por WhatsApp.
@@ -124,7 +127,7 @@ class Servicios:
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
                  fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None,
-                 fabrica_economica=None):
+                 fabrica_economica=None, notificador=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
@@ -139,6 +142,10 @@ class Servicios:
         # v3.25: el último aviso de paciente mandado como texto a cada copia, por si Meta avisa después
         # que no lo entregó (código 131047) y hay que mandarlo con la plantilla aviso_para_equipo.
         self._ultimo_aviso: dict[tuple, str] = {}
+        # v3.26: notificaciones del panel, y los mensajes a la dueña o al administrador que Meta podría rechazar
+        # después (131047): qué plantilla mandar en su lugar
+        self._notificador = notificador
+        self._respaldos: dict[tuple, tuple[datetime, str, list[str]]] = {}
         self._zona = zona_horaria
         self._locks: dict[tuple, threading.Lock] = {}
         self._guardia = threading.Lock()
@@ -162,6 +169,8 @@ class Servicios:
         # v3.5: toda persona que escribe tiene su tarjeta (aunque el bot no le responda)
         tarjeta = self._anotar_entrante(empresa, msg, ahora)
         canal = reglas.canal_de(msg.numero)
+        if canal == "whatsapp" and (pedido := self._es_solicitud(empresa, msg)) is not None:
+            return self._recibir_solicitud(empresa, msg, pedido, ahora)
         if canal != "whatsapp" and not canales.canal_encendido(empresa, canal):
             return CANAL_APAGADO
         if canal == "whatsapp" and reglas.es_mensaje_viejo(msg, ahora):
@@ -357,6 +366,7 @@ class Servicios:
                 self._almacen.registrar_evento(eid, "derivado", f"Chat {quien} pasado a {empresa.get('dueno_nombre') or 'la dueña'}.", ahora)
                 self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO.format(
                     cliente=reglas.etiqueta_contacto(msg.numero), horas=horas), msg.numero, ahora)
+                self._notificar_paciente(empresa, tarjeta, msg.numero, "quiere hablar contigo")
                 return DERIVADO
 
             return RESPONDIDO if texto or notas else VACIO
@@ -392,6 +402,7 @@ class Servicios:
                                        "le responde (para que vuelva a responder, borra ese chat en el panel).", ahora)
         self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO_PACIENTE.format(
             cliente=reglas.etiqueta_contacto(msg.numero)), msg.numero, ahora)
+        self._notificar_paciente(empresa, tarjeta, msg.numero, "dice que ya es tu paciente")
         return PACIENTE
 
     def simulador(self, capturador) -> "Servicios":
@@ -429,6 +440,7 @@ class Servicios:
                 continue
             try:
                 self._ultimo_aviso[(empresa["id"], copia["numero"])] = texto
+                self._respaldos.pop((empresa["id"], copia["numero"]), None)
                 envio = whatsapp.enviar_texto(copia["numero"], avisos.texto_para_copia(copia, texto))
                 if not envio and envio.codigo == 131047 and (plantilla := avisos.plantilla_aprobada("equipo", estados)):
                     envio = self._aviso_con_plantilla(whatsapp, copia, plantilla, texto)
@@ -445,11 +457,14 @@ class Servicios:
             avisos.limpiar_parametro(copia["nombre"]), avisos.limpiar_parametro(texto),
             avisos.limpiar_parametro(copia["llamar"])])
 
-    def _rescatar_aviso(self, empresa: dict, falla: FallaDeEntrega) -> bool:
+    def _rescatar_aviso(self, empresa: dict, falla: FallaDeEntrega, ahora: datetime) -> bool:
         """v3.25: Meta suele aceptar el texto y avisar DESPUÉS que no lo entregó (131047: la copia no le
         escribió al negocio en 24 horas). Entonces el aviso va de nuevo con la plantilla aviso_para_equipo."""
         if falla.codigo != 131047:
             return False
+        mandado, *respaldo = self._respaldos.pop((empresa["id"], falla.numero), None) or (None,)
+        if mandado and ahora - mandado <= PLAZO_RESPALDO:
+            return self._mandar_respaldo(empresa, self._whatsapp(empresa), falla.numero, *respaldo)
         texto = self._ultimo_aviso.pop((empresa["id"], falla.numero), None)
         copia = next((c for c in avisos.copias(empresa) if c["numero"] == falla.numero), None)
         estados = (empresa.get("avisos_plantillas") or {}).get("estados") or {}
@@ -461,6 +476,84 @@ class Servicios:
         except Exception:
             log.exception("No se pudo mandar con plantilla el aviso de %s", empresa.get("slug"))
             return False
+
+    # ------------------------------------------------------------------ avisos a la dueña y solicitudes (v3.26)
+    def notificar(self, empresa: dict | None, titulo: str, texto: str, enlace: str = pendientes.ENLACE) -> int:
+        """Notificación del panel en los celulares del negocio (o del administrador, con `None`)."""
+        return notificaciones.avisar(self._almacen, self._notificador, empresa["id"] if empresa else None, titulo, texto, enlace)
+
+    def _notificar_paciente(self, empresa: dict, tarjeta: dict | None, numero: str, que: str) -> None:
+        if pendientes.config(empresa)["activo"]:
+            nombre = clientes.nombre_de(tarjeta or {}) or reglas.etiqueta_contacto(numero)
+            self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.")
+
+    def _mandar_respaldo(self, empresa: dict, whatsapp, numero: str, tipo: str, params: list[str]) -> bool:
+        plantilla = avisos.plantilla_aprobada(tipo, (empresa.get("avisos_plantillas") or {}).get("estados") or {})
+        if not plantilla:
+            return False
+        try:
+            return bool(whatsapp.enviar_plantilla(numero, plantilla, "es", [avisos.limpiar_parametro(p) for p in params]))
+        except Exception:
+            log.exception("No se pudo mandar la plantilla %s de %s", plantilla, empresa.get("slug"))
+            return False
+
+    def _escribir_con_respaldo(self, empresa: dict, numero: str, texto: str, tipo: str, params: list[str], ahora: datetime) -> bool:
+        """Un WhatsApp a la dueña o al administrador. Si pasaron 24 horas desde que escribió, va con la plantilla:
+        Meta lo dice en el momento o después (entonces lo manda _rescatar_aviso)."""
+        whatsapp = self._whatsapp(empresa)
+        try:
+            self._respaldos[(empresa["id"], numero)] = (ahora, tipo, params)
+            envio = whatsapp.enviar_texto(numero, texto)
+        except Exception:
+            log.exception("No se pudo escribir un aviso de %s", empresa.get("slug"))
+            return False
+        if envio:
+            return True
+        self._respaldos.pop((empresa["id"], numero), None)
+        if envio.codigo == 131047 and self._mandar_respaldo(empresa, whatsapp, numero, tipo, params):
+            return True
+        self._almacen.registrar_evento(empresa["id"], "error", f"WhatsApp no aceptó un aviso para ...{numero[-4:]} (código {envio.codigo}).", ahora)
+        return False
+
+    def enviar_recordatorios(self, empresa: dict, ahora: datetime) -> list[tuple[str, str]]:
+        """Los recordatorios a la dueña que tocan en esta vuelta. Los corre la tarea de fondo."""
+        cfg = pendientes.config(empresa)
+        hechos = pendientes.recordar(self._almacen, empresa, ahora, self._zona)
+        for titulo, texto in hechos:
+            self.notificar(empresa, titulo, texto)
+            numero = pendientes.numero_de_la_duena(empresa)
+            if cfg["whatsapp"] and numero:
+                nombre = avisos.primer_nombre(empresa.get("dueno_nombre") or "")
+                self._escribir_con_respaldo(empresa, numero, f"🔔 {titulo}. {texto}", "duena", [nombre, f"{titulo}. {texto}"], ahora)
+        return hechos
+
+    @staticmethod
+    def _es_solicitud(empresa: dict, msg: MensajeEntrante) -> str | None:
+        """El pedido, si la dueña escribe «Solicitud: …» desde su WhatsApp personal (None si es otra cosa)."""
+        if not pendientes.config(empresa)["activo"] or msg.tipo != "text" \
+                or msg.numero not in (empresa.get("dueno_numero"), pendientes.config(empresa)["numero"]):
+            return None
+        return solicitudes.leer_mensaje(msg.texto)
+
+    def _recibir_solicitud(self, empresa: dict, msg: MensajeEntrante, pedido: str, ahora: datetime) -> str:
+        whatsapp = self._whatsapp(empresa)
+        if not pedido:
+            whatsapp.enviar_texto(msg.numero, "Escríbelo todo en un mensaje que empiece así: «Solicitud: quiero que…».")
+            return SOLICITUD
+        s = self.crear_solicitud(empresa, empresa.get("dueno_nombre") or "La dueña", pedido, False, "whatsapp", ahora)
+        whatsapp.enviar_texto(msg.numero, f"✅ Anotado: es tu solicitud n.º {s['id']}. En tu panel, en «Pedir un cambio», ves cuándo está lista.")
+        return SOLICITUD
+
+    def crear_solicitud(self, empresa: dict, autor: str, texto: str, urgente: bool, origen: str, ahora: datetime) -> dict:
+        """Guarda lo que pide el negocio y le avisa a quien administra el bot (notificación y WhatsApp)."""
+        s = self._almacen.crear_solicitud(empresa["id"], autor, texto, urgente, origen, ahora)
+        self._almacen.registrar_evento(empresa["id"], "solicitud", f"{autor} pidió un cambio (n.º {s['id']}).", ahora)
+        titulo, cuerpo = solicitudes.texto_de_aviso(s, empresa)
+        self.notificar(None, titulo, cuerpo, solicitudes.ENLACE_ADMIN)
+        numero = vigilancia.numero_tecnico()
+        if numero and numero != empresa.get("dueno_numero"):
+            self._escribir_con_respaldo(empresa, numero, f"📝 {titulo}: {cuerpo}", "tecnico", ["Hugo", f"{titulo}: {cuerpo}"], ahora)
+        return s
 
     def _avisar_al_dueno(self, empresa: dict, whatsapp, clave: str, texto: str, ahora: datetime) -> None:
         dueno = empresa.get("dueno_numero")
@@ -547,6 +640,9 @@ class Servicios:
                 nombre=p["nombre"], telefono=reglas.etiqueta_contacto(numero), motivo=p["motivo"],
                 sede=f"Sede: {p['sede']}. " if p["sede"] else "", preferencia=p["preferencia"],
                 notas=f" Nota: {p['notas']}." if p["notas"] else ""), numero, ahora)
+            if pendientes.config(empresa)["activo"]:
+                atendidas = self._almacen.citas_por_telefono(eid, ahora).get(numero, {}).get("atendidas", 0)
+                self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas))
             notas.append(f"[Anotaste el pedido de cita: {texto}]")
             quien = empresa.get("dueno_nombre") or "la dueña"
             return {"ok": True, "registrado": True,
@@ -638,6 +734,8 @@ class Servicios:
         if whatsapp.enviar_texto(msg.numero, texto):
             self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)
         self._almacen.registrar_evento(eid, "comprobante", f"Comprobante de {cita['paciente_nombre']} por revisar ({r['dia']} {r['hora']}).", ahora)
+        if pendientes.config(empresa)["activo"]:
+            self.notificar(empresa, f"Comprobante de {cita['paciente_nombre']}", f"Revisa el pago de la cita del {r['dia']} a las {r['hora']}.")
         aviso = reglas.normalizar_numero(reservas.cobro(empresa)["aviso_numero"])
         if aviso and aviso != msg.numero:
             envio = whatsapp.enviar_texto(aviso, AVISO_COMPROBANTE.format(
@@ -1028,7 +1126,7 @@ class Servicios:
         eid = empresa["id"]
         if not self._almacen.es_nuevo(eid, f"falla:{falla.id}", ahora):
             return DUPLICADO
-        if self._rescatar_aviso(empresa, falla):
+        if self._rescatar_aviso(empresa, falla, ahora):
             return AVISO_RESCATADO
         self._almacen.registrar_evento(eid, "error", reglas.texto_de_falla(falla), ahora)
         return FALLA_REGISTRADA

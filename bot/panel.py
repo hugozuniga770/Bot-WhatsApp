@@ -5,9 +5,12 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 
 from . import agenda as A
 from . import empresas as E
+from . import pendientes as P
 from . import reglas, tablero
+from . import solicitudes as S
 from .app import ctx
 from .manual import CAMPOS_NEGOCIO, componer
+from .notificaciones import leer_suscripcion
 from .seguridad import Limitador, exigir_csrf, ip_cliente, password_correcta, requiere_admin, token_csrf
 
 panel = Blueprint("panel", __name__, url_prefix="/panel")
@@ -78,7 +81,77 @@ def salir():
 def inicio():
     c = ctx()
     resumenes = [tablero.resumen(e, c.almacen, c.ahora(), c.config.zona_horaria) for e in c.almacen.empresas()]
-    return render_template("panel.html", resumenes=resumenes)
+    abiertas = [s for s in c.almacen.solicitudes(limite=200) if s["estado"] in S.ABIERTAS]
+    return render_template("panel.html", resumenes=resumenes, solicitudes_abiertas=len(abiertas))
+
+
+# ------------------------------------------------------------------ solicitudes de los negocios (v3.26)
+@panel.get("/solicitudes")
+@requiere_admin
+def solicitudes():
+    c = ctx()
+    negocios = {e["id"]: e for e in c.almacen.empresas()}
+    todas = [{**s, "negocio": negocios[s["empresa_id"]]["nombre"],
+              "para_claude": S.texto_para_claude(s, negocios[s["empresa_id"]], f"{reglas.dia_local(s['creada'], c.config.zona_horaria):%d/%m/%Y}")}
+             for s in c.almacen.solicitudes(limite=200)]
+    abiertas = sorted((s for s in todas if s["estado"] in S.ABIERTAS), key=lambda s: (not s["urgente"], s["creada"]))
+    return render_template("solicitudes.html", abiertas=abiertas, cerradas=[s for s in todas if s["estado"] not in S.ABIERTAS][:30],
+                           estados=S.ESTADOS, clave_push=c.notificador.clave_publica)
+
+
+@panel.post("/solicitudes/<int:sid>")
+@requiere_admin
+def cambiar_solicitud(sid):
+    c = ctx()
+    actual = c.almacen.solicitud(sid)
+    estado = request.form.get("estado", "")
+    if not actual or estado not in S.ESTADOS:
+        flash("Esa solicitud o ese estado no existe.", "error")
+        return redirect(url_for(".solicitudes"))
+    nueva = c.almacen.actualizar_solicitud(sid, estado, S.limpiar(request.form.get("respuesta", ""))[:500], c.ahora())
+    if nueva["estado"] != actual["estado"] or nueva["respuesta"] != actual["respuesta"]:
+        c.ejecutar(c.servicios.notificar, _empresa_o_404(actual["empresa_id"]), *S.texto_de_estado(nueva), S.ENLACE_NEGOCIO)
+    flash(f"Solicitud n.º {sid}: «{S.ESTADOS[estado]}».", "ok")
+    return redirect(url_for(".solicitudes"))
+
+
+@panel.post("/notificaciones")
+@requiere_admin
+def notificaciones():
+    """Guarda (o quita) el celular del administrador para recibir las solicitudes."""
+    c = ctx()
+    datos = request.get_json(silent=True) or {}
+    suscripcion = leer_suscripcion(datos.get("suscripcion") if isinstance(datos, dict) else None)
+    if not suscripcion:
+        return jsonify(error="El navegador mandó una suscripción que no se reconoce."), 400
+    if not datos.get("activa"):
+        c.almacen.borrar_suscripcion(suscripcion["endpoint"])
+        return jsonify(ok=True)
+    c.almacen.guardar_suscripcion(None, None, suscripcion["endpoint"], suscripcion, c.ahora())
+    c.ejecutar(c.notificador.enviar, suscripcion, "Notificaciones activadas", "Aquí te llegan las solicitudes de los negocios.", S.ENLACE_ADMIN)
+    return jsonify(ok=True)
+
+
+@panel.post("/empresas/<int:eid>/recordatorios")
+@requiere_admin
+def guardar_recordatorios(eid):
+    """Enciende «Hoy», las solicitudes y los recordatorios a la dueña de este negocio."""
+    from .coexistencia import config_de
+
+    c, f = ctx(), request.form
+    empresa = _empresa_o_404(eid)
+    numero = reglas.normalizar_numero(f.get("numero", ""))
+    del_negocio = {n for n in (reglas.normalizar_numero(str(x or "")) for x in (empresa.get("whatsapp_redes"), config_de(empresa).get("numero"))) if n}
+    if numero and not 8 <= len(numero) <= 15:
+        flash("Escribe el WhatsApp con código de país, por ejemplo 591 70000000.", "error")
+    elif f.get("whatsapp") == "1" and (numero or empresa.get("dueno_numero")) in del_negocio:
+        flash("Ese es el WhatsApp del negocio: no puede escribirse a sí mismo. Pon el número personal de la dueña.", "error")
+    else:
+        minutos = int(f.get("minutos", "")) if f.get("minutos", "").isdigit() else P.CONFIG_POR_DEFECTO["minutos"]
+        cfg = {"activo": f.get("activo") == "1", "whatsapp": f.get("whatsapp") == "1", "numero": numero, "minutos": max(15, min(minutos, 720))}
+        c.almacen.actualizar_empresa(eid, {"recordatorios": cfg}, c.ahora())
+        flash(f"Recordatorios a la dueña {'activados' if cfg['activo'] else 'apagados'}.", "ok")
+    return redirect(url_for(".detalle", eid=eid) + "#recordatorios")
 
 
 @panel.post("/empresas")
@@ -127,6 +200,8 @@ def _detalle(eid: int, acceso_nuevo: dict | None = None):
         agenda_url=f"{url_base()}/negocio/entrar",
         acceso_nuevo=acceso_nuevo,
         avisos_cfg=_config_avisos(empresa),
+        recordatorios=P.config(empresa),
+        celulares=len(c.almacen.suscripciones(eid)),
     )
 
 

@@ -316,7 +316,7 @@ def test_RF54_en_el_enlace_la_empresa_elige_el_modelo_y_los_precios_se_ponen_sol
     formulario = web.get(ruta)
     html = formulario.get_data(as_text=True)
     assert 'name="modelo" value="claude-sonnet-5-5" checked' in html  # el recomendado viene marcado
-    assert "Claude Haiku 5.5" in html and "Claude Opus 5.5" in html and "cada 100 respuestas" in html
+    assert "Claude Haiku 5.5" in html and "Opus" not in html and "cada 100 respuestas" in html  # v3.26: Opus ya no se ofrece
     web.post(ruta, data={**ALTA_COMPLETA, "modelo": "claude-haiku-5-5", "csrf": csrf_de(formulario)})
     e = almacen.empresa(1)
     assert (e["modelo"], e["precio_entrada"], e["precio_salida"]) == ("claude-haiku-5-5", 0.10, 0.50)

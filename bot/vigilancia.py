@@ -34,6 +34,12 @@ def minutos_tareas(entorno=None) -> int:
         return MINUTOS_TAREAS
 
 
+def numero_tecnico(entorno=None) -> str:
+    """El WhatsApp de quien administra el bot: avisos técnicos y solicitudes de los negocios."""
+    entorno = os.environ if entorno is None else entorno
+    return reglas.normalizar_numero(entorno.get("AVISO_NEON_NUMERO", ""))
+
+
 def horas_neon(api_key: str, proyecto: str, get=requests.get) -> tuple[float, str] | None:
     """(horas de cómputo del periodo, inicio del periodo) según la API de Neon, o None si no respondió."""
     try:
@@ -56,7 +62,7 @@ class VigilanteNeon:
         entorno = os.environ if entorno is None else entorno
         self.clave = entorno.get("NEON_API_KEY", "").strip()
         self.proyecto = entorno.get("NEON_PROYECTO", "").strip()
-        self.numero = reglas.normalizar_numero(entorno.get("AVISO_NEON_NUMERO", ""))
+        self.numero = numero_tecnico(entorno)
         try:
             self.umbral = float(entorno.get("AVISO_NEON_HORAS", "") or HORAS_AVISO)
         except ValueError:

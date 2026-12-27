@@ -123,6 +123,20 @@
   </details>
 </section>
 
+<section class="seccion" id="recordatorios" aria-labelledby="t-recordatorios">
+  <h2 id="t-recordatorios">Recordatorios a la dueña y solicitudes</h2>
+  {% set rec = recordatorios %}
+  <p class="ayuda">En el panel del negocio aparece «Hoy» (a quién escribirle y qué citas confirmar) y «Pedir un cambio», que te llega a ti. A la dueña le avisa cuando alguien pide cita, si un paciente sigue esperando, cada mañana y cada noche. Las notificaciones son gratis: las activa ella desde «Hoy», en su celular. {{ celulares }} celular{{ '' if celulares == 1 else 'es' }} con notificaciones.</p>
+  <form method="post" action="{{ url_for('panel.guardar_recordatorios', eid=e.id) }}" class="apilado">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label><input type="checkbox" name="activo" value="1" {{ 'checked' if rec.activo }}> Activar en este negocio</label>
+    <label>Recordar si un paciente espera más de estos minutos <input name="minutos" type="number" min="15" max="720" value="{{ rec.minutos }}" inputmode="numeric"></label>
+    <label><input type="checkbox" name="whatsapp" value="1" {{ 'checked' if rec.whatsapp }}> Mandar los recordatorios también por WhatsApp (Meta los cobra si pasaron 24 horas y necesita la plantilla recordatorio_agenda aprobada)</label>
+    <label>WhatsApp personal de la dueña (vacío: {{ e.dueno_numero | telefono }}) <input name="numero" type="tel" value="{{ rec.numero }}" inputmode="tel"></label>
+    <button class="boton" type="submit">Guardar recordatorios</button>
+  </form>
+</section>
+
 <section class="seccion" id="avisos" aria-labelledby="t-avisos">
   <h2 id="t-avisos">Avisos de cita</h2>
   {% set a = avisos_cfg.cfg %}

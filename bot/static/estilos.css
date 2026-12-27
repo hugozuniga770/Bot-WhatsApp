@@ -314,3 +314,21 @@ img.comprobante.qr { max-width: 220px; }
 .extracto li.de-negocio, .extracto li.de-bot { justify-self: end; background: color-mix(in srgb, var(--ok) 14%, var(--superficie)); }
 .pedido-cita { color: var(--tinta); background: color-mix(in srgb, var(--atencion) 14%, var(--superficie)); border-radius: var(--radio-chico); padding: .3rem .5rem; }
 .etapa-pedidos .contador { background: var(--atencion); }
+
+/* ------------------------------------------------ v3.26: hoy, solicitudes y crédito */
+.apilado { display: grid; gap: .8rem; }
+.pendientes { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.pendientes > li { background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio); padding: .9rem 1rem; }
+.pendientes > li.urgente { border-color: var(--tajibo); }
+.pendientes p { margin: .2rem 0 0; }
+.pendientes .acciones { margin-top: .7rem; align-items: center; }
+.pendientes textarea { min-height: 5rem; }
+.texto-pedido { white-space: pre-line; overflow-wrap: anywhere; }
+[data-notificaciones] { margin-top: 1.4rem; }
+[data-notificaciones] [hidden] { display: none; }
+[data-estado]:empty { display: none; }
+[data-estado] { margin: .6rem 0 0; }
+.opciones-modelo label { border-radius: var(--radio); align-items: flex-start; }
+.opciones-modelo input { margin-top: .35rem; flex: none; }
+.tanque + p { margin-top: .7rem; }
+.campo + .boton, .acciones + p { margin-top: .8rem; }
