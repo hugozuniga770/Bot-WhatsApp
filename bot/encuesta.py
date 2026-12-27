@@ -42,6 +42,7 @@ TEXTOS = {
     "google": "Tu opinión ayuda a otras personas. Si quieres, déjala aquí: {google}",
     "proxima": "Si quieres dejar anotada la siguiente, dime qué día te queda bien.",
     "anotada": "Listo, {nombre}. Le paso a {doctora} que prefieres «{texto}» y te confirma por aquí.",
+    "cerrado": "Ese día no se atiende, {nombre}. ¿Qué otro día te queda bien?",
     "otro_dia": "Entiendo, {nombre}, no te preocupes. ¿Qué día te queda bien para tu nueva cita?",
     "pasado": "Entiendo, {nombre}. Le paso tu mensaje a {doctora} para que te busque otro horario.",
 }

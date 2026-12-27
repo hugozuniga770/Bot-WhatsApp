@@ -176,3 +176,25 @@ def test_RF105_la_asistente_no_ve_ni_cambia_dinero_y_la_duena_si(app, almacen, e
 def test_RF105_sin_la_casilla_la_asistente_sigue_como_antes(app, almacen, empresa, ahora):
     web, _, _ = entrar(app, almacen, empresa, ahora, "asistente")
     assert "/negocio/pagos" in web.get("/negocio/semana").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("herramienta", [True, False])
+def test_RF101_si_el_consultorio_elegido_no_tiene_mapa_va_su_direccion_y_nunca_la_de_otro(servicios, whatsapp, asistente, con_sedes, mensaje, ahora, almacen, herramienta):
+    e = almacen.actualizar_empresa(1, {"sedes_info": SEDES + "\nClínica Sur | sur | Calle 9 #10 | Piso 1 | "}, ahora)
+    asistente.herramientas_a_usar = [("enviar_ubicacion", {"sede": "Clínica Sur"})] if herramienta else []
+    asistente.respuestas = ["Te espero"]
+    servicios.atender(e, mensaje("¿dónde queda la clínica sur?"), ahora)
+    todo = " ".join(t for _, t in whatsapp.enviados)
+    assert whatsapp.enlaces == [] and todo.count("Calle 9 #10") == 1 and "Top Center" not in todo
+
+
+def test_RF103_un_pedido_en_la_encuesta_para_un_dia_cerrado_no_se_pierde(almacen, servicios, whatsapp, empresa, mensaje, ahora):
+    from test_encuesta_y_vistas import ANA, al_paciente, bo, con_encuesta
+    almacen.actualizar_empresa(1, {"agenda": {"cerrados": ["11-08"]}, "recordatorios": {"activo": True, "automatico": True},
+                                   "avisos": {"activo": True, "doctora": "la Dra. Rosa"}, "dueno_nombre": "Rosa"}, ahora)
+    con_encuesta(almacen)
+    for i, texto in enumerate(("si", "5", "mejor", "mañana a las 18")):
+        servicios.atender(almacen.empresa(1), mensaje(texto, numero=ANA), bo("2026-11-07 17:00") + timedelta(minutes=i))
+    assert "no se atiende" in al_paciente(whatsapp)[-1] and not almacen.contacto_por_numero(1, ANA).get("pedido")
+    servicios.atender(almacen.empresa(1), mensaje("el lunes a las 18", numero=ANA), bo("2026-11-07 17:10"))
+    assert "Le paso a la Dra. Rosa" in al_paciente(whatsapp)[-1] and "lunes" in almacen.contacto_por_numero(1, ANA)["pedido"]

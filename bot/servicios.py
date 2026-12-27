@@ -367,7 +367,7 @@ class Servicios:
                 if not envio:
                     self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el QR de cobro (código {envio.codigo}).", ahora)
 
-            if con_ubicacion and avisos.pide_ubicacion(msg.texto) and "https://" not in " ".join([texto or "", *notas]):
+            if con_ubicacion and avisos.pide_ubicacion(msg.texto) and not any(x in " ".join([texto or "", *notas]) for x in ("https://", "[Mandaste la ubicación]")):
                 # v3.28: preguntó dónde es y la respuesta no llevaba el mapa: se manda igual
                 extra_notas = []
                 self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{msg.texto} {texto or ''}"), whatsapp, extra_notas)
@@ -624,10 +624,14 @@ class Servicios:
                     return None  # pregunta algo: lo responde Claude, con la encuesta en el historial
                 datos = {"nombre": nombre, "doctora": doctora}
                 if encuesta.pide_un_dia(msg.texto, reglas.dia_local(ahora, self._zona)):
-                    self._herramienta_de_venta(empresa, msg.numero, "pedir_cita", {
+                    pedido = self._herramienta_de_venta(empresa, msg.numero, "pedir_cita", {
                         "nombre": s["paciente_nombre"], "motivo": s["servicio"] or "próxima sesión", "sede": s["sede"],
                         "preferencia": msg.texto[:120]}, whatsapp, ahora, [])
-                    respuesta = encuesta.TEXTOS["anotada"].format(**datos, texto=msg.texto.strip()[:120])
+                    if pedido.get("ok"):
+                        respuesta = encuesta.TEXTOS["anotada"].format(**datos, texto=msg.texto.strip()[:120])
+                    else:  # un día que no se atiende: no se anotó nada, así que se espera otro
+                        self._almacen.actualizar_seguimiento(eid, s["id"], {"paso": "proxima"}, ahora)
+                        respuesta = encuesta.TEXTOS["cerrado"].format(**datos)
                 elif falto:
                     respuesta = encuesta.TEXTOS["pasado" if callado else "otro_dia"].format(**datos)
                 else:
@@ -849,7 +853,7 @@ class Servicios:
         if nombre == "enviar_ubicacion":
             if not self._mandar_ubicacion(empresa, numero, avisos.sede_de(empresa, ventas._limpio((entrada or {}).get("sede"), 60)), whatsapp, notas):
                 return {"ok": False, "motivo": "no_se_pudo", "que_decir": "Escribe tú la dirección y el enlace de Maps del manual."}
-            return {"ok": True, "enviada": True, "nota": "Ya se mandó con el enlace de Maps: no repitas la dirección."}
+            return {"ok": True, "enviada": True, "nota": "Ya se mandó: no repitas la dirección."}
         if nombre == "enviar_qr_pago":
             qr = reservas.cobro(empresa).get("qr_id")
             if not (qr and self._url_base):
@@ -865,17 +869,18 @@ class Servicios:
     def _sede_nombrada(empresa: dict, texto: str) -> dict | None:
         """El único consultorio que se nombra en ese texto (None si no se nombra ninguno o más de uno)."""
         plano = f" {reglas._plano(texto)} "
-        nombradas = [s for s in avisos.con_mapa(empresa) if any(f" {reglas._plano(n)} " in plano for n in (s["nombre"], *s["alias"]) if n)]
+        nombradas = [s for s in avisos.leer_sedes(empresa.get("sedes_info", "")) if any(f" {reglas._plano(n)} " in plano for n in (s["nombre"], *s["alias"]) if n)]
         return nombradas[0] if len(nombradas) == 1 else None
 
     def _mandar_ubicacion(self, empresa: dict, numero: str, sede: dict | None, whatsapp, notas: list) -> bool:
-        """El consultorio con su botón «Abrir en Maps», o todos en un solo mensaje con sus enlaces."""
-        sedes = [sede] if sede and sede["mapa"].startswith("https://") else avisos.con_mapa(empresa)
-        if not sedes:
+        """El consultorio con su botón «Abrir en Maps», o todos en un solo mensaje con sus enlaces.
+        Si eligió uno que no tiene enlace, va su dirección: nunca la de otro."""
+        sedes = [sede] if sede else avisos.con_mapa(empresa)
+        if not sedes or not (sedes[0]["mapa"].startswith("https://") or sedes[0]["direccion"]):
             return False
         texto = "\n\n".join(avisos.texto_ubicacion(s) for s in sedes)
         envio = whatsapp.enviar_enlace(numero, texto, "Abrir en Maps", sedes[0]["mapa"]) \
-            if len(sedes) == 1 and hasattr(whatsapp, "enviar_enlace") else None
+            if len(sedes) == 1 and sedes[0]["mapa"].startswith("https://") and hasattr(whatsapp, "enviar_enlace") else None
         if not (envio or whatsapp.enviar_texto(numero, texto)):
             return False
         notas.append(f"[Mandaste la ubicación] {texto}")
