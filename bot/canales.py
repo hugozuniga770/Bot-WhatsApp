@@ -176,12 +176,12 @@ class Mensajeria:
     def plantillas(self, waba_id: str):
         return self._whatsapp.plantillas(waba_id)
 
-    def descargar_media(self, media_id: str):
+    def descargar_media(self, media_id: str, **limite):
         if media_id.startswith("https://"):
             if self._messenger is None:
                 return False, (None, "Messenger e Instagram no están conectados en Canales.")
             return self._messenger.descargar(media_id)
-        return self._whatsapp.descargar_media(media_id)
+        return self._whatsapp.descargar_media(media_id, **limite)
 
 
 # ------------------------------------------------------------------ conexión guiada

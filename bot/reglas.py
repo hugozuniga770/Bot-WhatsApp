@@ -101,15 +101,25 @@ def normalizar_texto(texto: str) -> str:
     return re.sub(r"\s+", " ", str(texto or "")).strip().strip(".!¡?¿ ").casefold()
 
 
-def entrada_de(tipo: str, texto: str) -> str | None:
+def entrada_de(tipo: str, texto: str, ve_videos: bool = False) -> str | None:
     """Lo que se guarda en el historial por este mensaje, o None si no se responde (una reacción)."""
     if tipo in TIPOS_SIN_RESPUESTA:
         return None
     texto = (texto or "").strip()
     if tipo == "text":
         return texto or None
-    base = ENTRADAS_NO_TEXTO.get(tipo, "[Mandó un mensaje que no se puede mostrar]")
+    base = "[Mandó un video]" if tipo == "video" and ve_videos else ENTRADAS_NO_TEXTO.get(tipo, "[Mandó un mensaje que no se puede mostrar]")
     return f"{base[:-1]}, con este texto: «{texto}»]" if texto else base
+
+
+def nota_de_video(imagenes: int, dicho: str) -> str:
+    """v3.33: lo que queda en la conversación de un video ya abierto; las imágenes las ve Claude una sola vez."""
+    if not imagenes and not dicho:
+        return "[El video no se pudo abrir; no puedes verlo]"
+    ve = "no se pudo ver la imagen"
+    if imagenes:
+        ve = (f"van {imagenes} imágenes suyas, de principio a fin" if imagenes > 1 else "va una imagen suya") + ", antes de las fotos"
+    return f"[Del video: {ve}. " + (f"En el video se oye: «{dicho}»]" if dicho else "No se entiende que alguien hable]")
 
 
 # ---------------------------------------------------------------- mensajes de Meta

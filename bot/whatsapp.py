@@ -90,12 +90,12 @@ class WhatsApp:
                 return False, error_de_meta(r)
             info = r.json()
             if int(info.get("file_size") or 0) > maximo:
-                return False, (None, "El archivo pesa más de 5 MB.")
+                return False, (None, f"El archivo pesa más de {maximo // 1048576} MB.")
             archivo = self._sesion.get(info["url"], headers=self._headers, timeout=self._timeout)
             if not archivo.ok:
                 return False, (archivo.status_code, "No se pudo bajar el archivo.")
             if len(archivo.content) > maximo:
-                return False, (None, "El archivo pesa más de 5 MB.")
+                return False, (None, f"El archivo pesa más de {maximo // 1048576} MB.")
             return True, (archivo.content, info.get("mime_type") or archivo.headers.get("Content-Type", "application/octet-stream"))
         except (requests.RequestException, KeyError, ValueError) as e:
             log.exception("No se pudo bajar el archivo %s de Meta", media_id)

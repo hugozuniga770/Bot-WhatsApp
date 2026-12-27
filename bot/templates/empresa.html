@@ -155,10 +155,10 @@
     <label>Página web del negocio, para reservar desde ahí (vacío: no)
       <span class="ayuda">La web muestra las horas libres de la agenda y, al confirmar una cita, el paciente recibe su enlace personal.</span>
       <input name="web_url" type="url" inputmode="url" placeholder="https://minegocio.com" value="{{ e.web_url or '' }}"></label>
-    <label>Clave de Groq, para entender audios (gratis, se crea en <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>)
+    <label>Clave de Groq, para entender audios y videos (gratis, se crea en <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>)
       <span class="ayuda">{{ 'Ya está guardada (' ~ groq ~ '). Déjalo vacío para mantenerla.' if groq else 'Empieza con gsk_. Sin clave, el bot le pide al paciente que escriba.' }}</span>
       <input name="groq_key" type="password" autocomplete="off" spellcheck="false"></label>
-    {% if groq %}<label><input type="checkbox" name="quitar_groq" value="1"> Quitar la clave: dejar de entender audios</label>{% endif %}
+    {% if groq %}<label><input type="checkbox" name="quitar_groq" value="1"> Quitar la clave: dejar de entender audios y videos</label>{% endif %}
     <button class="boton" type="submit">Guardar cómo atiende</button>
   </form>
 </section>
