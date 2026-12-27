@@ -332,3 +332,16 @@ img.comprobante.qr { max-width: 220px; }
 .opciones-modelo input { margin-top: .35rem; flex: none; }
 .tanque + p { margin-top: .7rem; }
 .campo + .boton, .acciones + p { margin-top: .8rem; }
+
+/* v3.27: opiniones de los pacientes */
+.opinion { margin: .2rem 0 .8rem; padding: .5rem .8rem; border-left: 3px solid var(--linea); }
+.opinion p { margin: .1rem 0; }
+.opinion.alerta { border-left-color: var(--tajibo); }
+.opinion .nota, .barras span:first-child { white-space: nowrap; }
+.opiniones { list-style: none; padding: 0; }
+.opiniones li { padding: .8rem 0; border-top: 1px solid var(--linea); }
+.puntuacion .grande { font-size: 1.1rem; margin: 0; }
+.puntuacion .grande strong { font-size: 2.8rem; line-height: 1; }
+.barras { list-style: none; padding: 0; margin: .8rem 0 0; }
+.barras li { display: grid; grid-template-columns: 2.6rem 1fr 2rem; gap: .6rem; align-items: center; }
+.barras progress { width: 100%; height: .6rem; accent-color: var(--tajibo); }

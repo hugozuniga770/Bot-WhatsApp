@@ -1,0 +1,10 @@
+{# Lo que contó el paciente después de una cita (BOT-RF-97) #}
+{% macro opinion(s) -%}
+{% if s.nota or s.comentario or s.motivo %}
+<div class="opinion{{ ' alerta' if s.alerta }}">
+  {% if s.nota %}<p class="nota" aria-label="Nota: {{ s.nota }} de 5"><span aria-hidden="true">{{ '★' * s.nota }}{{ '☆' * (5 - s.nota) }}</span></p>{% endif %}
+  {% if s.comentario %}<p>«{{ s.comentario }}»</p>{% endif %}
+  {% if s.motivo %}<p>No fue: «{{ s.motivo }}»</p>{% endif %}
+</div>
+{% endif %}
+{%- endmacro %}

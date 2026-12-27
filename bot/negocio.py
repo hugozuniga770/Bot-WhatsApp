@@ -15,7 +15,9 @@ from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
 from . import reglas, tablero
+from . import encuesta as Q
 from . import solicitudes as S
+from . import vistas as W
 from .formato import telefono
 from .app import ctx
 from .notificaciones import es_de, leer_suscripcion
@@ -43,6 +45,8 @@ def requiere_usuario(vista):
         g.empresa = c.almacen.empresa(usuario["empresa_id"])
         if usuario["debe_cambiar"] and request.endpoint != "negocio.clave":
             return redirect(url_for("negocio.clave"))
+        if W.bloqueada(g.empresa, request.endpoint.removeprefix("negocio.")):  # v3.27: la escondió el administrador
+            return redirect(_portada(g.empresa))
         return vista(*args, **kwargs)
     return envoltura
 
@@ -116,14 +120,14 @@ def clave():
                                   request.form.get("nueva", ""), request.form.get("repetida", ""))
         if not errores:
             flash("Listo, tu contraseña quedó cambiada.", "ok")
-            return redirect(url_for(".semana"))
+            return redirect(url_for(".semana") if "semana" in W.visibles(g.empresa) else _portada(g.empresa))
     return render_template("negocio/acceso.html", modo="clave", errores=errores, error=None)
 
 
 # ------------------------------------------------------------------ agenda
 def _portada(empresa: dict) -> str:
-    """Lo primero que se ve al entrar: «Hoy» si está activado, y si no la agenda."""
-    return url_for(".hoy" if P.config(empresa)["activo"] else ".semana")
+    """Lo primero que se ve al entrar: «Hoy» si está activado, y si no la primera pestaña que puede ver."""
+    return url_for("negocio." + W.VISTAS[W.visibles(empresa)[0]][1][0])
 
 
 @negocio.get("/")
@@ -181,7 +185,7 @@ def hoy():
     p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
     abiertas = c.almacen.solicitudes(g.empresa["id"], None, S.ABIERTAS)
     return render_template("negocio/hoy.html", p=p, dia=_hoy(), sin_escribir=[i for i in p["escribir"] if not i["escrito"]],
-                           escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas),
+                           escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas), con_solicitudes="solicitudes" in W.visibles(g.empresa),
                            clave_push=c.notificador.clave_publica)
 
 
@@ -223,6 +227,15 @@ def notificaciones():
     c.almacen.guardar_suscripcion(g.empresa["id"], g.usuario["id"], suscripcion["endpoint"], suscripcion, c.ahora())
     c.ejecutar(c.notificador.enviar, suscripcion, "Notificaciones activadas", "Aquí te avisamos cuando un paciente te necesite.", P.ENLACE)
     return jsonify(ok=True)
+
+
+@negocio.get("/opiniones")
+@requiere_usuario
+def opiniones():
+    """v3.27: las notas y lo que contaron los pacientes después de sus citas."""
+    todas = ctx().almacen.seguimientos(g.empresa["id"])
+    return render_template("negocio/opiniones.html", puntuacion=Q.puntuacion(todas), google=P.config(g.empresa)["google"],
+                           opiniones=[s for s in todas if s["nota"] or s["comentario"] or s["motivo"]][:100])
 
 
 @negocio.get("/credito")
@@ -362,6 +375,7 @@ def paciente(pid):
         valores = request.form
     citas = c.almacen.citas_de_paciente(g.empresa["id"], pid)
     return render_template("negocio/paciente.html", paciente=actual, citas=citas, resumen=A.resumen_paciente(citas),
+                           seguimientos={s["cita_id"]: s for s in c.almacen.seguimientos(g.empresa["id"], pid)},
                            errores=errores, valores=valores)
 
 
@@ -541,6 +555,14 @@ RECHAZO = {
     "usted": "No pudimos confirmar su pago{motivo}. Revise el comprobante y mándelo de nuevo por aquí en las próximas {plazo:g} horas para no perder su horario del {dia} a las {hora}.",
     "tu": "No pudimos confirmar tu pago{motivo}. Revisa el comprobante y mándalo de nuevo por aquí en las próximas {plazo:g} horas para no perder tu horario del {dia} a las {hora}.",
 }
+
+
+@negocio.app_context_processor
+def pestanas():
+    """v3.27: el menú, con las pestañas que el administrador dejó a la vista."""
+    if not g.get("empresa") or not request.path.startswith("/negocio"):
+        return {}
+    return {"pestanas": W.pestanas(g.empresa, (request.endpoint or "").removeprefix("negocio."))}
 
 
 @negocio.app_context_processor

@@ -141,6 +141,9 @@ def config(empresa: dict) -> dict:
     cfg = {**CONFIG_POR_DEFECTO, **(empresa.get("avisos") or {})}
     if not cfg["doctora"]:
         cfg["doctora"] = empresa.get("dueno_nombre") or "la doctora"
+    if (empresa.get("recordatorios") or {}).get("automatico"):
+        # v3.27: se pregunta la víspera a todos, así en la mañana la dueña ya sabe a quién llamar; y la encuesta, a la hora
+        cfg.update(temprano_hasta="23:59", horas_despues=1)
     return cfg
 
 
@@ -283,7 +286,7 @@ def primer_nombre(nombre: str) -> str:
     return n[0][:1].upper() + n[0][1:]
 
 
-def parametros(tipo: str, cita: dict, empresa: dict, zona: str) -> list[str]:
+def parametros(tipo: str, cita: dict, empresa: dict, zona: str, ahora: datetime | None = None) -> list[str]:
     """Los valores de {{1}}, {{2}}… para la plantilla (y para el mensaje normal)."""
     from . import reservas
 
@@ -301,6 +304,8 @@ def parametros(tipo: str, cita: dict, empresa: dict, zona: str) -> list[str]:
         return [nombre, dia, hora, sede, llegar, mapa]
     if tipo == "dia":
         _, vispera = momento_dia(cita, cfg, zona)
+        if ahora:  # la cita se anotó tarde y el aviso de la víspera sale el mismo día: es «de hoy»
+            vispera = reglas.dia_local(ahora, zona) < reglas.dia_local(cita["inicio"], zona)
         return [nombre, "de mañana" if vispera else "de hoy", hora, sede, llegar, mapa]
     if tipo == "hora":
         return [nombre, hora, sede, llegar, mapa]
