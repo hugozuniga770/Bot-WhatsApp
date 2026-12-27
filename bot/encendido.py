@@ -15,6 +15,7 @@ log = logging.getLogger("bot.encendido")
 
 SENTIRSE_UNICA = "59175013150"  # el WhatsApp público del negocio
 TANDA = "v3.28"
+SESIONES = "v3.29"  # después: preguntarle a la dueña sesiones y cobro
 CUPOS = 6
 CERRADO = "06-25"
 SUGERIR = ("Tratamientos faciales a quien pregunta por su piel, su rostro, arrugas, manchas o verse mejor: limpieza facial profunda, "
@@ -30,7 +31,20 @@ def _numero_sirve(empresa: dict) -> bool:
 
 
 def encender(almacen, ahora: datetime) -> list[int]:
-    """Los ids de los negocios a los que se les encendió esta tanda ahora."""
+    """Los ids de los negocios a los que se les encendió algo ahora."""
+    hechos = _primera_tanda(almacen, ahora)
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or SESIONES in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), SESIONES],
+                                             "recordatorios": {**(e.get("recordatorios") or {}), "sesiones": True}}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "Se encendió la pregunta de sesiones y cobro después de cada cita, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s: sesiones=%s", SESIONES, e["id"], pendientes.config(almacen.empresa(e["id"]))["sesiones"])
+        hechos.append(e["id"])
+    return sorted(set(hechos))
+
+
+def _primera_tanda(almacen, ahora: datetime) -> list[int]:
     hechos = []
     for e in almacen.empresas():
         if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or TANDA in (e.get("encendidos") or []):

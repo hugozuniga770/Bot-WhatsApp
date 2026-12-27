@@ -18,6 +18,16 @@ def test_RF106_se_enciende_una_sola_vez_y_respeta_lo_que_ya_estaba(almacen, empr
     assert encender(almacen, ahora) == [] and almacen.empresa(1)["mensajes_cortos"] is False
 
 
+def test_RF107_a_quien_ya_tenia_lo_anterior_solo_se_le_suma_lo_nuevo(almacen, empresa, ahora):
+    almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA, "encendidos": ["v3.28"], "mensajes_cortos": False,
+                                   "recordatorios": {"activo": True, "automatico": True}}, ahora)
+    assert encender(almacen, ahora) == [1]
+    e = almacen.empresa(1)
+    assert pendientes.config(e)["sesiones"] and e["mensajes_cortos"] is False and not e.get("agenda")
+    almacen.actualizar_empresa(1, {"recordatorios": {"activo": True, "automatico": True, "sesiones": False}}, ahora)
+    assert encender(almacen, ahora) == [] and not pendientes.config(almacen.empresa(1))["sesiones"]
+
+
 def test_RF106_los_demas_negocios_no_cambian(almacen, empresa, ahora):
     antes = almacen.empresa(1)
     assert encender(almacen, ahora) == [] and almacen.empresa(1) == antes

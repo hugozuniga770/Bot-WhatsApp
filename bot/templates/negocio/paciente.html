@@ -21,7 +21,7 @@
       <time datetime="{{ c.inicio.isoformat() }}">{{ c.inicio | dia_local | fecha }}</time>
       <span class="quien"><strong>{{ c.inicio | hora }}</strong><span class="suave chico">{{ c.servicio or 'Sin detalle' }}{% if c.sede %} · {{ c.sede }}{% endif %}</span></span>
       <span class="estado-cita">{{ c.estado | estado_cita }}</span>
-    </a>{% if seguimientos.get(c.id) %}{{ opinion(seguimientos[c.id]) }}{% endif %}</li>
+    </a>{% if seguimientos.get(c.id) %}{{ opinion(seguimientos[c.id]) }}{% if seguimientos[c.id].plan %}<p class="suave chico">{{ seguimientos[c.id].plan }}</p>{% endif %}{% endif %}</li>
     {% endfor %}
   </ul>
   {% else %}<p class="suave">Todavía no tiene citas.</p>{% endif %}

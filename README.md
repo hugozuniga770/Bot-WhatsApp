@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.28
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.29
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 27/12/2026 (mediodía): la **v3.29** le pregunta a la dueña, después de cada cita, cuántas sesiones faltan, cada cuánto y cuánto cobró; con eso invita al paciente cuando ya le toca y le manda las cuentas de la noche y de la semana (BOT-RF-107 a 109, C-57). 589 pruebas.
 - Estado al 27/12/2026 (mañana): la **v3.28** atiende como pidió Hugo: si preguntan dónde están, siempre va la ubicación con un botón que abre Maps; pueden venir varios pacientes a la misma hora; hay días que no se trabaja ningún año; el administrador escribe qué conviene sugerir, y quien tiene rol Asistente puede no ver dinero (BOT-RF-101 a 105, C-55). Todo se elige por negocio. 565 pruebas.
 - Estado al 27/12/2026 (madrugada): la **v3.27** hace que la dueña no tenga que tocar nada (pedido de Hugo): una hora después de cada cita el bot le pregunta al paciente si fue, su nota y cómo se siente; marca la cita y guarda su historial solo. A la dueña le llega por WhatsApp la lista de hoy con los números de quienes faltan confirmar, a quién llamar y, de noche, una sola pregunta por los que no contestaron. También suma mensajes más cortos con el estilo de la dueña y casillas para esconder pestañas. Todo viene apagado y se enciende por negocio (BOT-RF-96 a 100, C-54, D-54). 517 pruebas.
 - Estado al 27/12/2026: la **v3.26** suma, en cada negocio donde se active, la pantalla «Hoy» (a quién escribirle, qué citas confirmar), los recordatorios a la dueña y «Pedir un cambio», que le llega a Hugo como solicitud. Los avisos salen como notificación del panel en el celular, sin pasar por Meta. Todos los negocios ven cuántos dólares y días de crédito les quedan y eligen entre Sonnet y Haiku; Opus ya no se ofrece (BOT-RF-90 a 95, C-52, C-53, D-53). 416 pruebas.
@@ -127,6 +128,9 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-104 | **Qué conviene sugerir**, escrito por el administrador: el bot lo nombra una vez, como consejo, después de resolver la pregunta y nunca ante una urgencia |
 | BOT-RF-105 | **Asistente sin dinero**, por negocio: no ve pagos, cobros, crédito ni montos, y no puede cambiarlos |
 | BOT-RF-106 | **Encendido al publicar**, una sola vez y solo en el negocio de Sentirse Única (pedido de Hugo): todo automático, mensajes cortos, ubicación con mapa, 6 pacientes por horario, 25/06 cerrado y asistente sin dinero. Si no hay un WhatsApp personal de la dueña, lo automático queda apagado. Lo que después se cambie en el panel manda (`bot/encendido.py`) |
+| BOT-RF-107 | **Sesiones y cobro**: cuando un paciente termina la encuesta, o la dueña dice que vino, se le pregunta a ella por WhatsApp cuántas sesiones faltan, cada cuánto y cuánto cobró (una sola pregunta para varios pacientes, de 8:00 a 22:30). Contesta con sus palabras; el modelo económico lo pasa a datos y el bot le repite lo que anotó, por si quiere corregir. Queda en la cita, en la ficha del paciente y en Pagos |
+| BOT-RF-108 | **«Ya te toca»**: dos días antes de la siguiente sesión, si el paciente no tiene cita, el bot lo invita a elegir día (plantilla toca_tu_sesion fuera de las 24 horas). Una vez por sesión; no a quien pidió no recibir recordatorios |
+| BOT-RF-109 | **Cuentas por WhatsApp**: de noche, quién vino, quién no, cuánto entró por consultorio, qué cobro falta anotar y quién debe; el domingo, lo mismo de la semana |
 
 ## 2. Cómo funciona
 

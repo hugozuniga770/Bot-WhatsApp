@@ -86,6 +86,14 @@ PLANTILLAS = {
         "botones": ["Quiero reagendar", "No, gracias"],
         "ejemplo": ["Ana", "miércoles 9 de diciembre"],
     },
+    # v3.29: ya le toca la siguiente sesión, según lo que dijo la doctora después de la cita anterior
+    "sesion": {
+        "nombre": "toca_tu_sesion",
+        "cuerpo": "Hola, {{1}}. Ya te toca tu próxima sesión con {doctora}, en {{2}}. ¿Qué día y hora te quedan bien? "
+                  "Si no quieres recibir recordatorios, responde «sin recordatorios».",
+        "botones": [],
+        "ejemplo": ["Ana", "Top Center"],
+    },
     # v3.19: la copia de un aviso de paciente para el equipo, cuando no escribió al negocio en 24 horas
     "equipo": {
         "nombre": "aviso_para_equipo",
@@ -328,6 +336,8 @@ def parametros(tipo: str, cita: dict, empresa: dict, zona: str, ahora: datetime 
         return [nombre, "de mañana" if vispera else "de hoy", hora, sede, llegar, mapa]
     if tipo == "hora":
         return [nombre, hora, sede, llegar, mapa]
+    if tipo == "sesion":
+        return [nombre, sede]
     return [nombre, dia]
 
 

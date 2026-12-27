@@ -21,6 +21,7 @@ from . import vistas as W
 from .formato import telefono
 from .app import ctx
 from .notificaciones import es_de, leer_suscripcion
+from .sesiones import texto_plan
 from .seguridad import Limitador, exigir_csrf, ip_cliente, token_csrf
 
 negocio = Blueprint("negocio", __name__, url_prefix="/negocio")
@@ -388,7 +389,8 @@ def paciente(pid):
         valores = request.form
     citas = c.almacen.citas_de_paciente(g.empresa["id"], pid)
     return render_template("negocio/paciente.html", paciente=actual, citas=citas, resumen=A.resumen_paciente(citas),
-                           seguimientos={s["cita_id"]: s for s in c.almacen.seguimientos(g.empresa["id"], pid)},
+                           seguimientos={s["cita_id"]: {**s, "plan": plan[:1].upper() + plan[1:] if (plan := texto_plan(s, not g.sin_dinero)) else ""}
+                                         for s in c.almacen.seguimientos(g.empresa["id"], pid)},
                            errores=errores, valores=valores)
 
 

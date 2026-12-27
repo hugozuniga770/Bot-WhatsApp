@@ -134,6 +134,7 @@
     <label><input type="checkbox" name="whatsapp" value="1" {{ 'checked' if rec.whatsapp }}> Mandar los recordatorios también por WhatsApp (Meta los cobra si pasaron 24 horas y necesita la plantilla recordatorio_agenda aprobada)</label>
     <label>WhatsApp personal de la dueña (vacío: {{ e.dueno_numero | telefono }}) <input name="numero" type="tel" value="{{ rec.numero }}" inputmode="tel"></label>
     <label><input type="checkbox" name="automatico" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.automatico }}> Todo automático: el bot pregunta a cada paciente cómo le fue una hora después de su cita, marca solo si vino, guarda su historial y le manda todo a la dueña por WhatsApp (la lista de hoy cada mañana, citas nuevas y a quién llamar). Necesita «Avisos de cita» encendido.</label>
+    <label><input type="checkbox" name="sesiones" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.sesiones }}> Después de cada cita, preguntarle a la dueña por WhatsApp cuántas sesiones faltan, cada cuánto y cuánto cobró; avisarle al paciente cuando ya le toca, y mandarle a ella las cuentas de la noche y de la semana. Necesita «Todo automático» y la plantilla toca_tu_sesion aprobada.</label>
     <label>Enlace para dejar una reseña en Google (vacío: no se pide) <input name="google" type="url" value="{{ rec.google }}" placeholder="https://g.page/r/…/review"></label>
     <button class="boton" type="submit">Guardar recordatorios</button>
   </form>

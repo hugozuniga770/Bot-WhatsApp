@@ -11,7 +11,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, avisos, canales, clientes, coexistencia, encuesta, notificaciones, pendientes, reglas, reservas, solicitudes,
+from . import (aprendizaje, avisos, canales, clientes, coexistencia, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
                ventas, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 
@@ -63,6 +63,7 @@ SIN_BOT = "sin_bot"  # v3.5: la tarjeta dice familia o proveedor: el bot no le r
 EN_AGENDA = "en_agenda"  # v3.10: está guardado en los contactos del celular del negocio: el bot no le responde
 VIEJO = "viejo"          # v3.25: Meta lo entregó más de 24 horas tarde: la respuesta ya no llegaría
 ENCUESTA = "encuesta"    # v3.27: el paciente respondió la encuesta de después de la cita
+SESIONES = "sesiones"    # v3.29: la dueña contó cuántas sesiones faltan y cuánto cobró
 ASISTENCIA = "asistencia"  # v3.27: la dueña respondió si vinieron los pacientes que no contestaron
 SOLICITUD = "solicitud"  # v3.26: la dueña le pidió algo a quien administra el bot («Solicitud: …»)
 PACIENTE = "paciente"    # v3.10: dijo que ya es paciente: se le avisa que la dueña le escribe y el bot se calla para siempre
@@ -174,7 +175,7 @@ class Servicios:
         canal = reglas.canal_de(msg.numero)
         if canal == "whatsapp" and (pedido := self._es_solicitud(empresa, msg)) is not None:
             return self._recibir_solicitud(empresa, msg, pedido, ahora)
-        if canal == "whatsapp" and (resultado := self._respuesta_de_la_duena(empresa, msg, ahora)):
+        if canal == "whatsapp" and (resultado := self._respuesta_de_sesiones(empresa, msg, ahora) or self._respuesta_de_la_duena(empresa, msg, ahora)):
             return resultado
         if canal != "whatsapp" and not canales.canal_encendido(empresa, canal):
             return CANAL_APAGADO
@@ -555,7 +556,97 @@ class Servicios:
             self._escribir_a_la_duena(empresa, texto, ahora)
             self._almacen.actualizar_empresa(empresa["id"], {"pregunta_duena": {"citas": [c["id"] for c in citas], "fecha": ahora.isoformat()}}, ahora)
             hechos.append(("¿Vinieron?", texto))
+        if cfg["sesiones"]:
+            hechos += self._seguir_sesiones(empresa, ahora)
         return hechos
+
+    # ------------------------------------------------------------------ sesiones y cobro (v3.29)
+    def _seguir_sesiones(self, empresa: dict, ahora: datetime) -> list[tuple[str, str]]:
+        """Le pregunta a la dueña por los que vinieron, invita a los pacientes a los que ya les toca y manda las cuentas."""
+        eid, hechos = empresa["id"], []
+        if nuevos := sesiones.por_preguntar(self._almacen, empresa, ahora, self._zona):
+            listos = []
+            for s in nuevos:
+                cambios = {"preguntado": ahora}
+                antes = next((a for a in self._almacen.seguimientos(eid, s["paciente_id"]) if a["inicio"] < s["inicio"] and a["faltan"] is not None), None)
+                if antes and antes["faltan"] and s["faltan"] is None:  # venía de un plan: esta fue una de esas sesiones
+                    cambios.update(faltan=antes["faltan"] - 1, cada_dias=antes["cada_dias"])
+                listos.append(self._almacen.actualizar_seguimiento(eid, s["id"], cambios, ahora))
+            texto = sesiones.texto_pregunta(listos, self._zona)
+            self._escribir_a_la_duena(empresa, texto, ahora)
+            antes = self._pregunta_de_sesiones(empresa, ahora)
+            self._almacen.actualizar_empresa(eid, {"pregunta_sesiones": {
+                "citas": (antes + [s["cita_id"] for s in listos])[-sesiones.MAXIMO:], "fecha": ahora.isoformat(),
+                "listas": (empresa.get("pregunta_sesiones") or {}).get("listas") or [] if antes else []}}, ahora)
+            hechos.append(("Sesiones y cobro", texto))
+        cfg_avisos = avisos.config(empresa)
+        for s in sesiones.les_toca(self._almacen, empresa, ahora, self._zona) if cfg_avisos["activo"] else []:
+            if not self._almacen.es_nuevo(eid, f"sesion:{s['cita_id']}:{reglas.dia_local(ahora, self._zona)}", ahora):
+                continue  # si Meta todavía no aprobó la plantilla, se prueba otra vez mañana
+            resultado = self._avisar(empresa, cfg_avisos, self._almacen.cita(eid, s["cita_id"]), "sesion", self._whatsapp(empresa), ahora)
+            if resultado == ahora.isoformat():
+                # con «proxima», el día que conteste queda anotado y le llega a la dueña
+                self._almacen.actualizar_seguimiento(eid, s["id"], {"avisado": ahora, "paso": "proxima"}, ahora)
+            hechos.append(("Ya le toca", s["paciente_nombre"]))
+        for texto in sesiones.resumenes(self._almacen, empresa, ahora, self._zona):
+            self._escribir_a_la_duena(empresa, texto, ahora)
+            hechos.append(("Cuentas", texto))
+        return hechos
+
+    @staticmethod
+    def _pregunta_de_sesiones(empresa: dict, ahora: datetime) -> list[int]:
+        """Las citas por las que se le preguntó hace poco (también las ya contestadas, por si corrige algo)."""
+        pregunta = empresa.get("pregunta_sesiones") or {}
+        vigente = pregunta.get("citas") and ahora - datetime.fromisoformat(pregunta["fecha"]) <= sesiones.VIGENCIA
+        return list(pregunta["citas"]) if vigente else []
+
+    def _respuesta_de_sesiones(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> str | None:
+        """«Ana 5 más, cada semana, 250»: lo que contesta la dueña, en sus palabras. None: el mensaje era para otra cosa."""
+        if msg.tipo != "text" or not pendientes.config(empresa)["sesiones"] or msg.numero != pendientes.numero_de_la_duena(empresa):
+            return None
+        ids, eid = self._pregunta_de_sesiones(empresa, ahora), empresa["id"]
+        if not ids or not sesiones.parece_respuesta(msg.texto):
+            return None
+        if msg.enviado and msg.enviado < int(datetime.fromisoformat(empresa["pregunta_sesiones"]["fecha"]).timestamp()) - 3600:
+            return None  # llegó tarde: es de antes de la pregunta
+        todos = {s["cita_id"]: s for s in self._almacen.seguimientos(eid, limite=400)}
+        lista = [todos[i] for i in ids if i in todos]
+        whatsapp = self._whatsapp(empresa)
+        leidos: list[dict] | None = []
+        try:
+            r = self._economica(empresa).responder([{"role": "user", "content": sesiones.para_leer(msg.texto, lista)}], extra_sistema=sesiones.SISTEMA)
+            self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), r.entrada, r.salida, getattr(r, "costo", None))
+            leidos = sesiones.leer(r.texto, len(lista))
+        except Exception:
+            log.exception("No se pudo leer lo que contó la dueña de %s", empresa.get("slug"))
+        if leidos is None:
+            return None
+        if not leidos:
+            if (empresa.get("pregunta_duena") or {}).get("citas"):
+                return None  # puede estar contestando «¿vinieron?»
+            whatsapp.enviar_texto(msg.numero, sesiones.NO_ENTENDI.format(nombre=avisos.primer_nombre(lista[-1]["paciente_nombre"])))
+            return SESIONES
+        anotados = []
+        for dicho in leidos:
+            s = lista[dicho["n"] - 1]
+            plan = {k: dicho[k] for k in ("faltan", "cada_dias", "saldo", "indicacion") if k in dicho}
+            if plan.get("faltan") == 0:
+                plan["cada_dias"] = None
+            nuevo = self._almacen.actualizar_seguimiento(eid, s["id"], plan, ahora)
+            cita = self._almacen.cita(eid, s["cita_id"])
+            cobro = {k: dicho[k] for k in ("cobrado", "metodo_pago") if k in dicho}
+            if "cobrado" in cobro and "metodo_pago" not in cobro and not cita["metodo_pago"]:
+                cobro["metodo_pago"] = "otro"
+            if cobro:
+                cita = self._almacen.actualizar_cita(eid, cita["id"], cobro, ahora)
+            anotados.append({**nuevo, "cobrado": cita["cobrado"], "metodo_pago": cita["metodo_pago"]})
+            todos[s["cita_id"]] = nuevo
+        self._almacen.actualizar_empresa(eid, {"pregunta_sesiones": {
+            **empresa["pregunta_sesiones"], "listas": sorted({*(empresa["pregunta_sesiones"].get("listas") or []), *(a["cita_id"] for a in anotados)})}}, ahora)
+        listas = self._almacen.empresa(eid)["pregunta_sesiones"]["listas"]
+        faltan = [s["paciente_nombre"] for s in lista if s["cita_id"] not in listas]
+        whatsapp.enviar_texto(msg.numero, sesiones.texto_anotado(anotados, faltan))
+        return SESIONES
 
     def _escribir_a_la_duena(self, empresa: dict, texto: str, ahora: datetime) -> bool:
         numero = pendientes.numero_de_la_duena(empresa)

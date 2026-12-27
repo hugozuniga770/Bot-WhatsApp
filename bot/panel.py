@@ -159,7 +159,7 @@ def guardar_recordatorios(eid):
     else:
         minutos = int(f.get("minutos", "")) if f.get("minutos", "").isdigit() else P.CONFIG_POR_DEFECTO["minutos"]
         cfg = {"activo": f.get("activo") == "1", "whatsapp": f.get("whatsapp") == "1", "numero": numero, "minutos": max(15, min(minutos, 720)),
-               "automatico": f.get("automatico") == "1", "google": google}
+               "automatico": f.get("automatico") == "1", "sesiones": f.get("sesiones") == "1", "google": google}
         c.almacen.actualizar_empresa(eid, {"recordatorios": cfg}, c.ahora())
         flash(f"Recordatorios a la dueña {'activados' if cfg['activo'] else 'apagados'}.", "ok")
         if cfg["automatico"] and not cfg["activo"]:
