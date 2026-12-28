@@ -20,7 +20,13 @@ WEB = "v3.31"  # después: el calendario de reservas de la página web
 DESCANSO = "v3.34"  # después: no gastar en Claude mientras WhatsApp no entrega
 PREGUNTAS = "v3.35"  # después: la dueña le pregunta al bot por su agenda
 CALLADOS = "v3.36"  # después: que nadie quede callado
+MANDAR = "v3.37"  # después: mandar a la página web
 RETOMAR_MIN = 10
+PARTES = """Todos los tratamientos: /tratamientos
+Fisioterapia y piso pélvico, fisioterapia, piso pélvico, incontinencia, orina, próstata, láser vaginal, rehabilitación, lesión, ozono, ozonoterapia: /fisioterapia
+Faciales, facial, bótox, botox, ácido hialurónico, hilos, ojeras, arrugas, manchas, acné, rosácea, peeling, limpieza facial, limpieza profunda, verrugas: /faciales
+Corporales y peso, corporal, tirse, bajar de peso, adelgazar, grasa, reductor, glúteos, drenaje, queloides, radiofrecuencia: /corporales
+Consultorios, consultorio: /consultorios"""
 PAGINA = "https://sentirse-unica.com"
 FERIADOS = ["01-01", "12-25"]  # los que la web ya publica como cerrados
 CUPOS = 6
@@ -81,6 +87,14 @@ def encender(almacen, ahora: datetime) -> list[int]:
         almacen.registrar_evento(e["id"], "aviso", "El bot ya no se calla por las respuestas automáticas, y si contestan a mano y nadie sigue, "
                                  f"contesta a los {RETOMAR_MIN} minutos. Ningún consultorio va sin su Google Maps, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", CALLADOS, e["id"])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or MANDAR in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), MANDAR], "web_url": e.get("web_url") or PAGINA,
+                                             "web_sugerir": True, "web_partes": e.get("web_partes") or PARTES}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya manda a la página web a quien pregunta por precios, tratamientos o reservas, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s", MANDAR, e["id"])
         hechos.append(e["id"])
     return sorted(set(hechos))
 

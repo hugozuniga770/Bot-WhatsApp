@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.36.1
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.37
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 28/12/2026: la **v3.37** manda a la página web del negocio a quien pregunta por precios, tratamientos o reservas, con un botón pegado a la respuesta (BOT-RF-120, C-66). Se activa por negocio. 754 pruebas.
 - Estado al 28/12/2026: con la **v3.36**, el bot no se calla por las respuestas automáticas del anuncio de Facebook o de la app WhatsApp Business; si contestan a mano y después nadie sigue, contesta él a los minutos que se elijan (BOT-RF-118), y ningún consultorio se nombra sin su Google Maps (BOT-RF-119). Se activa por negocio. 737 pruebas.
 - Estado al 27/12/2026 (19:30): con la **v3.34**, si WhatsApp deja de entregar por falta de pago (código 131042), el bot descansa: no llama a Claude, prueba cada rato con un saludo fijo y, cuando Meta vuelve a entregar, contesta a quienes quedaron esperando (BOT-RF-116, C-62, D-55). Se elige por negocio. 684 pruebas.
 - Estado al 27/12/2026 (18:30): la **v3.33** ve y oye los videos de WhatsApp en los negocios con clave de Groq: Claude recibe tres imágenes del video y lo que se dice en él (BOT-RF-115, C-61). Sin clave, todo sigue igual. 659 pruebas.
@@ -147,6 +148,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-117 | **La dueña le pregunta al bot por su agenda**: en el chat consigo misma del WhatsApp del negocio (texto o audio) o en el panel. Claude solo mira la agenda con herramientas de lectura: citas por día, hora o consultorio, un paciente, o quién espera respuesta. La respuesta llega como notificación a los celulares de la dueña y queda en el panel con el botón «Escribirle» de cada paciente. No habla de dinero y no contesta las notas que ella se deja |
 | BOT-RF-118 | **Que nadie quede callado**: una respuesta que sale hasta 3 segundos después del mensaje de la persona es automática (anuncio de Facebook, app WhatsApp Business): el bot no se calla, no aprende de ella y completa lo que le falte. Si contestaron a mano y la persona vuelve a escribir, el bot espera los minutos elegidos y, si nadie sigue, contesta con toda la charla a la vista; un «gracias» no lo contesta. No aplica si la persona pidió hablar con alguien, si es paciente antiguo o si está en los contactos. En la tarjeta del cliente, «reactivar» contesta en el momento lo pendiente |
 | BOT-RF-119 | **Ningún consultorio sin su Google Maps**: si preguntan dónde es, o el bot nombra un consultorio, va su mensaje con la dirección y el botón «Abrir en Maps», sin el enlace a la vista. Se manda una vez por charla y por consultorio, o cada vez que lo pidan. Si el botón falla, va el enlace en el texto |
+| BOT-RF-120 | **Mandar a la página web**: a quien pregunta por precios, tratamientos, promociones o reservas, la respuesta lleva pegado el botón «Ver en la página», que abre la parte de lo que preguntó. Una vez por charla, o cuando la pidan; nunca en una urgencia, un reclamo ni a quien escribió desde la página. No suma mensajes. Si el botón falla, va la dirección en el texto |
 
 ## 2. Cómo funciona
 

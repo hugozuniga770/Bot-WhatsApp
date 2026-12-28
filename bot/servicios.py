@@ -15,6 +15,7 @@ from . import agenda as agenda_negocio
 from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
+from . import pagina
 from .web_publica import enlace_personal
 
 log = logging.getLogger(__name__)
@@ -352,8 +353,10 @@ class Servicios:
                 fija = None  # v3.36: la contesta Claude, que manda el consultorio con su mapa
             if fija:
                 fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
-                if whatsapp.enviar_texto(msg.numero, fija):
-                    self._almacen.agregar(eid, msg.numero, "assistant", fija, ahora)
+                parte = pagina.que_mandar(empresa, msg.texto, fija, self._almacen.historial(eid, msg.numero)) if canal == "whatsapp" else None
+                envio, dicho = pagina.mandar(whatsapp, msg.numero, empresa, fija, parte, True) if parte else (whatsapp.enviar_texto(msg.numero, fija), fija)
+                if envio:
+                    self._almacen.agregar(eid, msg.numero, "assistant", dicho, ahora)
                     self._almacen.marcar_actividad(eid, "respuesta", ahora)
                     self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
                                         lineas_despues=[("bot", fija[:reglas.LARGO_LINEA])])
@@ -368,9 +371,15 @@ class Servicios:
         imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"][-MAX_FOTOS_CLAUDE:], ahora) if rafaga["fotos"] else []
         imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
 
-        enviar_qr, notas, con_ubicacion = [], [], False
+        enviar_qr, notas, con_ubicacion, de_la_web = [], [], False, []
+        con_pagina = canal == "whatsapp" and pagina.activa(empresa)
 
         def ejecutar(nombre, entrada):
+            if nombre == pagina.NOMBRE:
+                if not con_pagina:
+                    return {"ok": False, "motivo": "sin_pagina"}
+                de_la_web[:] = [pagina.parte_de(empresa, str((entrada or {}).get("parte") or ""))]
+                return {"ok": True, "nota": "El botón sale pegado a tu respuesta: escríbela ahora, sin la dirección."}
             if nombre in ventas.NOMBRES:
                 return self._herramienta_de_venta(empresa, msg.numero, nombre, entrada, whatsapp, ahora, notas)
             r = reservas.ejecutar_herramienta(nombre, entrada, self._almacen, empresa, msg.numero, ahora, self._zona)
@@ -394,8 +403,9 @@ class Servicios:
                 # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                     + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
-                herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion)
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.INSTRUCCIONES if con_pagina else "") + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
+                herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion) \
+                    + ([pagina.herramienta(empresa)] if con_pagina else [])
                 respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
                                                                ejecutar=ejecutar, **fotos)
         except Exception as e:
@@ -423,18 +433,29 @@ class Servicios:
             return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
         texto, pide_humano = reglas.separar_marca(texto)
         texto = reglas.cierre_redes(texto, empresa, canal)  # v3.23: siempre manda al WhatsApp del negocio
-        if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
+        if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(pagina.sin_nota(anterior).removesuffix(pagina.INVITA)):
             # v3.8: nunca el mismo mensaje dos veces seguidas
             log.warning("[%s] respuesta igual a la anterior para %s: no se manda", empresa.get("slug"), ocultar_numero(msg.numero))
             return REPETIDO
+        pidio_la_web = bool(de_la_web)
+        if con_pagina and texto and not pide_humano and not de_la_web:
+            # v3.37: preguntó por precios, tratamientos o reservas y Claude no mandó la página: va igual, una vez por charla
+            preguntado = " ".join(rafaga.get("textos") or [msg.texto])
+            de_la_web = [p for p in [pagina.que_mandar(empresa, preguntado, texto, historial)] if p]
+        if pide_humano or (notas and not texto):
+            de_la_web = []
         if notas and not texto:
             # Solo mandó botones o una imagen: queda anotado para que Claude sepa qué mostró
             self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas), ahora)
             self._almacen.marcar_actividad(eid, "respuesta", ahora)
-        if texto:
-            envio = whatsapp.enviar_texto(msg.numero, texto)
+        if texto or de_la_web:
+            if de_la_web:
+                envio, guardado = pagina.mandar(whatsapp, msg.numero, empresa, texto, de_la_web[0], not pidio_la_web)
+                texto = texto or pagina.INVITA
+            else:
+                envio, guardado = whatsapp.enviar_texto(msg.numero, texto), texto
             if envio:
-                self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas + [texto]), ahora)
+                self._almacen.agregar(eid, msg.numero, "assistant", " ".join(notas + [guardado]), ahora)
                 self._almacen.marcar_actividad(eid, "respuesta", ahora)
                 self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
                                     lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
