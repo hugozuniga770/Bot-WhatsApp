@@ -153,6 +153,10 @@
     <label><input type="checkbox" name="automaticas" value="1" {{ 'checked' if e.automaticas }}> No callarse por las respuestas automáticas del anuncio de Facebook o de la app WhatsApp Business (salen al instante, no las escribe nadie)</label>
     <label>Si contestan a mano y después nadie sigue, que conteste el bot a los tantos minutos (0: no contesta hasta que termine la pausa) <input name="retomar_min" type="number" min="0" max="720" value="{{ e.retomar_min or 0 }}" inputmode="numeric"></label>
     {% if e.descansar and e.descanso and e.descanso.activo %}<p class="ayuda">Ahora descansa. Esperan respuesta: {{ e.descanso.esperando|length }}. Falta el pago en <a href="https://business.facebook.com/billing_hub/accounts" target="_blank" rel="noopener noreferrer">Meta</a>.</p>{% endif %}
+    <label><input type="checkbox" name="cuidar_precios" value="1" {{ 'checked' if e.cuidar_precios }}> No dejar salir un precio ni un descuento que no esté escrito en la información del negocio: el bot lo corrige antes de mandarlo</label>
+    <label><input type="checkbox" name="vender_mejor" value="1" {{ 'checked' if e.vender_mejor }}> Saber contestar «está caro», «en otro lado cuesta menos» y «lo voy a pensar», sin presionar</label>
+    <label>Qué incluye cada tratamiento, para explicar el precio (vacío: solo lo que dice la información del negocio)
+      <textarea name="incluye" rows="5" placeholder="Limpieza facial: extracción, vapor y mascarilla">{{ e.incluye or '' }}</textarea></label>
     <label>Qué conviene sugerir (vacío: nada)
       <textarea name="sugerir" rows="3" placeholder="Los tratamientos faciales, si preguntan por estética">{{ e.sugerir or '' }}</textarea></label>
     <label>Qué hacer antes de la sesión, uno por línea (vacío: nada)

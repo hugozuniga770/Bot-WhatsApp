@@ -12,7 +12,7 @@ from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
+from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from .web_publica import enlace_personal
@@ -369,13 +369,20 @@ class Servicios:
         imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
 
         enviar_qr, notas, con_ubicacion = [], [], False
+        # v3.38: los montos que este mensaje puede nombrar (None: el negocio no lo activó)
+        permitidos = precios.de_la_empresa(empresa) | precios.de_la_duena(tarjeta) if empresa.get("cuidar_precios") else None
 
         def ejecutar(nombre, entrada):
             if nombre in ventas.NOMBRES:
+                if malos := self._precios_inventados(nombre, entrada, permitidos):
+                    return {"ok": False, "motivo": "precio_fuera_de_lista", "no_estan_en_la_lista": malos,
+                            "que_hacer": "No se mandó. Repítelo solo con precios de la lista; si uno no está, déjalo vacío."}
                 return self._herramienta_de_venta(empresa, msg.numero, nombre, entrada, whatsapp, ahora, notas)
             r = reservas.ejecutar_herramienta(nombre, entrada, self._almacen, empresa, msg.numero, ahora, self._zona)
             if nombre == "reservar_turno" and r.get("ok") and r.get("se_envia_qr"):
                 enviar_qr.append(True)
+            if permitidos is not None:
+                permitidos.update(precios.numeros(str(r)))
             return r
 
         try:
@@ -422,6 +429,8 @@ class Servicios:
         if es_paciente:
             return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
         texto, pide_humano = reglas.separar_marca(texto)
+        if permitidos is not None:
+            texto = self._con_precios_de_la_lista(empresa, texto, permitidos, historial, ahora)
         texto = reglas.cierre_redes(texto, empresa, canal)  # v3.23: siempre manda al WhatsApp del negocio
         if texto and not notas and reglas.normalizar_texto(texto) == reglas.normalizar_texto(anterior):
             # v3.8: nunca el mismo mensaje dos veces seguidas
@@ -478,6 +487,38 @@ class Servicios:
             return DERIVADO
 
         return RESPONDIDO if texto or notas else VACIO
+
+    # ------------------------------------------------------------ ningún precio inventado (v3.38)
+    @staticmethod
+    def _precios_inventados(nombre: str, entrada: dict | None, permitidos: set | None) -> list[str]:
+        """Los precios fuera de la lista que irían en unos botones o en la imagen de servicios."""
+        if permitidos is None or nombre not in ("enviar_botones", "enviar_imagen_servicios"):
+            return []
+        e = entrada or {}
+        items = [i for i in (e.get("items") or []) if isinstance(i, dict)]
+        dicho = "\n".join(str(x or "") for x in (e.get("texto"), *(e.get("opciones") or []), e.get("titulo"), e.get("pie"),
+                                                 *(v for i in items for v in (i.get("nombre"), i.get("detalle")))))
+        columna = "\n".join(f"Bs {n}" for i in items for n in re.findall(r"\d[\d.,]*\d|\d", str(i.get("precio") or "")))
+        return precios.fuera_de_lista(f"{dicho}\n{columna}", permitidos)
+
+    def _con_precios_de_la_lista(self, empresa: dict, texto: str, permitidos: set, historial: list, ahora: datetime) -> str:
+        """El mismo texto si sus precios están en la lista. Si no, Claude lo corrige una vez; si insiste, va un aviso fijo."""
+        malos = precios.fuera_de_lista(texto, permitidos)
+        if not malos:
+            return texto
+        eid, dueno = empresa["id"], empresa.get("dueno_nombre") or "la dueña"
+        nuevo = ""
+        try:  # sin herramientas: lo que tenía que anotar o mandar ya se hizo
+            r = self._asistente(empresa).responder(historial, extra_sistema=precios.CORREGIR.format(
+                texto=texto, montos=", ".join(malos), dueno=dueno))
+            self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), r.entrada, r.salida, getattr(r, "costo", None))
+            nuevo = reglas.separar_marca(reglas.separar_paciente(r.texto)[0])[0]
+        except Exception:
+            log.exception("[%s] no se pudo corregir un precio", empresa.get("slug"))
+        corregido = bool(nuevo) and not precios.fuera_de_lista(nuevo, permitidos)
+        self._almacen.registrar_evento(eid, "aviso", f"El bot iba a decir un precio que no está en la lista ({', '.join(malos)}) y no se mandó. "
+                                       + ("Lo corrigió solo." if corregido else f"Le dijo que se lo confirma {dueno}."), ahora)
+        return nuevo if corregido else precios.RESPALDO[reglas.trato(empresa)].format(dueno=dueno)
 
     def _pausar(self, eid: int, numero: str, hasta: datetime) -> None:
         """Pausa el chat hasta `hasta`, sin acortar una pausa más larga (v3.10: la de un paciente es para siempre)."""
