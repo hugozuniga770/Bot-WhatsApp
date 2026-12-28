@@ -1530,7 +1530,7 @@ class Servicios:
             # Sigue pendiente hasta que se conteste: si se corta aquí o no hay saldo, se prueba de nuevo sin repetir la charla
             espera.update(msg=asdict(msg), sin_anotar=[])
             self._guardar_pendiente(eid, numero, espera, ahora)
-            espera.update(retomado=True, charla=retomar.NOTA + espera.get("charla", ""))
+            espera.update(retomado=True, charla=(retomar.NOTA_DEMORA if espera.get("demora") else retomar.NOTA) + espera.get("charla", ""))
             tarjeta = self._almacen.contacto_por_numero(eid, numero)
             if empresa.get("descansar") and self._puede_descansar and self._dejar_en_espera(empresa, msg, espera, tarjeta, ahora):
                 self._almacen.pausar(eid, numero, ahora)  # WhatsApp no entrega: contesta cuando vuelva
@@ -1555,6 +1555,8 @@ class Servicios:
         eid = empresa["id"]
         if empresa.get("rescatar"):
             self._rescatar(eid, ahora)
+        if empresa.get("rescatar_automaticas"):
+            self._rescatar_automaticas(eid, ahora)
         for numero in list(retomar.estado(self._almacen.empresa(eid))["esperando"]):
             try:
                 self.retomar_chat(eid, numero, ahora)
@@ -1581,6 +1583,23 @@ class Servicios:
             self._almacen.actualizar_empresa(eid, {"retomar": r, "rescatar": False}, ahora)
         log.info("[%s] rescate: vuelve a hablar en %s chats, callados a mano %s, esperan %s", empresa.get("slug"), sueltos,
                  len(r["pausas"]), [ocultar_numero(n) for n in r["esperando"]])
+
+    def _rescatar_automaticas(self, eid: int, ahora: datetime) -> None:
+        """Una sola vez, al publicar la v3.36.2: a quien en el último día solo le contestó una respuesta automática le contesta el bot."""
+        with self._lock_de(eid, "retomar"):
+            empresa = self._almacen.empresa(eid)
+            r, nuevos = retomar.estado(empresa), []
+            for tarjeta in self._almacen.contactos(eid, limite=5000):  # los más recientes primero; en un día no llegan tantos
+                numero, ultimo = tarjeta["numero"], tarjeta.get("ultimo_contacto")
+                if not ultimo or ahora - ultimo >= descanso.VENTANA or reglas.canal_de(numero) != "whatsapp" or numero in r["esperando"] \
+                        or reglas.esta_pausado(self._almacen.pausado_hasta(eid, numero), ahora) or not self._lo_atiende_el_bot(empresa, numero) \
+                        or not retomar.solo_automatica(tarjeta, self._almacen.fechas_del_chat(eid, numero)):
+                    continue
+                if espera := retomar.rescate(tarjeta, ahora, automatica=True):
+                    r["esperando"][numero] = espera
+                    nuevos.append(numero)
+            self._almacen.actualizar_empresa(eid, {"retomar": r, "rescatar_automaticas": False}, ahora)
+        log.info("[%s] solo les contestó una respuesta automática: %s", empresa.get("slug"), [ocultar_numero(n) for n in nuevos])
 
     # ------------------------------------------------------------ la dueña pregunta por su agenda (v3.35)
     def _pregunta_a_si_misma(self, empresa: dict, eco: EcoDelNegocio, ahora: datetime) -> str:

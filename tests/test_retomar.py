@@ -311,3 +311,68 @@ def test_RF118_recuerda_que_llego_por_un_anuncio(a_mano, almacen, asistente, aho
     a_mano.escribe("Info", ahora + 2 * MIN, anuncio="Piso pélvico")
     a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN)
     assert asistente.historiales[-1][-1]["content"] == "[Llegó desde un anuncio de Meta. Piso pélvico]\nInfo"
+
+
+# ------------------------------------------------------------------ v3.36.2: a quien solo le contestó una respuesta automática
+@pytest.fixture
+def viejos(bot, almacen, ahora):
+    """Como quedaban los chats antes de la v3.36, hace 5 horas y con la pausa ya terminada: {quién: número}."""
+    almacen.actualizar_empresa(1, {"automaticas": False, "retomar_min": 0, "pausa_horas": 2}, ahora)
+    hora, quienes = ahora - timedelta(hours=5), {}
+
+    def chat(quien, *pasos):
+        numero = quienes[quien] = f"591700001{len(quienes):02}"
+        for i, (de, texto, seg) in enumerate(pasos):
+            cuando, id_ = hora + seg * SEG, f"{quien}{i}"
+            if de == "ella" and pasos[i - 1][0] == "callado":
+                continue  # ya salió mientras el bot esperaba
+            if de == "ella":
+                bot.registrar_eco(almacen.empresa(1), EcoDelNegocio(id_, numero, "text" if texto else "interactive", texto), cuando)
+            else:
+                bot._espera_texto = 3 if de == "callado" else 0
+                bot.sueno[:] = [lambda s=pasos[i + 1]: bot.sueno.clear() or bot.registrar_eco(
+                    almacen.empresa(1), EcoDelNegocio(f"{id_}a", numero, "text" if s[1] else "interactive", s[1]), hora + s[2] * SEG)] if de == "callado" else []
+                bot.atender(almacen.empresa(1), MensajeEntrante(id_, numero, "text", texto), cuando)
+    chat("sola", ("callado", "¿Dónde están?", 0), ("ella", AUTO, 2))
+    chat("siguio", ("callado", "Info", 0), ("ella", AUTO, 1), ("cliente", "¿Cuánto cuesta?", 50))
+    chat("sin_texto", ("callado", "Hola", 0), ("ella", "", 2))
+    chat("dos", ("callado", "¿Dónde queda?", 0), ("ella", AUTO, 1), ("ella", "¡Gracias por escribir!", 3))
+    chat("eco_antes", ("ella", AUTO, 0), ("cliente", "¿Dónde es?", 1))
+    chat("a_mano", ("callado", "Hola", 0), ("ella", AUTO, 2), ("ella", "Le cuento que…", 600))
+    chat("del_bot", ("cliente", "Hola", 0))
+    almacen.actualizar_empresa(1, {"automaticas": True, "retomar_min": 10, "rescatar_automaticas": True}, ahora)
+    return quienes
+
+
+def test_RF118_les_escribe_una_vez_a_quienes_solo_recibieron_la_automatica(bot, viejos, almacen, wa, asistente, ahora):
+    wa.enviados.clear()
+    asistente.historiales.clear()
+    bot.revisar_pendientes(almacen.empresa(1), ahora)
+    assert {n for n, _ in wa.enviados} == {viejos[q] for q in ("sola", "siguio", "sin_texto", "dos", "eco_antes")}
+    assert {e[0] for e in wa.enlaces} == {viejos["sola"], viejos["dos"], viejos["eco_antes"]} and len(wa.enlaces) == 9  # preguntaron dónde es
+    assert "Info\n¿Cuánto cuesta?" in [h[-1]["content"] for h in asistente.historiales]
+    assert "Discúlpate" in asistente.extra_sistema and "contestó a mano" not in asistente.extra_sistema
+    antes = len(wa.enviados)
+    bot.revisar_pendientes(almacen.empresa(1), ahora + 20 * MIN)
+    assert len(wa.enviados) == antes and not almacen.empresa(1)["rescatar_automaticas"]
+
+
+def test_RF118_no_les_escribe_si_ya_paso_un_dia_o_estan_en_los_contactos(bot, viejos, almacen, wa, ahora):
+    wa.enviados.clear()
+    almacen.agenda_contacto(1, viejos["sola"], "Ana", True, ahora)
+    bot._rescatar_automaticas(1, ahora)
+    assert set(almacen.empresa(1)["retomar"]["esperando"]) == {viejos[q] for q in ("siguio", "sin_texto", "dos", "eco_antes")}
+    almacen.actualizar_empresa(1, {"retomar": {}}, ahora)
+    bot._rescatar_automaticas(1, ahora + timedelta(hours=20))
+    assert not almacen.empresa(1)["retomar"]["esperando"]
+
+
+def test_RF118_ese_rescate_se_pide_una_vez_y_solo_para_ella(almacen, empresa, ahora):
+    encender(almacen, ahora)
+    assert not almacen.empresa(1).get("rescatar_automaticas")
+    almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA}, ahora)
+    encender(almacen, ahora)
+    assert almacen.empresa(1)["rescatar_automaticas"]
+    almacen.actualizar_empresa(1, {"rescatar_automaticas": False}, ahora)
+    encender(almacen, ahora)
+    assert not almacen.empresa(1)["rescatar_automaticas"]
