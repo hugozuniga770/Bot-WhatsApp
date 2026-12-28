@@ -345,3 +345,9 @@ img.comprobante.qr { max-width: 220px; }
 .barras { list-style: none; padding: 0; margin: .8rem 0 0; }
 .barras li { display: grid; grid-template-columns: 2.6rem 1fr 2rem; gap: .6rem; align-items: center; }
 .barras progress { width: 100%; height: .6rem; accent-color: var(--tajibo); }
+
+/* v3.35: preguntarle a la agenda */
+.pregunta-agenda { display: grid; gap: .6rem; }
+.pregunta-agenda label { font-weight: 600; }
+.pregunta-agenda .boton { justify-self: start; }
+.respuesta-agenda { white-space: pre-line; overflow-wrap: anywhere; }

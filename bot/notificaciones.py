@@ -96,8 +96,8 @@ class Notificador:
         return "falla"
 
 
-def avisar(almacen, notificador, empresa_id: int | None, titulo: str, texto: str, enlace: str) -> int:
-    """A todos los celulares de un negocio (o a los del administrador, con `None`). Devuelve a cuántos llegó.
+def avisar(almacen, notificador, empresa_id: int | None, titulo: str, texto: str, enlace: str, rol: str = "") -> int:
+    """A todos los celulares de un negocio (o a los del administrador, con `None`), o solo a los de un rol. Devuelve a cuántos llegó.
 
     Nunca frena lo que se estaba haciendo: si algo falla, queda en el registro.
     """
@@ -106,6 +106,8 @@ def avisar(almacen, notificador, empresa_id: int | None, titulo: str, texto: str
     enviados = 0
     try:
         for s in almacen.suscripciones(empresa_id):
+            if rol and (almacen.usuario(s["usuario_id"]) or {}).get("rol") != rol:
+                continue
             resultado = notificador.enviar(s["datos"], titulo, texto, enlace)
             if resultado == "vencida":
                 almacen.borrar_suscripcion(s["endpoint"])

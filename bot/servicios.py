@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, reglas, reservas, sesiones, solicitudes,
+from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, preguntas, reglas, reservas, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from .web_publica import enlace_personal
@@ -69,6 +69,9 @@ VIEJO = "viejo"          # v3.25: Meta lo entregó más de 24 horas tarde: la re
 ENCUESTA = "encuesta"    # v3.27: el paciente respondió la encuesta de después de la cita
 SESIONES = "sesiones"    # v3.29: la dueña contó cuántas sesiones faltan y cuánto cobró
 ASISTENCIA = "asistencia"  # v3.27: la dueña respondió si vinieron los pacientes que no contestaron
+PREGUNTA = "pregunta"    # v3.35: la dueña preguntó por su agenda y la respuesta le llegó al celular
+PREGUNTA_SIN_CELULAR = "pregunta_sin_celular"  # se contestó, pero ella no activó las notificaciones: solo está en el panel
+NOTA = "nota"            # v3.35: algo que la dueña se escribió a sí misma y no era una pregunta
 CONSEJO = "consejo"      # v3.32: la dueña dijo qué hacer antes de una sesión
 SOLICITUD = "solicitud"  # v3.26: la dueña le pidió algo a quien administra el bot («Solicitud: …»)
 PACIENTE = "paciente"    # v3.10: dijo que ya es paciente: se le avisa que la dueña le escribe y el bot se calla para siempre
@@ -136,7 +139,7 @@ class Servicios:
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
                  fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None,
-                 fabrica_economica=None, notificador=None, fabrica_transcriptor=None):
+                 fabrica_economica=None, notificador=None, fabrica_transcriptor=None, fabrica_agenda=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
@@ -145,6 +148,8 @@ class Servicios:
         self._clasificador = fabrica_clasificador or fabrica_asistente
         # v3.8.3: aprender de las respuestas de la dueña va con el modelo económico (con el mismo manual)
         self._economica = fabrica_economica or fabrica_asistente
+        self._agenda = fabrica_agenda or self._economica  # v3.35: contesta a la dueña sobre su agenda
+        self._pedidas: dict[int, list[datetime]] = {}  # cuándo preguntó cada negocio en la última hora
         self._transcriptor = fabrica_transcriptor  # v3.30: pasa los audios a texto (None si el negocio no tiene clave)
         # v3.6: firma las direcciones de las imágenes que arma el bot (/img/<slug>/<id>?f=…)
         self._firmar = firmar
@@ -927,19 +932,22 @@ class Servicios:
 
     def _oir(self, empresa: dict, msg: MensajeEntrante, ahora: datetime) -> MensajeEntrante:
         """v3.30: el mismo mensaje con lo que dice el audio, o igual que llegó si no se pudo (o el negocio no tiene clave)."""
-        transcriptor = self._transcriptor_de(empresa)
-        if not transcriptor or not msg.media_id:
-            return msg
-        try:
-            ok, datos = self._whatsapp(empresa).descargar_media(msg.media_id)
-            texto = transcriptor.texto(*datos) if ok else ""
-        except Exception:
-            log.exception("Falló un audio de %s", ocultar_numero(msg.numero))
-            return msg
+        texto = self._texto_del_audio(empresa, msg.media_id, msg.numero)
         if not texto:
             return msg
         self._anotar_lo_dicho(empresa, msg.numero, texto, ahora)
         return replace(msg, tipo="text", texto=texto, voz=True)
+
+    def _texto_del_audio(self, empresa: dict, media_id: str, numero: str) -> str:
+        transcriptor = self._transcriptor_de(empresa)
+        if not transcriptor or not media_id:
+            return ""
+        try:
+            ok, datos = self._whatsapp(empresa).descargar_media(media_id)
+            return transcriptor.texto(*datos) if ok else ""
+        except Exception:
+            log.exception("Falló un audio de %s", ocultar_numero(numero))
+            return ""
 
     def _transcriptor_de(self, empresa: dict):
         return self._transcriptor(empresa) if self._transcriptor else None
@@ -1322,6 +1330,8 @@ class Servicios:
         eid = empresa["id"]
         if not self._almacen.es_nuevo(eid, f"eco:{eco.id}", ahora):
             return DUPLICADO
+        if preguntas.es_para_si_misma(empresa, eco.cliente):
+            return self._pregunta_a_si_misma(empresa, eco, ahora)
         if self.es_privado(empresa, eco.cliente):
             return IGNORADO  # v3.7: los chats de familia y amigos no se guardan ni se aprenden
         quien = empresa.get("dueno_nombre") or "El negocio"
@@ -1342,6 +1352,50 @@ class Servicios:
             self._almacen.registrar_evento(eid, "manual", f"{quien} respondió a mano a ...{eco.cliente[-4:]} desde el celular: "
                                            f"el bot no le responde por {horas:g} h.", ahora)
         return ECO
+
+    # ------------------------------------------------------------ la dueña pregunta por su agenda (v3.35)
+    def _pregunta_a_si_misma(self, empresa: dict, eco: EcoDelNegocio, ahora: datetime) -> str:
+        """Lo que la dueña se escribe en el chat consigo misma. Meta no deja contestarle ahí: la respuesta va como notificación."""
+        texto = eco.texto
+        if eco.tipo == "audio" and self._transcriptor_de(empresa):
+            texto = self._texto_del_audio(empresa, eco.media_id, eco.cliente)
+            if not texto:
+                return PREGUNTA if self._notificar_a_la_duena(empresa, "No te escuché", preguntas.SIN_AUDIO) else PREGUNTA_SIN_CELULAR
+        if not texto:
+            return NOTA
+        turno = self.preguntar(empresa, texto, ahora)
+        if not turno:
+            return NOTA
+        return PREGUNTA if self._notificar_a_la_duena(empresa, turno["pregunta"], turno["respuesta"]) else PREGUNTA_SIN_CELULAR
+
+    def preguntar(self, empresa: dict, texto: str, ahora: datetime) -> dict | None:
+        """{«pregunta», «respuesta», «personas», «fecha»}, y queda guardada para verla en el panel. None: no era una pregunta."""
+        eid, texto = empresa["id"], " ".join(texto.split())[:preguntas.LARGO]
+        with self._guardia:
+            ultimas = [m for m in self._pedidas.get(eid, []) if ahora - m < timedelta(hours=1)]
+            if len(ultimas) >= preguntas.POR_HORA:
+                return None
+            self._pedidas[eid] = [*ultimas, ahora]
+        with self._lock_de(eid, "preguntas"):
+            empresa = self._almacen.empresa(eid)
+            consulta = preguntas.Consulta(self._almacen, empresa, ahora, self._zona)
+            try:
+                r = self._agenda(empresa).responder(preguntas.historial(empresa, texto, ahora), extra_sistema=preguntas.ahora_es(ahora, self._zona),
+                                                    herramientas=preguntas.HERRAMIENTAS, ejecutar=consulta.ejecutar)
+            except Exception:
+                log.exception("No se pudo contestar una pregunta de la dueña de %s", empresa.get("slug"))
+                return {"pregunta": texto, "respuesta": preguntas.FALLO, "personas": [], "fecha": ahora.isoformat()}
+            self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), r.entrada, r.salida, getattr(r, "costo", None))
+            respuesta = r.texto.replace("**", "").strip()
+            if preguntas.no_es_pregunta(respuesta):
+                return None
+            turno = {"pregunta": texto, "respuesta": respuesta or preguntas.FALLO, "personas": consulta.personas(respuesta), "fecha": ahora.isoformat()}
+            self._almacen.actualizar_empresa(eid, {"preguntas": [*(empresa.get("preguntas") or []), turno][-preguntas.TURNOS:]}, ahora)
+        return turno
+
+    def _notificar_a_la_duena(self, empresa: dict, titulo: str, texto: str) -> int:
+        """Solo a los celulares de la dueña: lo que ella pregunta no le suena a la asistente."""
+        return notificaciones.avisar(self._almacen, self._notificador, empresa["id"], titulo, texto, preguntas.ENLACE, rol="dueno")
 
     # ------------------------------------------------------------ aprender de la dueña (v3.7)
     def _anotar_aprendizaje(self, empresa: dict, eco: EcoDelNegocio, ahora: datetime) -> None:

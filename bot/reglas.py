@@ -298,6 +298,7 @@ class EcoDelNegocio:
     cliente: str
     tipo: str
     texto: str = ""
+    media_id: str = ""  # v3.35: solo de los audios, para oír lo que la dueña se pregunta a sí misma
 
 
 def extraer_ecos(payload, cuentas: dict | None = None) -> list[EcoDelNegocio]:
@@ -317,7 +318,8 @@ def extraer_ecos(payload, cuentas: dict | None = None) -> list[EcoDelNegocio]:
                     continue
                 tipo = m.get("type", "")
                 texto = ((m.get("text") or {}).get("body") or "").strip() if tipo == "text" else ""
-                ecos.append(EcoDelNegocio(str(m["id"]), cliente, tipo, texto))
+                audio = str((m.get("audio") or {}).get("id") or "") if tipo == "audio" else ""
+                ecos.append(EcoDelNegocio(str(m["id"]), cliente, tipo, texto, audio))
     return ecos
 
 

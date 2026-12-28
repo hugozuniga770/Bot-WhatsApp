@@ -183,6 +183,7 @@ def guardar_atencion(eid):
     cambios = {"ubicacion_boton": f.get("ubicacion_boton") == "1", "mensajes_cortos": f.get("mensajes_cortos") == "1",
                "sugerir": f.get("sugerir", "").strip()[:1500], "consejos": consejos.escribir(consejos.leer(f.get("consejos", "")))}
     cambios["descansar"] = f.get("descansar") == "1"
+    cambios["preguntas_duena"] = f.get("preguntas_duena") == "1"
     if not cambios["descansar"]:
         cambios["descanso"] = {}
     if f.get("quitar_groq") == "1":

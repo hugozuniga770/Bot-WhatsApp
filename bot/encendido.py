@@ -18,6 +18,7 @@ TANDA = "v3.28"
 SESIONES = "v3.29"  # después: preguntarle a la dueña sesiones y cobro
 WEB = "v3.31"  # después: el calendario de reservas de la página web
 DESCANSO = "v3.34"  # después: no gastar en Claude mientras WhatsApp no entrega
+PREGUNTAS = "v3.35"  # después: la dueña le pregunta al bot por su agenda
 PAGINA = "https://sentirse-unica.com"
 FERIADOS = ["01-01", "12-25"]  # los que la web ya publica como cerrados
 CUPOS = 6
@@ -61,6 +62,14 @@ def encender(almacen, ahora: datetime) -> list[int]:
         almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), DESCANSO], "descansar": True}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "Si WhatsApp no entrega por falta de pago, el bot descansa y no gasta en Claude, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", DESCANSO, e["id"])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or PREGUNTAS in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), PREGUNTAS], "preguntas_duena": True}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "La dueña ya puede preguntarle al bot por su agenda, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s: celulares=%s", PREGUNTAS, e["id"],
+                 [(almacen.usuario(s["usuario_id"]) or {}).get("rol") for s in almacen.suscripciones(e["id"])])
         hechos.append(e["id"])
     return sorted(set(hechos))
 

@@ -445,6 +445,12 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             s = secretos_de(empresa, cifrador)
             return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO, componer(config.plantilla_manual, empresa))
 
+        def fabrica_agenda(empresa):
+            # v3.35: contesta a la dueña sobre su agenda, sin el manual con el que atiende a los pacientes
+            from .preguntas import sistema
+            s = secretos_de(empresa, cifrador)
+            return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO, sistema(empresa), max_tokens=1500, razonar=False)
+
         def fabrica_transcriptor(empresa):
             from .audios import Transcriptor
             clave = cifrador.descifrar(empresa.get("groq_key_cif", ""))
@@ -453,7 +459,8 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
         servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica,
                               fabrica_clasificador=fabrica_clasificador, fabrica_economica=fabrica_economica,
                               firmar=lambda texto: firma_de(config.secret_key, texto),
-                              espera_rafaga=ESPERA_RAFAGA, notificador=notificador, fabrica_transcriptor=fabrica_transcriptor)
+                              espera_rafaga=ESPERA_RAFAGA, notificador=notificador, fabrica_transcriptor=fabrica_transcriptor,
+                              fabrica_agenda=fabrica_agenda)
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)

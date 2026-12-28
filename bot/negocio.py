@@ -4,7 +4,7 @@ Cada usuario entra con su usuario y contraseña y ve SOLO su empresa: todas las
 consultas usan g.empresa["id"]. No ve llaves, créditos ni otras empresas (eso es
 del panel de administración).
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, session,
@@ -14,7 +14,7 @@ from . import agenda as A
 from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
-from . import reglas, tablero
+from . import preguntas, reglas, tablero
 from . import encuesta as Q
 from . import solicitudes as S
 from . import vistas as W
@@ -201,6 +201,28 @@ def hoy():
     return render_template("negocio/hoy.html", p=p, dia=_hoy(), sin_escribir=[i for i in p["escribir"] if not i["escrito"]],
                            escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas), con_solicitudes="solicitudes" in W.visibles(g.empresa),
                            clave_push=c.notificador.clave_publica)
+
+
+@negocio.route("/preguntar", methods=["GET", "POST"])
+@requiere_usuario
+def preguntar():
+    """v3.35: preguntarle al bot por la agenda, y lo último que contestó con el botón para escribirle a cada paciente."""
+    if not g.empresa.get("preguntas_duena"):
+        abort(404)
+    c = ctx()
+    if request.method == "POST":
+        texto = request.form.get("texto", "").strip()
+        if not texto:
+            flash("Escribe tu pregunta.", "error")
+        elif not (turno := c.servicios.preguntar(g.empresa, texto, c.ahora())):
+            flash("Pregúntame por tus citas o tus pacientes, por ejemplo: ¿qué pacientes tengo hoy?", "error")
+        elif turno["respuesta"] == preguntas.FALLO:
+            flash(preguntas.FALLO, "error")
+        return redirect(url_for(".preguntar"))
+    ultima = (g.empresa.get("preguntas") or [None])[-1]
+    personas = [{**p, "cita": c.almacen.cita(g.empresa["id"], p["cita"]) if p["cita"] else None} for p in (ultima or {}).get("personas") or []]
+    return render_template("negocio/preguntar.html", ultima=ultima, personas=personas, largo=preguntas.LARGO,
+                           cuando=datetime.fromisoformat(ultima["fecha"]) if ultima else None, clave_push=c.notificador.clave_publica)
 
 
 @negocio.route("/solicitudes", methods=["GET", "POST"])

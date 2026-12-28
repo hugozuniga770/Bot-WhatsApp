@@ -1,5 +1,5 @@
 {% extends "negocio/_base.html" %}
-{% from "_macros.html" import notificaciones %}
+{% from "_macros.html" import notificaciones, pregunta_agenda %}
 {% block titulo %}Hoy · {{ g.empresa.nombre }}{% endblock %}
 {% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% endblock %}
 {% macro persona(i) %}
@@ -27,6 +27,8 @@
 {% block contenido %}
 <div class="cabecera-agenda"><h1>{{ dia | dia_largo | capitalize }}</h1>
   {% if con_solicitudes %}<a class="boton" href="{{ url_for('negocio.solicitudes') }}">Pedir un cambio{% if abiertas %} <span class="contador" aria-label="{{ abiertas }} sin terminar">{{ abiertas }}</span>{% endif %}</a>{% endif %}</div>
+
+{% if g.empresa.preguntas_duena %}{{ pregunta_agenda(url_for('negocio.preguntar'), csrf()) }}{% endif %}
 
 <section class="seccion" aria-labelledby="t-escribir">
   <h2 id="t-escribir">Escríbeles o llama ahora</h2>

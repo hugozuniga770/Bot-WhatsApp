@@ -58,3 +58,12 @@
   <p class="chico" data-estado role="status"></p>
 </div>
 {%- endmacro %}
+
+{% macro pregunta_agenda(destino, csrf, largo=500, titulo='Pregúntale a tu agenda') -%}
+<form method="post" action="{{ destino }}" class="caja pregunta-agenda">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="c-pregunta">{{ titulo }}</label>
+  <input id="c-pregunta" name="texto" type="text" required maxlength="{{ largo }}" autocomplete="off" placeholder="¿Qué pacientes tengo para la tarde?">
+  <button class="boton principal" type="submit">Preguntar</button>
+</form>
+{%- endmacro %}
