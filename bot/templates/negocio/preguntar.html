@@ -1,0 +1,31 @@
+{% extends "negocio/_base.html" %}
+{% from "_macros.html" import notificaciones, pregunta_agenda %}
+{% block titulo %}Pregúntale a tu agenda · {{ g.empresa.nombre }}{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% endblock %}
+{% block contenido %}
+<h1>Pregúntale a tu agenda</h1>
+{{ pregunta_agenda(url_for('negocio.preguntar'), csrf(), largo, 'Escribe tu pregunta') }}
+
+{% if ultima %}
+<section class="seccion" aria-labelledby="t-respuesta">
+  <h2 id="t-respuesta">{{ ultima.pregunta }}</h2>
+  <p class="suave chico">{{ hace(cuando) }}</p>
+  <p class="respuesta-agenda">{{ ultima.respuesta }}</p>
+</section>
+{% if personas %}
+<section class="seccion" aria-labelledby="t-personas">
+  <h2 id="t-personas">Escríbeles</h2>
+  <ul class="pendientes">{% for p in personas %}
+    <li><strong>{{ p.nombre }}</strong>
+      <p>{% if p.cita %}{{ p.cita.inicio | dia_local | dia_largo | capitalize }} a las {{ p.cita.inicio | hora }}{% if p.cita.sede %} en {{ p.cita.sede }}{% endif %}.{% else %}{{ p.numero | telefono }}{% endif %}</p>
+      <div class="acciones">
+        <a class="boton principal" href="{{ (escribirle(p.cita) if p.cita else '') or 'https://wa.me/' ~ p.numero }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
+        <a class="boton" href="tel:+{{ p.numero }}">Llamar</a>
+      </div></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endif %}
+
+{{ notificaciones(clave_push, url_for('negocio.notificaciones'), csrf(), 'Pregunta también desde WhatsApp, en el chat contigo misma: la respuesta te llega como notificación a este celular.') }}
+{% endblock %}
