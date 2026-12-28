@@ -336,6 +336,8 @@ def viejos(bot, almacen, ahora):
     chat("sola", ("callado", "¿Dónde están?", 0), ("ella", AUTO, 2))
     chat("siguio", ("callado", "Info", 0), ("ella", AUTO, 1), ("cliente", "¿Cuánto cuesta?", 50))
     chat("sin_texto", ("callado", "Hola", 0), ("ella", "", 2))
+    chat("dos", ("callado", "¿Dónde queda?", 0), ("ella", AUTO, 1), ("ella", "¡Gracias por escribir!", 3))
+    chat("eco_antes", ("ella", AUTO, 0), ("cliente", "¿Dónde es?", 1))
     chat("a_mano", ("callado", "Hola", 0), ("ella", AUTO, 2), ("ella", "Le cuento que…", 600))
     chat("del_bot", ("cliente", "Hola", 0))
     almacen.actualizar_empresa(1, {"automaticas": True, "retomar_min": 10, "rescatar_automaticas": True}, ahora)
@@ -346,8 +348,8 @@ def test_RF118_les_escribe_una_vez_a_quienes_solo_recibieron_la_automatica(bot, 
     wa.enviados.clear()
     asistente.historiales.clear()
     bot.revisar_pendientes(almacen.empresa(1), ahora)
-    assert {n for n, _ in wa.enviados} == {viejos["sola"], viejos["siguio"], viejos["sin_texto"]}
-    assert {e[0] for e in wa.enlaces} == {viejos["sola"]} and len(wa.enlaces) == 3  # preguntó dónde es
+    assert {n for n, _ in wa.enviados} == {viejos[q] for q in ("sola", "siguio", "sin_texto", "dos", "eco_antes")}
+    assert {e[0] for e in wa.enlaces} == {viejos["sola"], viejos["dos"], viejos["eco_antes"]} and len(wa.enlaces) == 9  # preguntaron dónde es
     assert "Info\n¿Cuánto cuesta?" in [h[-1]["content"] for h in asistente.historiales]
     assert "Discúlpate" in asistente.extra_sistema and "contestó a mano" not in asistente.extra_sistema
     antes = len(wa.enviados)
@@ -359,7 +361,7 @@ def test_RF118_no_les_escribe_si_ya_paso_un_dia_o_estan_en_los_contactos(bot, vi
     wa.enviados.clear()
     almacen.agenda_contacto(1, viejos["sola"], "Ana", True, ahora)
     bot._rescatar_automaticas(1, ahora)
-    assert set(almacen.empresa(1)["retomar"]["esperando"]) == {viejos["siguio"], viejos["sin_texto"]}
+    assert set(almacen.empresa(1)["retomar"]["esperando"]) == {viejos[q] for q in ("siguio", "sin_texto", "dos", "eco_antes")}
     almacen.actualizar_empresa(1, {"retomar": {}}, ahora)
     bot._rescatar_automaticas(1, ahora + timedelta(hours=20))
     assert not almacen.empresa(1)["retomar"]["esperando"]

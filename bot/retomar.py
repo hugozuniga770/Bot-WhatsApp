@@ -88,8 +88,10 @@ def solo_automatica(tarjeta: dict, chat: list[tuple[str, str, datetime]]) -> boo
     if not chat or chat[-1][0] != "assistant":
         return False
     _, texto, salio = chat[-1]
-    llego = max((fecha for rol, _, fecha in chat if rol == "user" and fecha <= salio), default=None)
-    return bool(llego) and 0 < (salio - llego).total_seconds() <= AL_INSTANTE + ESPERA_ECO \
+    llegadas = [fecha for rol, _, fecha in chat if rol == "user"]
+    if tarjeta.get("ultimo_de") == "cliente":  # si la automática se avisó primero, su mensaje quedó solo en la tarjeta
+        llegadas.append(tarjeta["ultimo_contacto"])
+    return any(abs((salio - f).total_seconds()) <= AL_INSTANTE + ESPERA_ECO for f in llegadas) \
         and (contesto_a_mano(tarjeta) or texto.endswith(DESDE_EL_CELULAR))
 
 
@@ -100,8 +102,11 @@ def rescate(tarjeta: dict, ahora: datetime, automatica: bool = False) -> dict | 
     if tarjeta.get("ultimo_de") != "cliente" and not automatica or not ultimo or ahora - ultimo >= descanso.VENTANA:
         return None
     dichas = [i for i, (quien, _) in enumerate(lineas) if quien != "cliente"]
-    if automatica and dichas and lineas[dichas[-1]][0] == "negocio":
-        dichas.pop()
+    if automatica and dichas:  # pueden ser varias seguidas
+        final = dichas[-1]
+        while dichas and dichas[-1] == final and lineas[final][0] == "negocio":
+            dichas.pop()
+            final -= 1
     corte = dichas[-1] + 1 if dichas else 0
     if not (textos := [texto for quien, texto in lineas[corte:] if quien == "cliente"]):
         return None

@@ -1589,7 +1589,7 @@ class Servicios:
         with self._lock_de(eid, "retomar"):
             empresa = self._almacen.empresa(eid)
             r, nuevos = retomar.estado(empresa), []
-            for tarjeta in self._almacen.contactos(eid, limite=500):
+            for tarjeta in self._almacen.contactos(eid, limite=5000):  # los más recientes primero; en un día no llegan tantos
                 numero, ultimo = tarjeta["numero"], tarjeta.get("ultimo_contacto")
                 if not ultimo or ahora - ultimo >= descanso.VENTANA or reglas.canal_de(numero) != "whatsapp" or numero in r["esperando"] \
                         or reglas.esta_pausado(self._almacen.pausado_hasta(eid, numero), ahora) or not self._lo_atiende_el_bot(empresa, numero) \
