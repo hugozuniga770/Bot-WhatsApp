@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
-from . import avisos, coexistencia, pendientes, reglas
+from . import avisos, coexistencia, pendientes, precios, reglas
 
 log = logging.getLogger("bot.encendido")
 
@@ -20,20 +20,43 @@ WEB = "v3.31"  # después: el calendario de reservas de la página web
 DESCANSO = "v3.34"  # después: no gastar en Claude mientras WhatsApp no entrega
 PREGUNTAS = "v3.35"  # después: la dueña le pregunta al bot por su agenda
 CALLADOS = "v3.36"  # después: que nadie quede callado
-MANDAR = "v3.37"  # después: mandar a la página web
+MANDAR = "v3.39"  # después: mandar a la página web y reservar ahí
 RETOMAR_MIN = 10
+CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
 Fisioterapia y piso pélvico, fisioterapia, piso pélvico, incontinencia, orina, próstata, láser vaginal, rehabilitación, lesión, ozono, ozonoterapia: /fisioterapia
 Faciales, facial, bótox, botox, ácido hialurónico, hilos, ojeras, arrugas, manchas, acné, rosácea, peeling, limpieza facial, limpieza profunda, verrugas: /faciales
 Corporales y peso, corporal, tirse, bajar de peso, adelgazar, grasa, reductor, glúteos, drenaje, queloides, radiofrecuencia: /corporales
 Consultorios, consultorio: /consultorios"""
+SOLO_AUTOMATICAS = "v3.36.2"  # una vez: contestarle a quien solo recibió la respuesta automática
 PAGINA = "https://sentirse-unica.com"
 FERIADOS = ["01-01", "12-25"]  # los que la web ya publica como cerrados
 CUPOS = 6
 CERRADO = "06-25"
-SUGERIR = ("Tratamientos faciales a quien pregunta por su piel, su rostro, arrugas, manchas o verse mejor: limpieza facial profunda, "
-           "peeling, bótox, hilos tensores o bioestimuladores de colágeno, el que mejor combine con lo que cuenta. "
-           "La doctora la evalúa primero y le dice cuál le conviene.")
+SUGERIR_ANTES = ("Tratamientos faciales a quien pregunta por su piel, su rostro, arrugas, manchas o verse mejor: limpieza facial profunda, "
+                 "peeling, bótox, hilos tensores o bioestimuladores de colágeno, el que mejor combine con lo que cuenta. "
+                 "La doctora la evalúa primero y le dice cuál le conviene.")
+SUGERIR = """Tratamientos faciales, a quien pregunta por su piel, su rostro o verse mejor. Elige según lo que contó:
+- Bótox (arrugas de frente, entrecejo o patas de gallo): combina con ácido hialurónico, que repone volumen en labios y surcos.
+- Ácido hialurónico o labios: combina con bótox, que suaviza las arrugas de la parte de arriba del rostro.
+- Hilos tensores o flacidez: combina con bioestimuladores de colágeno, que mejoran la calidad de la piel de a poco.
+- Peeling, manchas o marcas de acné: combina con una limpieza facial profunda, que deja la piel lista.
+- Limpieza facial: si además le preocupan las manchas o la textura, combina con peeling químico.
+- Ojeras: según el tipo se tratan con relleno o con otras técnicas; la doctora lo ve en la valoración.
+No digas que se hacen el mismo día: algunos necesitan días de separación, y qué conviene y en qué orden lo decide la doctora al evaluarla."""
+CARO = "v3.38"  # después: contestar «está caro» y no decir precios fuera de la lista
+# De la página web de la doctora (28/12/2026). Sin precios: esos salen solo de la lista del panel.
+INCLUYE = """- Piso pélvico: la primera visita trae la evaluación y una primera sesión. En la silla electromagnética se sienta vestida y no duele; dura de 15 a 20 minutos.
+- Después de una cirugía de próstata: sesiones cortas en la silla, vestido, con seguimiento de la doctora.
+- Tirse: evaluación médica para ver si es apta, aplicación en el consultorio, orientación alimentaria y seguimiento de la doctora.
+- Bótox: la doctora evalúa el rostro para ver cuánto necesita y que se vea natural. El efecto suele durar de 4 a 6 meses.
+- Ácido hialurónico y labios: la doctora busca un resultado armónico, en labios, surcos o pómulos.
+- Relleno de ojeras: antes confirma si ese tipo de ojera se trata con relleno.
+- Hilos tensores: levantan sin cirugía y siguen estimulando colágeno.
+- Rejuvenecimiento facial: un plan completo que combina las técnicas que esa piel necesita.
+- Limpieza facial profunda: extracción de impurezas, vapor de ozono, alta frecuencia y mascarilla hidratante.
+- Ozonoterapia: aplicaciones de 10 a 15 minutos; la doctora define cuántas hacen falta.
+- Reducción de grasa: se trabaja por zonas; la doctora dice cuántas sesiones."""
 
 
 def _numero_sirve(empresa: dict) -> bool:
@@ -89,11 +112,28 @@ def encender(almacen, ahora: datetime) -> list[int]:
         log.info("Encendido %s en la empresa %s", CALLADOS, e["id"])
         hechos.append(e["id"])
     for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or SOLO_AUTOMATICAS in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), SOLO_AUTOMATICAS], "rescatar_automaticas": True}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot les escribe a quienes hoy solo recibieron la respuesta automática, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s", SOLO_AUTOMATICAS, e["id"])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or CARO in (e.get("encendidos") or []):
+            continue
+        sugerir = e.get("sugerir") or ""
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), CARO], "vender_mejor": True, "cuidar_precios": True,
+                                             "incluye": e.get("incluye") or INCLUYE,
+                                             "sugerir": SUGERIR if sugerir == SUGERIR_ANTES else sugerir}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya sabe contestar «está caro» y no manda precios que no estén en la lista, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s: montos_en_la_lista=%s", CARO, e["id"], len(precios.de_la_empresa(e)))
+        hechos.append(e["id"])
+    for e in almacen.empresas():
         if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or MANDAR in (e.get("encendidos") or []):
             continue
         almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), MANDAR], "web_url": e.get("web_url") or PAGINA,
-                                             "web_sugerir": True, "web_partes": e.get("web_partes") or PARTES}, ahora)
-        almacen.registrar_evento(e["id"], "aviso", "El bot ya manda a la página web a quien pregunta por precios, tratamientos o reservas, a pedido del administrador.", ahora)
+                                             "web_sugerir": True, "web_reservar": True, "web_confirma": e.get("web_confirma") or CONFIRMA, "web_partes": e.get("web_partes") or PARTES}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya manda a la página web a quien pregunta por precios, tratamientos o reservas, y lo que reservan ahí entra directo a la agenda, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", MANDAR, e["id"])
         hechos.append(e["id"])
     return sorted(set(hechos))

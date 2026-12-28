@@ -13,15 +13,20 @@ import re
 from . import reglas
 
 BOTON = "Ver en la página"
+RESERVAR = "Reservar cita"  # v3.39: el cuestionario de esa persona (reserva_web.py)
+BOTON_RESERVA = "Elegir día y hora"
+INVITA_RESERVA = "Aquí puedes ver los días y las horas libres, y reservar en un minuto 👇"
 INVITA = "En nuestra página están los detalles y las horas libres para reservar 👇"
 NOTA = "[Mandaste la página web:"
 LARGO = 1024  # lo que admite un mensaje con botón
 NOMBRE = "enviar_pagina"
+YA_RESERVO = "[Reservó en la página web]"
 
 _NOTA = re.compile(r"\s*\[Mandaste la página web:[^\]]*\]")
 _INTERES = re.compile(r"\b(?:precios?|cuanto (?:cuesta|cuestan|vale|valen|sale|esta|cobran?|es)|costos?|tratamientos?|servicios?|info|informacion|promo|promos|promocion|promociones"
                       r"|catalogo|pagina|sitio web|agendar|reservar?|(?:una|sacar|pedir) cita|horarios?|horas? libres?)\b")
 _DESDE_LA_WEB = re.compile(r"\bvi (?:en )?la pagina web\b")  # así empiezan los mensajes de los botones de la página
+_QUIERE_CITA = re.compile(r"\b(?:agendar(?:me)?|reservar|reserva|(?:sacar|pedir|quiero|quisiera|necesito|hacer) (?:una |mi )?cita)\b")
 _URGENTE = re.compile(r"\b(?:urgente|urgencia|emergencia|sangr\w*|hemorragia|fiebre|desmay\w*|no puedo respirar|reaccion|infeccion|infectad\w*|hinchad\w*"
                       r"|(?:mucho|fuerte|insoportable) dolor|dolor (?:muy )?(?:fuerte|insoportable)|reclamo|queja|estafa\w*|devolucion)\b")
 
@@ -50,42 +55,58 @@ def nombradas(empresa: dict, texto: str) -> list[dict]:
     return [p for p in partes(empresa) if any(f" {x} " in plano for x in p["palabras"])]
 
 
-def parte_de(empresa: dict, nombre: str) -> dict:
+def parte_de(empresa: dict, nombre: str, reserva: dict | None = None) -> dict:
     """La que pidió Claude; si no existe, la general."""
+    if reserva and nombre == RESERVAR:
+        return reserva
     return next(iter(nombradas(empresa, nombre)), partes(empresa)[0])
 
 
-def que_mandar(empresa: dict, pregunto: str, respuesta: str, historial: list[dict]) -> dict | None:
+def que_mandar(empresa: dict, pregunto: str, respuesta: str, historial: list[dict], reserva: dict | None = None) -> dict | None:
     """La parte que va con esta respuesta aunque Claude no la haya pedido: una vez por charla y solo si viene al caso."""
     plano = reglas._plano(pregunto)
-    if not activa(empresa) or _URGENTE.search(plano) or any(m["role"] == "assistant" and NOTA in m["content"] for m in historial):
+    del_bot = [m["content"] for m in historial if m["role"] == "assistant"]
+    if not activa(empresa) or _URGENTE.search(plano) or any(YA_RESERVO in x for x in del_bot):
+        return None
+    if reserva and _QUIERE_CITA.search(plano) and not any(NOTA in x for x in del_bot[-1:]):
+        return reserva  # quiere su cita: aunque el enlace ya esté más arriba en la charla
+    if any(NOTA in x for x in del_bot):
         return None
     if _DESDE_LA_WEB.search(plano) or any(m["role"] == "user" and _DESDE_LA_WEB.search(reglas._plano(m["content"])) for m in historial):
         return None  # escribe desde los botones de la página: ya la vio
     de_eso = nombradas(empresa, pregunto)
     if not de_eso and not _INTERES.search(plano):
         return None
+    if reserva:
+        return reserva  # ahí mismo elige qué quiere atenderse, el día y la hora
     if not de_eso:
         de_eso = nombradas(empresa, respuesta)
     return de_eso[0] if len(de_eso) == 1 else partes(empresa)[0]
 
 
+def invita(parte: dict) -> str:
+    return INVITA_RESERVA if parte["nombre"] == RESERVAR else INVITA
+
+
 def sin_nota(texto: str) -> str:
-    return _NOTA.sub("", texto).strip()
+    """La respuesta sola, sin la invitación ni la nota: para no repetir el mismo mensaje."""
+    if NOTA not in texto:
+        return texto
+    return _NOTA.sub("", texto).strip().removesuffix(INVITA).removesuffix(INVITA_RESERVA).strip()
 
 
 def mandar(whatsapp, numero: str, empresa: dict, texto: str, parte: dict, invitar: bool):
     """(envío, lo que queda en el historial). Si el botón falla, sale el mismo texto con la dirección a la vista."""
     enlace = empresa["web_url"] + parte["ruta"]
-    completo = f"{texto}\n\n{INVITA}" if invitar and texto else texto or INVITA
-    envio = whatsapp.enviar_enlace(numero, completo, BOTON, enlace) if len(completo) <= LARGO and hasattr(whatsapp, "enviar_enlace") else None
+    completo = f"{texto}\n\n{invita(parte)}" if invitar and texto else texto or invita(parte)
+    envio = whatsapp.enviar_enlace(numero, completo, BOTON_RESERVA if parte["nombre"] == RESERVAR else BOTON, enlace) if len(completo) <= LARGO and hasattr(whatsapp, "enviar_enlace") else None
     if not envio:
         envio = whatsapp.enviar_texto(numero, f"{completo}\n{enlace}")
     return envio, f"{completo} {NOTA} {parte['nombre']}]"
 
 
-def herramienta(empresa: dict) -> dict:
-    nombres = [p["nombre"] for p in partes(empresa)]
+def herramienta(empresa: dict, con_reserva: bool = False) -> dict:
+    nombres = ([RESERVAR] if con_reserva else []) + [p["nombre"] for p in partes(empresa)]
     return {
         "name": NOMBRE,
         "description": (
@@ -98,5 +119,12 @@ def herramienta(empresa: dict) -> dict:
     }
 
 
-INSTRUCCIONES = ("- El negocio tiene página web. Usa enviar_pagina para que la persona vea ahí los tratamientos, los precios y las horas libres. El botón va "
-                 "pegado a tu respuesta: escribe la respuesta igual y di en pocas palabras qué va a ver. No escribas la dirección ni digas que no hay página.\n")
+def instrucciones(con_reserva: bool = False) -> str:
+    return _GENERAL + (_RESERVA if con_reserva else "")
+
+
+_GENERAL = ("- El negocio tiene página web. Usa enviar_pagina para que la persona vea ahí los tratamientos, los precios y las horas libres. El botón va "
+            "pegado a tu respuesta: escribe la respuesta igual y di en pocas palabras qué va a ver. No escribas la dirección ni digas que no hay página.\n")
+_RESERVA = (f"- Para agendar, lo primero es enviar_pagina con la parte «{RESERVAR}»: la persona elige ahí el día y la hora, pone su nombre y la cita entra sola a "
+            "la agenda; el resumen y el QR le llegan después por este chat. No le pidas esos datos aquí ni inventes horas libres. Si prefiere hacerlo por el chat, o la "
+            "página no le funciona, sigue tú como siempre. Si en el historial dice «[Reservó en la página web]», ya tiene su cita: no la anotes de nuevo.\n")

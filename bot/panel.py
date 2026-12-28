@@ -5,7 +5,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 
 from . import agenda as A
 from . import empresas as E
-from . import consejos, reglas, retomar, tablero
+from . import consejos, precios, reglas, retomar, tablero
 from . import encuesta as Q
 from . import pendientes as P
 from . import solicitudes as S
@@ -182,6 +182,9 @@ def guardar_atencion(eid):
     empresa = _empresa_o_404(eid)
     cambios = {"ubicacion_boton": f.get("ubicacion_boton") == "1", "mensajes_cortos": f.get("mensajes_cortos") == "1",
                "sugerir": f.get("sugerir", "").strip()[:1500], "consejos": consejos.escribir(consejos.leer(f.get("consejos", "")))}
+    cambios["vender_mejor"] = f.get("vender_mejor") == "1"
+    cambios["cuidar_precios"] = f.get("cuidar_precios") == "1"
+    cambios["incluye"] = f.get("incluye", "").strip()[:precios.LARGO_INCLUYE]
     cambios["descansar"] = f.get("descansar") == "1"
     cambios["preguntas_duena"] = f.get("preguntas_duena") == "1"
     cambios["mapa_siempre"] = f.get("mapa_siempre") == "1"
@@ -208,6 +211,8 @@ def guardar_atencion(eid):
     else:
         cambios["web_url"] = web
     cambios["web_sugerir"] = f.get("web_sugerir") == "1"
+    cambios["web_reservar"] = f.get("web_reservar") == "1"
+    cambios["web_confirma"] = " ".join(f.get("web_confirma", "").split())[:200]
     cambios["web_partes"] = f.get("web_partes", "").strip()[:2000]
     if cambios["web_sugerir"] and not cambios.get("web_url", empresa.get("web_url")):
         flash("Para que el bot mande a la página falta su dirección.", "error")

@@ -88,7 +88,8 @@ def leer_turno_id(texto: str, zona: str):
 
 
 # ------------------------------------------------------------------ consultas
-def turnos_libres(almacen, empresa: dict, ahora: datetime, zona: str, sede: str = "", maximo: int = MAX_TURNOS) -> list[dict]:
+def turnos_libres(almacen, empresa: dict, ahora: datetime, zona: str, sede: str = "", maximo: int = MAX_TURNOS,
+                  anticipacion: timedelta = ANTICIPACION_MINIMA) -> list[dict]:
     """Los próximos turnos libres (desde 2 h después de ahora, dentro de 14 días)."""
     agenda = empresa.get("agenda") or {}
     hoy = reglas.dia_local(ahora, zona)
@@ -103,7 +104,7 @@ def turnos_libres(almacen, empresa: dict, ahora: datetime, zona: str, sede: str 
             if item["tipo"] != "libre":
                 continue
             t = item["turno"]
-            if t["inicio"] < ahora + ANTICIPACION_MINIMA or (filtro and filtro not in t["sede"].lower()):
+            if t["inicio"] < ahora + anticipacion or (filtro and filtro not in t["sede"].lower()):
                 continue
             libres.append({"turno": turno_id(t["inicio"], t["sede"], zona), "dia": texto_dia(t["inicio"], zona),
                            "hora": f"{t['inicio'].astimezone(ZoneInfo(zona)):%H:%M}", "sede": t["sede"]})
@@ -128,11 +129,12 @@ def es_paciente_nuevo(almacen, empresa_id: int, paciente) -> bool:
     return not any(c["estado"] == "atendida" for c in almacen.citas_de_paciente(empresa_id, paciente["id"]))
 
 
-def _turno_valido(almacen, empresa: dict, inicio: datetime, sede: str, ahora: datetime, zona: str, salvo_id=None) -> str:
+def _turno_valido(almacen, empresa: dict, inicio: datetime, sede: str, ahora: datetime, zona: str, salvo_id=None,
+                  anticipacion: timedelta = ANTICIPACION_MINIMA) -> str:
     """'' si el turno existe en el horario y está libre; si no, el motivo."""
     if not inicio:
         return "turno_invalido"
-    if inicio < ahora + ANTICIPACION_MINIMA:
+    if inicio < ahora + anticipacion:
         return "muy_pronto"
     dia = inicio.astimezone(ZoneInfo(zona)).date()
     if reglas.esta_bloqueado(dia, almacen.bloqueos(empresa["id"], dia, dia)) or reglas.cerrado_siempre(dia, empresa.get("agenda") or {}):
