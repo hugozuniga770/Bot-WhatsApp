@@ -5,7 +5,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 
 from . import agenda as A
 from . import empresas as E
-from . import consejos, reglas, tablero
+from . import consejos, reglas, retomar, tablero
 from . import encuesta as Q
 from . import pendientes as P
 from . import solicitudes as S
@@ -184,6 +184,12 @@ def guardar_atencion(eid):
                "sugerir": f.get("sugerir", "").strip()[:1500], "consejos": consejos.escribir(consejos.leer(f.get("consejos", "")))}
     cambios["descansar"] = f.get("descansar") == "1"
     cambios["preguntas_duena"] = f.get("preguntas_duena") == "1"
+    cambios["mapa_siempre"] = f.get("mapa_siempre") == "1"
+    cambios["automaticas"] = f.get("automaticas") == "1"
+    retoma = f.get("retomar_min", "").strip()
+    cambios["retomar_min"] = min(int(retoma), retomar.MINUTOS_MAX) if retoma.isdecimal() else 0
+    if not cambios["retomar_min"]:
+        cambios["retomar"] = {}
     if not cambios["descansar"]:
         cambios["descanso"] = {}
     if f.get("quitar_groq") == "1":
@@ -643,6 +649,7 @@ def borrar_cliente(eid):
     else:
         n = c.almacen.borrar_cliente(eid, numero)
         c.servicios.olvidar_espera(eid, numero, c.ahora())
+        c.servicios.olvidar_pendiente(eid, numero, c.ahora(), guardar=False)
         c.almacen.registrar_evento(eid, "borrado", f"Datos del cliente ...{numero[-4:]} borrados ({n} mensajes).", c.ahora())
         flash(f"Listo: se borraron {n} mensajes y la pausa de ese cliente." if n else "Ese cliente no tenía mensajes guardados.", "ok")
     return redirect(url_for(".detalle", eid=eid) + "#datos")

@@ -1,0 +1,258 @@
+"""v3.36: el bot no se calla por una respuesta automática, sigue si nadie contesta y nunca da un consultorio sin su mapa.
+Requisitos BOT-RF-118 y 119."""
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from bot import reglas, retomar
+from bot.encendido import RETOMAR_MIN, SENTIRSE_UNICA, encender
+from bot.reglas import EcoDelNegocio, MensajeEntrante
+from bot.servicios import AUTOMATICA, DESCANSO, ECO, PAUSADO, PENDIENTE, RESPONDIDO, VACIO, VIEJO, Servicios
+from conftest import CLIENTE, WhatsAppFalso
+from test_atencion import WhatsAppConEnlace
+from test_avisos import SEDES
+from test_hoy_y_solicitudes import entrar
+
+MIN = timedelta(minutes=1)
+SEG = timedelta(seconds=1)
+AUTO = "Puede visitarnos en Clínica INCOR o en el consultorio particular."
+
+
+class Oido:
+    def texto(self, *_):
+        return "¿Atienden mañana?"
+
+
+@pytest.fixture
+def wa():
+    return WhatsAppConEnlace()
+
+
+@pytest.fixture
+def bot(almacen, empresa, wa, asistente, ahora):
+    almacen.actualizar_empresa(1, {"automaticas": True, "retomar_min": 10, "sedes_info": SEDES, "ubicacion_boton": True, "mapa_siempre": True}, ahora)
+    alarmas, sueno = [], []
+    s = Servicios(almacen, lambda e: wa, lambda e: asistente, dormir=lambda seg: [f() for f in sueno] or None,
+                  fabrica_transcriptor=lambda e: Oido(), programar=lambda *a: alarmas.append(a))
+    s.alarmas, s.sueno, s.n = alarmas, sueno, 0
+
+    def escribe(texto="Hola", cuando=ahora, **mas):
+        s.n += 1
+        m = MensajeEntrante(f"m{s.n}", CLIENTE, "text", texto, enviado=int(cuando.timestamp()))
+        return s.atender(almacen.empresa(1), replace(m, **mas), cuando)
+
+    def responden(texto="Santa Cruz", cuando=ahora):
+        s.n += 1
+        return s.registrar_eco(almacen.empresa(1), EcoDelNegocio(f"e{s.n}", CLIENTE, "text", texto, enviado=int(cuando.timestamp())), cuando)
+    s.escribe, s.responden = escribe, responden
+    return s
+
+
+@pytest.fixture
+def a_mano(bot, ahora):
+    """Le contestaron a mano hace un minuto."""
+    assert bot.escribe("Hola") == RESPONDIDO
+    assert bot.responden(cuando=ahora + MIN) == ECO
+    return bot
+
+
+# ------------------------------------------------------------------ respuestas automáticas
+def test_RF118_una_respuesta_automatica_no_calla_al_bot(bot, almacen, asistente, ahora):
+    bot._espera_texto = 3
+    bot.sueno.append(lambda: bot.sueno.clear() or bot.responden(AUTO, ahora + 2 * SEG))
+    assert bot.escribe("¿Dónde están?") == RESPONDIDO  # la automática sale mientras el bot espera
+    assert not almacen.pausado_hasta(1, CLIENTE)
+    assert asistente.historiales[-1][-1] == {"role": "user", "content": "¿Dónde están?"}
+    assert AUTO in asistente.extra_sistema and "Google Maps" in asistente.extra_sistema
+    assert not (almacen.empresa(1).get("aprendido") or {}).get("pendientes")
+
+
+def test_RF118_la_automatica_puede_llegar_antes_que_el_mensaje(bot, almacen, ahora):
+    bot.sueno.append(lambda: bot.sueno.clear() or bot.escribe("¿Dónde están?", ahora))
+    assert bot.responden(AUTO, ahora + SEG) == AUTOMATICA and not almacen.pausado_hasta(1, CLIENTE)
+
+
+def test_RF118_lo_escrito_a_mano_si_lo_calla(bot, almacen, ahora):
+    bot.escribe("Soy de La Paz")
+    assert bot.responden(cuando=ahora + 5 * SEG) == ECO
+    assert bot.escribe("¿Y mañana?", ahora + MIN) == PENDIENTE
+
+
+def test_RF118_apagado_todo_sigue_como_antes(bot, almacen, ahora):
+    almacen.actualizar_empresa(1, {"automaticas": False, "retomar_min": 0}, ahora)
+    bot.escribe("Hola")
+    assert bot.responden(AUTO, ahora + SEG) == ECO and bot.escribe("¿Sí?", ahora + MIN) == PAUSADO
+    assert not bot.alarmas and not almacen.empresa(1).get("retomar")
+
+
+# ------------------------------------------------------------------ nadie siguió la charla
+def test_RF118_si_nadie_sigue_contesta_el_bot(a_mano, almacen, wa, asistente, ahora):
+    antes = len(wa.enviados)
+    assert a_mano.escribe("Soy de La Paz", ahora + 2 * MIN) == PENDIENTE
+    assert a_mano.escribe("¿Atienden allá?", ahora + 5 * MIN) == PENDIENTE
+    assert a_mano.alarmas == [(10, 1, CLIENTE)]  # cuenta desde lo primero que quedó sin contestar
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 11 * MIN) is None and len(wa.enviados) == antes
+    asistente.respuestas = ["Solo en Santa Cruz 😊"]
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 12 * MIN) == RESPONDIDO
+    assert wa.enviados[antes:] == [(CLIENTE, "Solo en Santa Cruz 😊")]
+    assert [m["content"] for m in asistente.historiales[-1]][-3:] == ["Santa Cruz", "Soy de La Paz", "¿Atienden allá?"]
+    assert "contestó a mano" in asistente.extra_sistema
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN) is None  # una sola vez
+    asistente.respuestas = ["Claro"]
+    assert a_mano.escribe("Gracias, ¿y el precio?", ahora + 14 * MIN) == RESPONDIDO  # ya no está callado
+
+
+def test_RF118_si_contestan_a_mano_el_bot_no_se_mete(a_mano, almacen, ahora):
+    a_mano.escribe("Soy de La Paz", ahora + 2 * MIN)
+    assert a_mano.responden("Atendemos en Santa Cruz", ahora + 6 * MIN) == ECO
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 20 * MIN) is None
+    assert [m["content"] for m in almacen.historial(1, CLIENTE)][-2:] == ["Soy de La Paz", "Atendemos en Santa Cruz"]
+
+
+def test_RF118_un_gracias_no_necesita_respuesta(a_mano, almacen, asistente, wa, ahora):
+    a_mano.escribe("Gracias", ahora + 2 * MIN)
+    antes, asistente.respuestas = len(wa.enviados), [retomar.NADA]
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 20 * MIN) == VACIO
+    assert len(wa.enviados) == antes and a_mano.escribe("¿Atienden hoy?", ahora + 21 * MIN) == PENDIENTE
+
+
+def test_RF118_si_el_bot_paso_el_chat_a_una_persona_no_vuelve_solo(bot, almacen, asistente, ahora):
+    asistente.respuestas = [f"Te paso con la doctora {reglas.MARCA_HUMANO}"]
+    bot.escribe("Quiero hablar con la doctora")
+    assert bot.escribe("¿Hola?", ahora + MIN) == PAUSADO and not bot.alarmas
+
+
+def test_RF118_oye_el_audio_solo_cuando_le_toca_contestar(a_mano, almacen, asistente, wa, ahora):
+    assert a_mano.escribe("", ahora + 2 * MIN, tipo="audio", media_id="a1") == PENDIENTE
+    assert not getattr(wa, "descargados", [])
+    a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN)
+    assert asistente.historiales[-1][-1]["content"] == "[Audio, pasado a texto] ¿Atienden mañana?"
+
+
+@pytest.mark.parametrize("cambio", [{"numeros_ignorados": CLIENTE}, {"estado": "pausada"}])
+def test_RF118_no_sigue_si_ya_no_le_toca(a_mano, almacen, wa, ahora, cambio):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    antes = len(wa.enviados)
+    almacen.actualizar_empresa(1, cambio, ahora)
+    a_mano.retomar_chat(1, CLIENTE, ahora + 20 * MIN)
+    assert len(wa.enviados) == antes
+
+
+def test_RF118_despues_de_24_horas_avisa_en_la_actividad(a_mano, almacen, ahora):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + timedelta(hours=25)) == VIEJO
+    assert any("quedó sin respuesta" in e["detalle"] for e in almacen.eventos(1, 5))
+
+
+def test_RF118_si_whatsapp_no_entrega_queda_para_cuando_vuelva(a_mano, almacen, asistente, ahora):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    almacen.actualizar_empresa(1, {"descansar": True, "descanso": {"activo": True}}, ahora)
+    llamadas = len(asistente.historiales)
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN) == DESCANSO and len(asistente.historiales) == llamadas
+    assert CLIENTE in almacen.empresa(1)["descanso"]["esperando"]
+
+
+def test_RF118_si_se_reinicia_lo_hace_la_tarea_de_fondo(a_mano, almacen, wa, ahora):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    antes = len(wa.enviados)
+    a_mano.revisar_pendientes(almacen.empresa(1), ahora + 5 * MIN)
+    assert len(wa.enviados) == antes
+    a_mano.revisar_pendientes(almacen.empresa(1), ahora + 15 * MIN)
+    assert len(wa.enviados) == antes + 1
+
+
+# ------------------------------------------------------------------ los que ya estaban callados al publicar
+def callado(almacen, numero, ahora, lineas, primero, eco, ultimo=None):
+    """Una tarjeta como las que dejaba la v3.35: `eco` es cuándo salió lo último del negocio."""
+    almacen.anotar_contacto(1, numero, ahora, fecha=primero, de="cliente", lineas_despues=lineas)
+    almacen.anotar_contacto(1, numero, ahora, fecha=ultimo or eco, de="cliente" if ultimo else "negocio")
+    almacen.pausar(1, numero, eco + timedelta(hours=12))
+
+
+def test_RF118_al_publicar_vuelve_a_hablar_y_contesta_a_quien_espera(bot, almacen, wa, asistente, ahora):
+    hora = timedelta(hours=1)
+    callado(almacen, "59170000021", ahora, [("cliente", "Hola"), ("negocio", AUTO)], ahora - hora, ahora - hora + 2 * SEG)
+    callado(almacen, "59170000022", ahora, [("cliente", "¿Dónde están?"), ("negocio", AUTO), ("negocio", "Santa Cruz"), ("cliente", "¿Y por Maps?")],
+            ahora - 3 * hora, ahora - hora, ahora - 30 * MIN)
+    callado(almacen, "59170000023", ahora, [("cliente", "Quiero una persona"), ("bot", "Te paso"), ("cliente", "¿Hola?")], ahora - hora, ahora - hora, ahora - MIN)
+    almacen.actualizar_empresa(1, {"rescatar": True}, ahora)
+    bot.revisar_pendientes(almacen.empresa(1), ahora)
+    assert not reglas.esta_pausado(almacen.pausado_hasta(1, "59170000021"), ahora)  # lo calló una automática
+    assert {n for n, *_ in wa.enviados} == {"59170000022"} and {e[3] for e in wa.enlaces} == {f"https://maps.app.goo.gl/{s}" for s in ("top", "incor", "cies")}
+    assert AUTO in asistente.extra_sistema and "¿Dónde están?" in asistente.extra_sistema
+    assert reglas.esta_pausado(almacen.pausado_hasta(1, "59170000023"), ahora)  # pidió una persona
+    assert almacen.empresa(1)["rescatar"] is False
+    antes = len(wa.enviados)
+    bot.revisar_pendientes(almacen.empresa(1), ahora + 20 * MIN)
+    assert len(wa.enviados) == antes
+
+
+def test_RF118_en_el_panel_se_le_pide_que_conteste_ya(a_mano, app, almacen, ahora):
+    web, csrf, _ = entrar(app, almacen, almacen.empresa(1), ahora)
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    pedidos = []
+    app.extensions["bot"].servicios.retomar_chat = lambda *a: pedidos.append(a)
+    cid = almacen.contacto_por_numero(1, CLIENTE)["id"]
+    r = web.post(f"/negocio/clientes/{cid}/reactivar", data={"csrf": csrf}, follow_redirects=True)
+    assert "contesta ahora" in r.text and pedidos[0][:2] == (1, CLIENTE) and pedidos[0][3] is True
+
+
+def test_RF118_borrar_los_datos_borra_lo_pendiente(a_mano, almacen, ahora):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    almacen.borrar_cliente(1, CLIENTE)
+    a_mano.olvidar_pendiente(1, CLIENTE, ahora, guardar=False)
+    assert not almacen.empresa(1)["retomar"]["esperando"] and not almacen.historial(1, CLIENTE)
+
+
+def test_RF118_lee_cuando_salio_cada_respuesta():
+    def aviso(**mas):
+        return {"entry": [{"changes": [{"field": "smb_message_echoes", "value": {"message_echoes": [
+            {"id": "x", "to": CLIENTE, "type": "text", "text": {"body": "Hola"}, **mas}]}}]}]}
+    assert [reglas.extraer_ecos(aviso(**m))[0].enviado for m in ({"timestamp": "1700000000"}, {}, {"timestamp": "ayer"})] == [1700000000, 0, 0]
+
+
+def test_RF118_se_enciende_una_vez_y_solo_para_ella(almacen, empresa, ahora):
+    encender(almacen, ahora)
+    assert not almacen.empresa(1).get("automaticas") and not almacen.empresa(1).get("retomar_min")
+    almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA}, ahora)
+    encender(almacen, ahora)
+    e = almacen.empresa(1)
+    assert e["automaticas"] and e["mapa_siempre"] and e["rescatar"] and e["retomar_min"] == RETOMAR_MIN
+    almacen.actualizar_empresa(1, {"retomar_min": 0, "rescatar": False}, ahora)
+    encender(almacen, ahora)
+    assert almacen.empresa(1)["retomar_min"] == 0 and not almacen.empresa(1)["rescatar"]
+
+
+# ------------------------------------------------------------------ RF-119: nunca un consultorio sin su mapa
+def test_RF119_cada_consultorio_va_con_su_boton_y_sin_el_enlace_a_la_vista(bot, wa, asistente, almacen):
+    asistente.herramientas_a_usar = [("enviar_ubicacion", {})]
+    bot.escribe("¿Dónde están?")
+    assert len(wa.enlaces) == 3 and all(boton == "Abrir en Maps" and "https://" not in texto for _, texto, boton, _ in wa.enlaces)
+    assert almacen.historial(1, CLIENTE)[-1]["content"].count("https://maps.app.goo.gl/") == 3
+
+
+def test_RF119_si_nombra_un_consultorio_manda_su_mapa_una_vez(bot, wa, asistente, ahora):
+    asistente.respuestas = ["Atiende en Top Center los lunes", "Sí, en Top Center", "En INCOR también"]
+    bot.escribe("¿Qué días atiende?")
+    assert [e[3] for e in wa.enlaces] == ["https://maps.app.goo.gl/top"]
+    bot.escribe("¿Lunes?", ahora + MIN)
+    assert len(wa.enlaces) == 1
+    bot.escribe("¿Y por la mañana?", ahora + 2 * MIN)
+    assert [e[3] for e in wa.enlaces][1:] == ["https://maps.app.goo.gl/incor"]
+
+
+def test_RF119_si_el_boton_falla_va_el_enlace_en_el_texto(almacen, empresa, asistente, mensaje, ahora):
+    almacen.actualizar_empresa(1, {"sedes_info": SEDES, "ubicacion_boton": True, "mapa_siempre": True}, ahora)
+    wa = WhatsAppFalso()  # sin botones
+    asistente.respuestas = ["Atiende en Top Center"]
+    Servicios(almacen, lambda e: wa, lambda e: asistente).atender(almacen.empresa(1), mensaje("¿Qué días?"), ahora)
+    assert "https://maps.app.goo.gl/top" in wa.enviados[-1][1]
+
+
+def test_RF119_una_respuesta_rapida_sin_mapa_no_sirve(bot, almacen, wa, asistente, ahora):
+    almacen.actualizar_empresa(1, {"respuestas_rapidas": "ubicación => Estamos en Top Center\nhorario => De lunes a viernes"}, ahora)
+    bot.escribe("Horario")
+    assert not asistente.historiales and wa.enviados[-1][1] == "De lunes a viernes"
+    bot.escribe("Ubicación", ahora + MIN)
+    assert asistente.historiales and len(wa.enlaces) == 3

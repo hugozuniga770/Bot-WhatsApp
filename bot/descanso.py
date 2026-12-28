@@ -45,14 +45,14 @@ def es_libre(d: dict, numero: str, historial: list[dict]) -> bool:
 
 
 def nueva() -> dict:
-    return {"envios": [], "msg": None, "tipos": [], "fotos": [], "videos": [], "paciente": False, "intentos": 0}
+    return {"envios": [], "msg": None, "tipos": [], "fotos": [], "videos": [], "textos": [], "paciente": False, "intentos": 0}
 
 
 def con_mensaje(espera: dict | None, msg: MensajeEntrante, rafaga: dict) -> dict:
     """Suma lo que acaba de escribir la persona a lo que ya tenía sin contestar."""
     e = {**nueva(), **(espera or {})}
     return {**e, "msg": asdict(msg), "tipos": e["tipos"] + rafaga["tipos"], "fotos": e["fotos"] + rafaga["fotos"],
-            "videos": e["videos"] + rafaga["videos"], "paciente": e["paciente"] or bool(rafaga.get("paciente"))}
+            "videos": e["videos"] + rafaga["videos"], "textos": e["textos"] + rafaga.get("textos", []), "paciente": e["paciente"] or bool(rafaga.get("paciente"))}
 
 
 def a_quien_probar(d: dict, sirve) -> str | None:

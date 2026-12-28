@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, preguntas, reglas, reservas, sesiones, solicitudes,
+from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from .web_publica import enlace_personal
@@ -45,7 +45,10 @@ DUPLICADO = "duplicado"
 INACTIVA = "inactiva"
 IGNORADO = "ignorado"
 EN_REVISION = "en_revision"
+SEDES_CON_BOTON = 4  # v3.36: hasta cuántos consultorios se mandan uno por uno, cada cual con su botón de Maps
 PAUSADO = "pausado"
+PENDIENTE = "pendiente"        # v3.36: contestaron a mano; si nadie sigue en unos minutos, contesta el bot
+AUTOMATICA = "automatica"      # v3.36: una respuesta automática que no es del bot ni de la dueña: el bot no se calla
 AGRUPADO = "agrupado"            # v3.8: llegó otro mensaje enseguida; responde el último por todos
 SIN_RESPUESTA = "sin_respuesta"  # v3.8: una reacción o solo stickers: no hace falta responder
 RAPIDA = "rapida"                # v3.9: respuesta fija por palabra clave, sin llamar a Claude
@@ -139,7 +142,7 @@ class Servicios:
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
                  fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None,
-                 fabrica_economica=None, notificador=None, fabrica_transcriptor=None, fabrica_agenda=None):
+                 fabrica_economica=None, notificador=None, fabrica_transcriptor=None, fabrica_agenda=None, programar=None):
         self._almacen = almacen
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
@@ -172,6 +175,10 @@ class Servicios:
         # v3.34: lo último que se les mandó a los pacientes, por si Meta avisa que no lo entregó por falta de pago
         self._mandados: dict[tuple, tuple[str, list]] = {}
         self._puede_descansar = True
+        # v3.36: cuándo escribió cada persona, para reconocer las respuestas automáticas, y cuándo se contestó a mano
+        self._llegadas: dict[tuple, list[int]] = {}
+        self._a_mano: dict[tuple, int] = {}
+        self._programar = programar
 
     def _lock_de(self, empresa_id: int, numero: str) -> threading.Lock:
         with self._guardia:
@@ -190,6 +197,7 @@ class Servicios:
         if not self._almacen.es_nuevo(eid, msg.id, ahora):
             return DUPLICADO
         self._almacen.marcar_actividad(eid, "mensaje", ahora)
+        self._anotar_llegada(eid, msg, ahora)
         # v3.5: toda persona que escribe tiene su tarjeta (aunque el bot no le responda)
         tarjeta = self._anotar_entrante(empresa, msg, ahora)
         canal = reglas.canal_de(msg.numero)
@@ -257,7 +265,7 @@ class Servicios:
         clave = (eid, msg.numero)
         with self._lock_de(eid, msg.numero):
             if reglas.esta_pausado(self._almacen.pausado_hasta(eid, msg.numero), ahora):
-                return PAUSADO
+                return self._dejar_pendiente(empresa, msg, ahora)
 
             whatsapp = self._whatsapp(empresa)
             usa_agenda = reservas.activo(empresa) and canal == "whatsapp"
@@ -276,9 +284,10 @@ class Servicios:
                 entrada = f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n{entrada}"
             self._almacen.agregar(eid, msg.numero, "user", entrada, ahora)
             with self._guardia:
-                rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": [], "videos": [], "paciente": False})
+                rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": [], "videos": [], "textos": [], "paciente": False})
                 rafaga["ultimo"] = msg.id
                 rafaga["tipos"].append(msg.tipo)
+                rafaga["textos"] += [msg.texto] if msg.texto else []
                 if msg.tipo == "text" and reglas.dice_paciente_antiguo(msg.texto):
                     rafaga["paciente"] = True
                 if msg.tipo == "image" and msg.media_id and canal == "whatsapp":
@@ -305,7 +314,9 @@ class Servicios:
                 del self._rafagas[clave]
             # Si la dueña respondió a mano mientras tanto, el chat ya quedó en pausa
             if reglas.esta_pausado(self._almacen.pausado_hasta(eid, msg.numero), ahora):
-                return PAUSADO
+                with self._guardia:
+                    contestaron = self._a_mano.get(clave, 0)
+                return self._dejar_pendiente(empresa, msg, ahora, rafaga) if msg.enviado > contestaron else PAUSADO
             if all(t == "sticker" for t in rafaga["tipos"]):
                 return SIN_RESPUESTA
             if canal == "whatsapp" and empresa.get("descansar") and self._puede_descansar:
@@ -333,6 +344,8 @@ class Servicios:
         # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
         if rafaga["tipos"] == ["text"] and not msg.anuncio:
             fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
+            if fija and empresa.get("mapa_siempre") and "https://" not in fija and (avisos.pide_ubicacion(msg.texto) or self._sedes_nombradas(empresa, fija)):
+                fija = None  # v3.36: la contesta Claude, que manda el consultorio con su mapa
             if fija:
                 fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
                 if whatsapp.enviar_texto(msg.numero, fija):
@@ -344,6 +357,9 @@ class Servicios:
         del_video = self._ver_videos(empresa, whatsapp, msg.numero, rafaga["videos"], ahora) if rafaga["videos"] else []
         limite = int(empresa.get("historial_limite") or 20)
         historial = reglas.recortar_historial(self._almacen.historial(eid, msg.numero), limite)
+        automaticas = []  # v3.36: lo que WhatsApp contestó solo a este mensaje va aparte, para que la charla termine en la persona
+        while historial and historial[-1]["role"] == "assistant" and historial[-1]["content"].startswith(retomar.PREFIJO):
+            automaticas.insert(0, historial.pop()["content"][len(retomar.PREFIJO):])
         anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
         imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"][-MAX_FOTOS_CLAUDE:], ahora) if rafaga["fotos"] else []
         imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
@@ -374,7 +390,7 @@ class Servicios:
                 # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                     + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno) + rafaga.get("nota", "")
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("nota", "")
                 herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion)
                 respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
                                                                ejecutar=ejecutar, **fotos)
@@ -396,6 +412,8 @@ class Servicios:
                                getattr(respuesta, "costo", None))
         if getattr(respuesta, "costo", None):
             self._avisar_poco_credito(empresa, whatsapp, ahora)
+        if rafaga.get("retomado") and retomar.NADA in respuesta.texto:
+            return VACIO  # v3.36: lo último era un «gracias»: no hace falta contestar
         texto, es_paciente = reglas.separar_paciente(respuesta.texto)
         if es_paciente:
             return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
@@ -426,13 +444,21 @@ class Servicios:
             if not envio:
                 self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el QR de cobro (código {envio.codigo}).", ahora)
 
-        if con_ubicacion and avisos.pide_ubicacion(msg.texto) and not any(x in " ".join([texto or "", *notas]) for x in ("https://", "[Mandaste la ubicación]")):
+        pregunto, extra_notas = " ".join(rafaga.get("textos") or [msg.texto]), []
+        pide = rafaga.get("ubicacion") or avisos.pide_ubicacion(pregunto)
+        if con_ubicacion and pide and not any(x in " ".join([texto or "", *notas]) for x in ("https://", "[Mandaste la ubicación]")):
             # v3.28: preguntó dónde es y la respuesta no llevaba el mapa: se manda igual
-            extra_notas = []
-            self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{msg.texto} {texto or ''}"), whatsapp, extra_notas)
-            if extra_notas:
-                self._almacen.agregar(eid, msg.numero, "assistant", " ".join(extra_notas), ahora)
-                notas += extra_notas
+            self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{pregunto} {texto or ''}"), whatsapp, extra_notas)
+        if empresa.get("mapa_siempre"):
+            # v3.36: ningún consultorio se nombra sin su mapa (una vez por charla, para no repetirlo en cada mensaje)
+            dicho = " ".join([texto or "", *notas, *extra_notas])
+            ya = " ".join([dicho, *(m["content"] for m in historial if m["role"] == "assistant")])
+            for sede in self._sedes_nombradas(empresa, texto or ""):
+                if sede["mapa"].startswith("https://") and sede["mapa"] not in ya:
+                    self._mandar_ubicacion(empresa, msg.numero, sede, whatsapp, extra_notas)
+        if extra_notas:
+            self._almacen.agregar(eid, msg.numero, "assistant", " ".join(extra_notas), ahora)
+            notas += extra_notas
 
         if pide_humano:
             horas = float(empresa.get("pausa_horas") or 12)
@@ -1086,10 +1112,14 @@ class Servicios:
         return {"ok": False, "motivo": "herramienta_desconocida"}
 
     @staticmethod
-    def _sede_nombrada(empresa: dict, texto: str) -> dict | None:
-        """El único consultorio que se nombra en ese texto (None si no se nombra ninguno o más de uno)."""
+    def _sedes_nombradas(empresa: dict, texto: str) -> list[dict]:
         plano = f" {reglas._plano(texto)} "
-        nombradas = [s for s in avisos.leer_sedes(empresa.get("sedes_info", "")) if any(f" {reglas._plano(n)} " in plano for n in (s["nombre"], *s["alias"]) if n)]
+        return [s for s in avisos.leer_sedes(empresa.get("sedes_info", ""))
+                if any(f" {reglas._plano(n)} " in plano for n in (s["nombre"], *s["alias"], s["direccion"]) if reglas._plano(n))]
+
+    def _sede_nombrada(self, empresa: dict, texto: str) -> dict | None:
+        """El único consultorio que se nombra en ese texto (None si no se nombra ninguno o más de uno)."""
+        nombradas = self._sedes_nombradas(empresa, texto)
         return nombradas[0] if len(nombradas) == 1 else None
 
     def _mandar_ubicacion(self, empresa: dict, numero: str, sede: dict | None, whatsapp, notas: list) -> bool:
@@ -1099,6 +1129,16 @@ class Servicios:
         if not sedes or not (sedes[0]["mapa"].startswith("https://") or sedes[0]["direccion"]):
             return False
         texto = "\n\n".join(avisos.texto_ubicacion(s) for s in sedes)
+        if empresa.get("mapa_siempre") and len(sedes) <= SEDES_CON_BOTON and all(s["mapa"].startswith("https://") for s in sedes):
+            # v3.36: cada consultorio en su mensaje, con el enlace dentro del botón y no a la vista
+            for s in sedes:
+                a_la_vista = avisos.texto_ubicacion(s)
+                con_boton = hasattr(whatsapp, "enviar_enlace") and whatsapp.enviar_enlace(
+                    numero, avisos.texto_ubicacion({**s, "mapa": ""}), "Abrir en Maps", s["mapa"])
+                if not (con_boton or whatsapp.enviar_texto(numero, a_la_vista)):
+                    return False
+                notas.append(f"[Mandaste la ubicación] {a_la_vista}")
+            return True
         envio = whatsapp.enviar_enlace(numero, texto, "Abrir en Maps", sedes[0]["mapa"]) \
             if len(sedes) == 1 and sedes[0]["mapa"].startswith("https://") and hasattr(whatsapp, "enviar_enlace") else None
         if not (envio or whatsapp.enviar_texto(numero, texto)):
@@ -1334,7 +1374,14 @@ class Servicios:
             return self._pregunta_a_si_misma(empresa, eco, ahora)
         if self.es_privado(empresa, eco.cliente):
             return IGNORADO  # v3.7: los chats de familia y amigos no se guardan ni se aprenden
+        if empresa.get("automaticas") and self._es_automatica(eid, eco, ahora):
+            return self._anotar_automatica(eid, eco, ahora)
+        with self._guardia:
+            self._a_mano[(eid, eco.cliente)] = eco.enviado or int(ahora.timestamp())
+            while len(self._a_mano) > 500:
+                del self._a_mano[next(iter(self._a_mano))]
         quien = empresa.get("dueno_nombre") or "El negocio"
+        self.olvidar_pendiente(eid, eco.cliente, ahora)
         self._anotar_aprendizaje(empresa, eco, ahora)
         with self._lock_de(eid, eco.cliente):
             self._cerrar_encuesta(empresa, eco.cliente, ahora)
@@ -1347,11 +1394,166 @@ class Servicios:
                                 lineas_despues=[("negocio", eco.texto[:reglas.LARGO_LINEA])] if eco.texto else None)
             horas = float(empresa.get("pausa_horas") or 12)
             self._pausar(eid, eco.cliente, reglas.fin_de_pausa(ahora, horas))
+            self._anotar_pausa_a_mano(empresa, eco.cliente, reglas.fin_de_pausa(ahora, horas), ahora)
         self._almacen.marcar_actividad(eid, "eco", ahora)
         if not ya_pausado:
             self._almacen.registrar_evento(eid, "manual", f"{quien} respondió a mano a ...{eco.cliente[-4:]} desde el celular: "
                                            f"el bot no le responde por {horas:g} h.", ahora)
         return ECO
+
+    # ------------------------------------------------------------ que nadie quede callado (v3.36)
+    # Orden de los candados: primero el del chat y después el de «retomar»; nunca al revés.
+    def _anotar_llegada(self, eid: int, msg: MensajeEntrante, ahora: datetime) -> None:
+        with self._guardia:
+            clave = (eid, msg.numero)
+            self._llegadas[clave] = [*self._llegadas.pop(clave, []), msg.enviado or int(ahora.timestamp())][-retomar.LLEGADAS:]
+            while len(self._llegadas) > 500:
+                del self._llegadas[next(iter(self._llegadas))]
+
+    def _es_automatica(self, eid: int, eco: EcoDelNegocio, ahora: datetime) -> bool:
+        """Si salió al instante de un mensaje de esa persona, no la escribió nadie a mano."""
+        salio = eco.enviado or int(ahora.timestamp())
+
+        def hace(segundos):
+            with self._guardia:
+                return any(0 <= salio - llego <= segundos for llego in self._llegadas.get((eid, eco.cliente), []))
+        if hace(retomar.AL_INSTANTE):
+            return True
+        if hace(retomar.CHARLANDO) or ahora.timestamp() - salio > retomar.RECIENTE:
+            return False
+        self._dormir(retomar.ESPERA_ECO)
+        return hace(retomar.AL_INSTANTE)
+
+    def _anotar_automatica(self, eid: int, eco: EcoDelNegocio, ahora: datetime) -> str:
+        """Queda en la charla para que Claude sepa qué se dijo, pero el bot sigue atendiendo y no aprende de ella."""
+        if eco.texto:
+            with self._lock_de(eid, eco.cliente):
+                self._almacen.agregar(eid, eco.cliente, "assistant", retomar.PREFIJO + eco.texto, ahora)
+                self._anotar_seguro(eid, eco.cliente, ahora, lineas_despues=[("negocio", f"[Automático] {eco.texto}"[:reglas.LARGO_LINEA])])
+        if self._almacen.es_nuevo(eid, f"automatica:{reglas.dia_local(ahora, self._zona)}", ahora):
+            self._almacen.registrar_evento(eid, "aviso", f"A ...{eco.cliente[-4:]} le contestó una respuesta automática que no es del bot (la del anuncio "
+                                           "de Facebook o la de la app WhatsApp Business). El bot sigue atendiendo.", ahora)
+        return AUTOMATICA
+
+    def _anotar_pausa_a_mano(self, empresa: dict, numero: str, hasta: datetime, ahora: datetime) -> None:
+        """Recuerda que se calló porque contestaron a mano, y no porque la persona pidió hablar con alguien."""
+        eid = empresa["id"]
+        if not retomar.minutos(empresa) or self._almacen.pausado_hasta(eid, numero) != hasta:
+            return
+        with self._lock_de(eid, "retomar"):
+            r = retomar.estado(self._almacen.empresa(eid))
+            r["pausas"] = {n: h for n, h in {**r["pausas"], numero: hasta.isoformat()}.items() if datetime.fromisoformat(h) > ahora}
+            self._almacen.actualizar_empresa(eid, {"retomar": r}, ahora)
+
+    def _callado_a_mano(self, r: dict, eid: int, numero: str) -> bool:
+        marca, hasta = r["pausas"].get(numero), self._almacen.pausado_hasta(eid, numero)
+        return bool(marca and hasta) and datetime.fromisoformat(marca) == hasta
+
+    def _dejar_pendiente(self, empresa: dict, msg: MensajeEntrante, ahora: datetime, rafaga: dict | None = None) -> str:
+        """Escribió con el chat callado: si fue porque contestaron a mano, se guarda por si nadie sigue. Se llama con el candado del chat."""
+        eid, espera = empresa["id"], retomar.minutos(empresa)
+        ve_video = msg.tipo == "video" and bool(msg.media_id) and self._transcriptor_de(empresa) is not None
+        if not espera or reglas.canal_de(msg.numero) != "whatsapp" or msg.tipo == "sticker" or reglas.entrada_de(msg.tipo, msg.texto) is None:
+            return PAUSADO
+        with self._lock_de(eid, "retomar"):
+            r = retomar.estado(self._almacen.empresa(eid))
+            if not self._callado_a_mano(r, eid, msg.numero):
+                return PAUSADO
+            nuevo = msg.numero not in r["esperando"]
+            r["esperando"][msg.numero] = retomar.con_mensaje(r["esperando"].get(msg.numero), msg, rafaga or retomar.rafaga_de(msg, ve_video),
+                                                             rafaga is not None, ahora)
+            self._almacen.actualizar_empresa(eid, {"retomar": r}, ahora)
+        if nuevo and self._programar:
+            self._programar(espera, eid, msg.numero)
+        return PENDIENTE
+
+    def _sacar_pendiente(self, eid: int, numero: str, ahora: datetime) -> dict | None:
+        with self._lock_de(eid, "retomar"):
+            r = retomar.estado(self._almacen.empresa(eid))
+            espera = r["esperando"].pop(numero, None)
+            if espera:
+                self._almacen.actualizar_empresa(eid, {"retomar": r}, ahora)
+            return espera
+
+    def olvidar_pendiente(self, eid: int, numero: str, ahora: datetime, guardar: bool = True) -> None:
+        """Le contestaron a mano: lo que había escrito pasa a la charla y el bot ya no lo contesta. `guardar=False`: se borró el chat."""
+        espera = self._sacar_pendiente(eid, numero, ahora)
+        for m in espera["sin_anotar"] if espera and guardar else []:
+            self._almacen.agregar(eid, numero, "user", reglas.entrada_de(m["tipo"], m["texto"]) or "", ahora)
+
+    def retomar_chat(self, eid: int, numero: str, ahora: datetime, ya: bool = False) -> str | None:
+        """Nadie siguió la charla: contesta el bot. `ya`: lo pidieron en el panel, sin esperar los minutos."""
+        with self._lock_de(eid, numero):
+            empresa = self._almacen.empresa(eid)
+            r = retomar.estado(empresa)
+            espera, minutos = r["esperando"].get(numero), retomar.minutos(empresa)
+            if not espera or empresa.get("estado") not in ("activa", "revision"):
+                return None
+            if not ya and (not minutos or ahora - datetime.fromisoformat(espera["primero"]) < timedelta(minutes=minutos)):
+                return None
+            pausado = reglas.esta_pausado(self._almacen.pausado_hasta(eid, numero), ahora)
+            if pausado and not self._callado_a_mano(r, eid, numero) or not self._lo_atiende_el_bot(empresa, numero):
+                self.olvidar_pendiente(eid, numero, ahora)
+                return PAUSADO
+            if ahora - datetime.fromisoformat(espera["ultimo"]) >= descanso.VENTANA:
+                self.olvidar_pendiente(eid, numero, ahora)
+                self._almacen.registrar_evento(eid, "derivado", f"{reglas.etiqueta_contacto(numero)} quedó sin respuesta y ya pasaron 24 horas: "
+                                               "escríbele tú desde el celular.", ahora)
+                return VIEJO
+            self._sacar_pendiente(eid, numero, ahora)
+            msg = MensajeEntrante(**espera["msg"])
+            for m in (MensajeEntrante(**m) for m in espera["sin_anotar"]):
+                if m.tipo == "audio":
+                    m = self._oir(empresa, m, ahora)
+                    espera["textos"] += [m.texto] if m.voz else []
+                ve_video = m.tipo == "video" and self._transcriptor_de(empresa) is not None
+                entrada = reglas.entrada_de(m.tipo, m.texto, ve_video) or ""
+                self._almacen.agregar(eid, numero, "user", f"[Audio, pasado a texto] {entrada}" if m.voz else entrada, ahora)
+                msg = m if m.id == msg.id else msg
+            espera.update(retomado=True, nota=retomar.NOTA + espera.get("nota", ""))
+            tarjeta = self._almacen.contacto_por_numero(eid, numero)
+            if empresa.get("descansar") and self._puede_descansar and self._dejar_en_espera(empresa, msg, espera, tarjeta, ahora):
+                self._almacen.pausar(eid, numero, ahora)  # WhatsApp no entrega: contesta cuando vuelva
+                return DESCANSO
+            resultado = self._responder(empresa, msg, espera, tarjeta, "whatsapp", ahora)
+            if resultado in (RESPONDIDO, RAPIDA):
+                if self._callado_a_mano(r, eid, numero):
+                    self._almacen.pausar(eid, numero, ahora)
+                self._almacen.registrar_evento(eid, "aviso", f"Nadie le había contestado a ...{numero[-4:]}: el bot siguió la conversación.", ahora)
+        log.info("[%s] nadie siguió con %s: %s", empresa.get("slug"), ocultar_numero(numero), resultado)
+        return resultado
+
+    def revisar_pendientes(self, empresa: dict, ahora: datetime) -> None:
+        """Lo corre la tarea de fondo: por si un reinicio se comió algún aviso, y para los que ya estaban callados al publicar."""
+        eid = empresa["id"]
+        if empresa.get("rescatar"):
+            self._rescatar(eid, ahora)
+        for numero in list(retomar.estado(self._almacen.empresa(eid))["esperando"]):
+            try:
+                self.retomar_chat(eid, numero, ahora)
+            except Exception:
+                log.exception("No se pudo seguir la charla con %s", ocultar_numero(numero))
+
+    def _rescatar(self, eid: int, ahora: datetime) -> None:
+        """Una sola vez, al publicar la v3.36: vuelve a hablar donde se calló por una respuesta automática y contesta a quien espera."""
+        with self._lock_de(eid, "retomar"):
+            empresa = self._almacen.empresa(eid)
+            r, horas, sueltos = retomar.estado(empresa), float(empresa.get("pausa_horas") or 12), 0
+            for numero, hasta in self._almacen.pausas_activas(eid, ahora).items():
+                tarjeta = self._almacen.contacto_por_numero(eid, numero) or {}
+                if hasta > reglas.fin_de_pausa(ahora, horas) or reglas.canal_de(numero) != "whatsapp" or numero in r["esperando"] \
+                        or not retomar.contesto_a_mano(tarjeta):
+                    continue
+                if retomar.callado_por_automatica(tarjeta, hasta, horas):
+                    self._almacen.pausar(eid, numero, ahora)
+                    sueltos += 1
+                else:
+                    r["pausas"][numero] = hasta.isoformat()
+                if espera := retomar.rescate(tarjeta, ahora):
+                    r["esperando"][numero] = espera
+            self._almacen.actualizar_empresa(eid, {"retomar": r, "rescatar": False}, ahora)
+        log.info("[%s] rescate: vuelve a hablar en %s chats, callados a mano %s, esperan %s", empresa.get("slug"), sueltos,
+                 len(r["pausas"]), [ocultar_numero(n) for n in r["esperando"]])
 
     # ------------------------------------------------------------ la dueña pregunta por su agenda (v3.35)
     def _pregunta_a_si_misma(self, empresa: dict, eco: EcoDelNegocio, ahora: datetime) -> str:

@@ -1,9 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.35
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.36
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
-- Estado al 28/12/2026: con la **v3.35**, la dueña le pregunta al bot por su agenda («¿qué pacientes tengo para la tarde?») escribiéndose a sí misma en el WhatsApp del negocio, o en el panel, y la respuesta le llega como notificación, con un botón para escribirle a cada paciente (BOT-RF-117, C-63). Se activa por negocio. 707 pruebas.
+- Estado al 28/12/2026: con la **v3.36**, el bot no se calla por las respuestas automáticas del anuncio de Facebook o de la app WhatsApp Business; si contestan a mano y después nadie sigue, contesta él a los minutos que se elijan (BOT-RF-118), y ningún consultorio se nombra sin su Google Maps (BOT-RF-119). Se activa por negocio. 730 pruebas.
 - Estado al 27/12/2026 (19:30): con la **v3.34**, si WhatsApp deja de entregar por falta de pago (código 131042), el bot descansa: no llama a Claude, prueba cada rato con un saludo fijo y, cuando Meta vuelve a entregar, contesta a quienes quedaron esperando (BOT-RF-116, C-62, D-55). Se elige por negocio. 684 pruebas.
 - Estado al 27/12/2026 (18:30): la **v3.33** ve y oye los videos de WhatsApp en los negocios con clave de Groq: Claude recibe tres imágenes del video y lo que se dice en él (BOT-RF-115, C-61). Sin clave, todo sigue igual. 659 pruebas.
 - Estado al 27/12/2026 (cierre): la **v3.32** anota citas para dos o más personas en un solo mensaje y le dice a cada paciente qué hacer antes de su sesión, con los consejos que manda la doctora por WhatsApp o que se escriben en el panel (BOT-RF-113 y 114, C-60). 648 pruebas.
@@ -145,6 +145,8 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-115 | **Videos**: con la clave de Groq del negocio, el bot saca tres imágenes del video y pasa a texto lo que se oye. El video no se guarda. Los de familia, contactos ignorados y chats en pausa no se abren |
 | BOT-RF-116 | **Descanso si no se entrega**: si Meta rechaza una respuesta por falta de pago, el bot no gasta en Claude hasta que se vuelva a entregar. Guarda lo pendiente, avisa a quién escribirle a mano y contesta al volver, dentro de las 24 horas. Una plantilla rechazada no lo hace descansar, y a quien llega por un anuncio le sigue contestando |
 | BOT-RF-117 | **La dueña le pregunta al bot por su agenda**: en el chat consigo misma del WhatsApp del negocio (texto o audio) o en el panel. Claude solo mira la agenda con herramientas de lectura: citas por día, hora o consultorio, un paciente, o quién espera respuesta. La respuesta llega como notificación a los celulares de la dueña y queda en el panel con el botón «Escribirle» de cada paciente. No habla de dinero y no contesta las notas que ella se deja |
+| BOT-RF-118 | **Que nadie quede callado**: una respuesta que sale hasta 3 segundos después del mensaje de la persona es automática (anuncio de Facebook, app WhatsApp Business): el bot no se calla, no aprende de ella y completa lo que le falte. Si contestaron a mano y la persona vuelve a escribir, el bot espera los minutos elegidos y, si nadie sigue, contesta con toda la charla a la vista; un «gracias» no lo contesta. No aplica si la persona pidió hablar con alguien, si es paciente antiguo o si está en los contactos. En la tarjeta del cliente, «reactivar» contesta en el momento lo pendiente |
+| BOT-RF-119 | **Ningún consultorio sin su Google Maps**: si preguntan dónde es, o el bot nombra un consultorio, va su mensaje con la dirección y el botón «Abrir en Maps», sin el enlace a la vista. Se manda una vez por charla y por consultorio, o cada vez que lo pidan. Si el botón falla, va el enlace en el texto |
 
 ## 2. Cómo funciona
 

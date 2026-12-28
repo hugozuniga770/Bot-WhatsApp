@@ -383,6 +383,11 @@ def _una_vuelta(contexto, vigilante) -> None:
         except Exception:
             log.exception("Error al revisar si Meta ya entrega")
         try:
+            if empresa.get("retomar_min"):
+                contexto.servicios.revisar_pendientes(empresa, ahora)
+        except Exception:
+            log.exception("Error al revisar los chats que nadie siguió")
+        try:
             if empresa.get("anthropic_key_cif") and not descansa:  # v3.34: descansando no se gasta en Claude
                 contexto.servicios.clasificar_pendientes(empresa, ahora)
                 contexto.servicios.aprender(empresa, ahora)  # v3.7
@@ -456,11 +461,22 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             clave = cifrador.descifrar(empresa.get("groq_key_cif", ""))
             return Transcriptor(clave) if clave else None
 
+        def programar(minutos, empresa_id, numero):
+            # v3.36: si en este rato nadie siguió la charla, contesta el bot. Si se reinicia antes, lo hace la tarea de fondo
+            def seguir():
+                try:
+                    servicios.retomar_chat(empresa_id, numero, app.extensions["bot"].ahora())
+                except Exception:
+                    log.exception("No se pudo seguir la charla con %s", reglas.ocultar_numero(numero))
+            hilo = threading.Timer(minutos * 60 + 1, seguir)
+            hilo.daemon = True
+            hilo.start()
+
         servicios = Servicios(almacen, fabrica_whatsapp, fabrica_asistente, config.zona_horaria, config.url_publica,
                               fabrica_clasificador=fabrica_clasificador, fabrica_economica=fabrica_economica,
                               firmar=lambda texto: firma_de(config.secret_key, texto),
                               espera_rafaga=ESPERA_RAFAGA, notificador=notificador, fabrica_transcriptor=fabrica_transcriptor,
-                              fabrica_agenda=fabrica_agenda)
+                              fabrica_agenda=fabrica_agenda, programar=programar)
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
