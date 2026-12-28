@@ -8,7 +8,7 @@ import pytest
 from bot import reglas, retomar
 from bot.encendido import RETOMAR_MIN, SENTIRSE_UNICA, encender
 from bot.reglas import EcoDelNegocio, MensajeEntrante
-from bot.servicios import AUTOMATICA, DESCANSO, ECO, PAUSADO, PENDIENTE, RESPONDIDO, VACIO, VIEJO, Servicios
+from bot.servicios import AUTOMATICA, DESCANSO, ECO, PAUSADO, PENDIENTE, RESPONDIDO, SIN_CREDITO, VACIO, VIEJO, Servicios
 from conftest import CLIENTE, WhatsAppFalso
 from test_atencion import WhatsAppConEnlace
 from test_avisos import SEDES
@@ -130,7 +130,7 @@ def test_RF118_oye_el_audio_solo_cuando_le_toca_contestar(a_mano, almacen, asist
     assert asistente.historiales[-1][-1]["content"] == "[Audio, pasado a texto] ¿Atienden mañana?"
 
 
-@pytest.mark.parametrize("cambio", [{"numeros_ignorados": CLIENTE}, {"estado": "pausada"}])
+@pytest.mark.parametrize("cambio", [{"numeros_ignorados": CLIENTE}, {"estado": "pausada"}, {"estado": "revision"}])
 def test_RF118_no_sigue_si_ya_no_le_toca(a_mano, almacen, wa, ahora, cambio):
     a_mano.escribe("¿Hola?", ahora + 2 * MIN)
     antes = len(wa.enviados)
@@ -150,7 +150,19 @@ def test_RF118_si_whatsapp_no_entrega_queda_para_cuando_vuelva(a_mano, almacen, 
     almacen.actualizar_empresa(1, {"descansar": True, "descanso": {"activo": True}}, ahora)
     llamadas = len(asistente.historiales)
     assert a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN) == DESCANSO and len(asistente.historiales) == llamadas
-    assert CLIENTE in almacen.empresa(1)["descanso"]["esperando"]
+    assert CLIENTE in almacen.empresa(1)["descanso"]["esperando"] and not almacen.empresa(1)["retomar"]["esperando"]
+    almacen.actualizar_empresa(1, {"descanso": {**almacen.empresa(1)["descanso"], "activo": False}}, ahora)
+    a_mano.revisar_descanso(almacen.empresa(1), ahora + 30 * MIN)
+    assert len(asistente.historiales) == llamadas + 1 and "contestó a mano" in asistente.extra_sistema
+
+
+def test_RF118_sin_saldo_o_si_se_corta_lo_intenta_de_nuevo(a_mano, almacen, asistente, ahora):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    asistente.error = RuntimeError("credit balance is too low")
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN) == SIN_CREDITO
+    asistente.error = None
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 28 * MIN) == RESPONDIDO
+    assert [m["content"] for m in almacen.historial(1, CLIENTE)].count("¿Hola?") == 1 and not almacen.empresa(1)["retomar"]["esperando"]
 
 
 def test_RF118_si_se_reinicia_lo_hace_la_tarea_de_fondo(a_mano, almacen, wa, ahora):
@@ -251,7 +263,7 @@ def test_RF119_si_el_boton_falla_va_el_enlace_en_el_texto(almacen, empresa, asis
 
 
 def test_RF119_una_respuesta_rapida_sin_mapa_no_sirve(bot, almacen, wa, asistente, ahora):
-    almacen.actualizar_empresa(1, {"respuestas_rapidas": "ubicación => Estamos en Top Center\nhorario => De lunes a viernes"}, ahora)
+    almacen.actualizar_empresa(1, {"respuestas_rapidas": "ubicación => Estamos en Top Center. Más en https://ejemplo.com\nhorario => De lunes a viernes"}, ahora)
     bot.escribe("Horario")
     assert not asistente.historiales and wa.enviados[-1][1] == "De lunes a viernes"
     bot.escribe("Ubicación", ahora + MIN)

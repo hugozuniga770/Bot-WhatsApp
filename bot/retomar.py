@@ -7,7 +7,7 @@ Y si alguien del negocio contestó a mano, el bot se calla, pero si la persona v
 unos minutos, el bot sigue. Lo que falta contestar se guarda en la empresa (campo «retomar»):
 
     {"pausas": {número: hasta cuándo se calló porque contestaron a mano},
-     "esperando": {número: {lo de descanso.nueva(), "primero": iso, "ultimo": iso, "sin_anotar": [mensajes], "nota", "ubicacion"}}}
+     "esperando": {número: {lo de descanso.nueva(), "primero": iso, "ultimo": iso, "sin_anotar": [mensajes], "charla", "ubicacion"}}}
 """
 from __future__ import annotations
 
@@ -89,4 +89,4 @@ def rescate(tarjeta: dict, ahora: datetime) -> dict | None:
     sin_mapa = any(quien == "cliente" and avisos.pide_ubicacion(texto) for quien, texto in lineas) \
         and not any(quien != "cliente" and "https://" in texto for quien, texto in lineas)
     return {**con_mensaje(None, msg, rafaga_de(msg, False), False, ahora), "primero": ultimo.isoformat(), "ultimo": ultimo.isoformat(),
-            "ubicacion": sin_mapa, "nota": f"\n\n# Lo último que se habló en este chat\n{dichos}\n"}
+            "ubicacion": sin_mapa, "charla": f"\n\n# Lo último que se habló en este chat\n{dichos}\n"}

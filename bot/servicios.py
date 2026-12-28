@@ -8,7 +8,7 @@ import logging
 import re
 import threading
 import time
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
 from . import agenda as agenda_negocio
@@ -344,7 +344,7 @@ class Servicios:
         # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
         if rafaga["tipos"] == ["text"] and not msg.anuncio:
             fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
-            if fija and empresa.get("mapa_siempre") and "https://" not in fija and (avisos.pide_ubicacion(msg.texto) or self._sedes_nombradas(empresa, fija)):
+            if fija and empresa.get("mapa_siempre") and self._le_falta_el_mapa(empresa, fija, avisos.pide_ubicacion(msg.texto)):
                 fija = None  # v3.36: la contesta Claude, que manda el consultorio con su mapa
             if fija:
                 fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
@@ -390,7 +390,7 @@ class Servicios:
                 # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                     + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("nota", "")
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
                 herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion)
                 respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
                                                                ejecutar=ejecutar, **fotos)
@@ -446,13 +446,14 @@ class Servicios:
 
         pregunto, extra_notas = " ".join(rafaga.get("textos") or [msg.texto]), []
         pide = rafaga.get("ubicacion") or avisos.pide_ubicacion(pregunto)
-        if con_ubicacion and pide and not any(x in " ".join([texto or "", *notas]) for x in ("https://", "[Mandaste la ubicación]")):
+        dicho = " ".join([texto or "", *notas])
+        enlaces = [s["mapa"] for s in avisos.con_mapa(empresa)] if empresa.get("mapa_siempre") else ["https://"]
+        if con_ubicacion and pide and not any(x in dicho for x in (*enlaces, "[Mandaste la ubicación]")):
             # v3.28: preguntó dónde es y la respuesta no llevaba el mapa: se manda igual
             self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{pregunto} {texto or ''}"), whatsapp, extra_notas)
         if empresa.get("mapa_siempre"):
             # v3.36: ningún consultorio se nombra sin su mapa (una vez por charla, para no repetirlo en cada mensaje)
-            dicho = " ".join([texto or "", *notas, *extra_notas])
-            ya = " ".join([dicho, *(m["content"] for m in historial if m["role"] == "assistant")])
+            ya = " ".join([dicho, *extra_notas, *(m["content"] for m in historial if m["role"] == "assistant")])
             for sede in self._sedes_nombradas(empresa, texto or ""):
                 if sede["mapa"].startswith("https://") and sede["mapa"] not in ya:
                     self._mandar_ubicacion(empresa, msg.numero, sede, whatsapp, extra_notas)
@@ -1117,6 +1118,11 @@ class Servicios:
         return [s for s in avisos.leer_sedes(empresa.get("sedes_info", ""))
                 if any(f" {reglas._plano(n)} " in plano for n in (s["nombre"], *s["alias"], s["direccion"]) if reglas._plano(n))]
 
+    def _le_falta_el_mapa(self, empresa: dict, texto: str, pide: bool) -> bool:
+        """v3.36: nombra un consultorio sin su enlace de Maps, o le preguntaron dónde es y no lleva ninguno."""
+        nombradas = [s["mapa"] for s in self._sedes_nombradas(empresa, texto) if s["mapa"].startswith("https://")]
+        return any(m not in texto for m in nombradas) or pide and not any(s["mapa"] in texto for s in avisos.con_mapa(empresa))
+
     def _sede_nombrada(self, empresa: dict, texto: str) -> dict | None:
         """El único consultorio que se nombra en ese texto (None si no se nombra ninguno o más de uno)."""
         nombradas = self._sedes_nombradas(empresa, texto)
@@ -1381,9 +1387,9 @@ class Servicios:
             while len(self._a_mano) > 500:
                 del self._a_mano[next(iter(self._a_mano))]
         quien = empresa.get("dueno_nombre") or "El negocio"
-        self.olvidar_pendiente(eid, eco.cliente, ahora)
-        self._anotar_aprendizaje(empresa, eco, ahora)
         with self._lock_de(eid, eco.cliente):
+            self.olvidar_pendiente(eid, eco.cliente, ahora)
+            self._anotar_aprendizaje(empresa, eco, ahora)
             self._cerrar_encuesta(empresa, eco.cliente, ahora)
             if empresa.get("descansar"):
                 self.olvidar_espera(eid, eco.cliente, ahora)
@@ -1467,6 +1473,12 @@ class Servicios:
             self._programar(espera, eid, msg.numero)
         return PENDIENTE
 
+    def _guardar_pendiente(self, eid: int, numero: str, espera: dict, ahora: datetime) -> None:
+        with self._lock_de(eid, "retomar"):
+            r = retomar.estado(self._almacen.empresa(eid))
+            r["esperando"][numero] = espera
+            self._almacen.actualizar_empresa(eid, {"retomar": r}, ahora)
+
     def _sacar_pendiente(self, eid: int, numero: str, ahora: datetime) -> dict | None:
         with self._lock_de(eid, "retomar"):
             r = retomar.estado(self._almacen.empresa(eid))
@@ -1500,7 +1512,6 @@ class Servicios:
                 self._almacen.registrar_evento(eid, "derivado", f"{reglas.etiqueta_contacto(numero)} quedó sin respuesta y ya pasaron 24 horas: "
                                                "escríbele tú desde el celular.", ahora)
                 return VIEJO
-            self._sacar_pendiente(eid, numero, ahora)
             msg = MensajeEntrante(**espera["msg"])
             for m in (MensajeEntrante(**m) for m in espera["sin_anotar"]):
                 if m.tipo == "audio":
@@ -1510,12 +1521,22 @@ class Servicios:
                 entrada = reglas.entrada_de(m.tipo, m.texto, ve_video) or ""
                 self._almacen.agregar(eid, numero, "user", f"[Audio, pasado a texto] {entrada}" if m.voz else entrada, ahora)
                 msg = m if m.id == msg.id else msg
-            espera.update(retomado=True, nota=retomar.NOTA + espera.get("nota", ""))
+            # Sigue pendiente hasta que se conteste: si se corta aquí o no hay saldo, se prueba de nuevo sin repetir la charla
+            espera.update(msg=asdict(msg), sin_anotar=[])
+            self._guardar_pendiente(eid, numero, espera, ahora)
+            espera.update(retomado=True, charla=retomar.NOTA + espera.get("charla", ""))
             tarjeta = self._almacen.contacto_por_numero(eid, numero)
             if empresa.get("descansar") and self._puede_descansar and self._dejar_en_espera(empresa, msg, espera, tarjeta, ahora):
                 self._almacen.pausar(eid, numero, ahora)  # WhatsApp no entrega: contesta cuando vuelva
+                self._sacar_pendiente(eid, numero, ahora)
                 return DESCANSO
             resultado = self._responder(empresa, msg, espera, tarjeta, "whatsapp", ahora)
+            if resultado == SIN_CREDITO:
+                return resultado
+            self._sacar_pendiente(eid, numero, ahora)
+            if resultado == ERROR:
+                self._almacen.registrar_evento(eid, "derivado", f"No se pudo contestar a {reglas.etiqueta_contacto(numero)}: "
+                                               "escríbele tú desde el celular.", ahora)
             if resultado in (RESPONDIDO, RAPIDA):
                 if self._callado_a_mano(r, eid, numero):
                     self._almacen.pausar(eid, numero, ahora)
@@ -1892,6 +1913,8 @@ class Servicios:
     def _lo_atiende_el_bot(self, empresa: dict, numero: str) -> bool:
         """Mientras esperaba, la dueña pudo marcarlo como familia o proveedor, o guardarlo en sus contactos."""
         tarjeta = self._almacen.contacto_por_numero(empresa["id"], numero) or {}
+        if empresa.get("estado") == "revision" and numero != empresa.get("dueno_numero") and numero not in canales.config_de(empresa)["probadores"]:
+            return False  # en prueba solo se le contesta al dueño y a los números marcados para probar
         return not (numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
                     or tarjeta.get("etapa_manual") and tarjeta.get("etapa") in clientes.ETAPAS_SIN_BOT
                     or tarjeta.get("en_agenda") and empresa.get("estado") != "revision")
