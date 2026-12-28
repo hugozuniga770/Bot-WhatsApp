@@ -42,6 +42,10 @@ def estado(empresa: dict) -> dict:
     return {"pausas": dict(d.get("pausas") or {}), "esperando": dict(d.get("esperando") or {})}
 
 
+def con_anuncio(anuncio: str, entrada: str) -> str:
+    return f"{descanso.DE_ANUNCIO} {anuncio}]\n{entrada}" if anuncio else entrada
+
+
 def rafaga_de(msg: MensajeEntrante, ve_video: bool) -> dict:
     return {"tipos": [msg.tipo], "fotos": [msg.media_id] if msg.tipo == "image" and msg.media_id else [],
             "videos": [msg.media_id] if ve_video else [], "textos": [msg.texto] if msg.texto else [],

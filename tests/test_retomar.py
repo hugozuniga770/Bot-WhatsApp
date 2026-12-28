@@ -155,7 +155,7 @@ def test_RF118_despues_de_24_horas_avisa_en_la_actividad(a_mano, almacen, ahora)
 
 def test_RF118_si_whatsapp_no_entrega_queda_para_cuando_vuelva(a_mano, almacen, asistente, ahora):
     a_mano.escribe("¿Hola?", ahora + 2 * MIN)
-    almacen.actualizar_empresa(1, {"descansar": True, "descanso": {"activo": True}}, ahora)
+    almacen.actualizar_empresa(1, {"descansar": True, "descanso": {"activo": True, "rechazados": [CLIENTE]}}, ahora)
     llamadas = len(asistente.historiales)
     assert a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN) == DESCANSO and len(asistente.historiales) == llamadas
     assert CLIENTE in almacen.empresa(1)["descanso"]["esperando"] and not almacen.empresa(1)["retomar"]["esperando"]
@@ -284,3 +284,30 @@ def test_RF119_tambien_si_lo_nombra_en_unos_botones(bot, wa, asistente):
     wa.enviar_botones = lambda *a, **k: wa.enviar_texto(CLIENTE, "botones")
     bot.escribe("Quiero una cita")
     assert {e[3] for e in wa.enlaces} == {"https://maps.app.goo.gl/top", "https://maps.app.goo.gl/incor"}
+
+
+# ------------------------------------------------------------------ v3.36.1: retomar mientras el bot descansa
+def test_RF118_descansando_prueba_una_vez_con_quien_retoma(a_mano, almacen, asistente, wa, ahora):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    almacen.actualizar_empresa(1, {"descansar": True, "descanso": {"activo": True}}, ahora)
+    antes = len(wa.enviados)
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN) == RESPONDIDO and len(wa.enviados) == antes + 1
+
+
+def test_RF118_los_que_ya_estaban_en_la_fila_tambien(a_mano, almacen, asistente, wa, ahora):
+    a_mano.escribe("¿Hola?", ahora + 2 * MIN)
+    almacen.actualizar_empresa(1, {"descansar": True, "descanso": {"activo": True, "rechazados": [CLIENTE]}}, ahora)
+    a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN)
+    d = almacen.empresa(1)["descanso"]
+    otro = {**d["esperando"][CLIENTE], "retomado": False}
+    almacen.actualizar_empresa(1, {"descanso": {**d, "rechazados": [], "esperando": {CLIENTE: d["esperando"][CLIENTE], "59170000031": otro},
+                                                "prueba": {"numero": "x", "id": "y", "fecha": (ahora + 13 * MIN).isoformat(), "rechazada": True}}}, ahora)
+    llamadas = len(asistente.historiales)
+    a_mano.revisar_descanso(almacen.empresa(1), ahora + 15 * MIN)
+    assert len(asistente.historiales) == llamadas + 1 and list(almacen.empresa(1)["descanso"]["esperando"]) == ["59170000031"]
+
+
+def test_RF118_recuerda_que_llego_por_un_anuncio(a_mano, almacen, asistente, ahora):
+    a_mano.escribe("Info", ahora + 2 * MIN, anuncio="Piso pélvico")
+    a_mano.retomar_chat(1, CLIENTE, ahora + 13 * MIN)
+    assert asistente.historiales[-1][-1]["content"] == "[Llegó desde un anuncio de Meta. Piso pélvico]\nInfo"

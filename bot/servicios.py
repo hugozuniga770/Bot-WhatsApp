@@ -280,8 +280,7 @@ class Servicios:
             if msg.voz:
                 entrada = f"[Audio, pasado a texto] {entrada}"
             # v3.7: si llegó desde un anuncio de clic a WhatsApp, Claude sabe de qué anuncio
-            if msg.anuncio:
-                entrada = f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n{entrada}"
+            entrada = retomar.con_anuncio(msg.anuncio, entrada)
             # v3.36: la pausa terminó con algo suyo sin contestar: se contesta todo junto
             previo = self.olvidar_pendiente(eid, msg.numero, ahora) if msg.numero in retomar.estado(empresa)["esperando"] else None
             self._almacen.agregar(eid, msg.numero, "user", entrada, ahora)
@@ -1496,7 +1495,7 @@ class Servicios:
         """Le contestaron a mano: lo que había escrito pasa a la charla y el bot ya no lo contesta. `guardar=False`: se borró el chat."""
         espera = self._sacar_pendiente(eid, numero, ahora)
         for m in espera["sin_anotar"] if espera and guardar else []:
-            self._almacen.agregar(eid, numero, "user", reglas.entrada_de(m["tipo"], m["texto"]) or "", ahora)
+            self._almacen.agregar(eid, numero, "user", retomar.con_anuncio(m["anuncio"], reglas.entrada_de(m["tipo"], m["texto"]) or ""), ahora)
         return espera
 
     def retomar_chat(self, eid: int, numero: str, ahora: datetime, ya: bool = False) -> str | None:
@@ -1525,7 +1524,8 @@ class Servicios:
                     espera["textos"] += [m.texto] if m.voz else []
                 ve_video = m.tipo == "video" and self._transcriptor_de(empresa) is not None
                 entrada = reglas.entrada_de(m.tipo, m.texto, ve_video) or ""
-                self._almacen.agregar(eid, numero, "user", f"[Audio, pasado a texto] {entrada}" if m.voz else entrada, ahora)
+                entrada = f"[Audio, pasado a texto] {entrada}" if m.voz else entrada
+                self._almacen.agregar(eid, numero, "user", retomar.con_anuncio(m.anuncio, entrada), ahora)
                 msg = m if m.id == msg.id else msg
             # Sigue pendiente hasta que se conteste: si se corta aquí o no hay saldo, se prueba de nuevo sin repetir la charla
             espera.update(msg=asdict(msg), sin_anotar=[])
@@ -1887,7 +1887,7 @@ class Servicios:
         with self._lock_de(eid, "descanso"):
             fresca = self._almacen.empresa(eid)
             d = descanso.estado(fresca)
-            if not descanso.descansa(fresca) or descanso.es_libre(d, msg.numero, self._almacen.historial(eid, msg.numero)):
+            if not descanso.descansa(fresca) or descanso.es_libre(d, msg.numero, self._almacen.historial(eid, msg.numero), bool(rafaga.get("retomado"))):
                 return False
             nuevo = msg.numero not in d["esperando"]
             d["esperando"][msg.numero] = descanso.con_mensaje(d["esperando"].get(msg.numero), msg, rafaga)
@@ -1985,6 +1985,7 @@ class Servicios:
         eid = empresa["id"]
         if descanso.descansa(empresa):
             self._probar_entrega(eid, ahora)
+            self._ponerse_al_dia(eid, ahora, solo_libres=True)
         elif descanso.estado(empresa)["esperando"]:  # se cortó a medias (por ejemplo, un reinicio)
             self._ponerse_al_dia(eid, ahora)
         return descanso.descansa(self._almacen.empresa(eid))
@@ -2037,13 +2038,17 @@ class Servicios:
             d["esperando"][numero] = {**espera, "envios": ya["envios"] + espera["envios"]}
             self._guardar_descanso(eid, d, ahora)
 
-    def _ponerse_al_dia(self, eid: int, ahora: datetime) -> None:
-        """Contesta, uno por uno, a los que quedaron esperando. Si Meta vuelve a rechazar, los demás siguen en la fila."""
+    def _ponerse_al_dia(self, eid: int, ahora: datetime, solo_libres: bool = False) -> None:
+        """Contesta, uno por uno, a los que quedaron esperando. Si Meta vuelve a rechazar, los demás siguen en la fila.
+        `solo_libres`: el bot todavía descansa, y contesta solo a los chats retomados que Meta no rechazó."""
         for numero in list(descanso.estado(self._almacen.empresa(eid))["esperando"]):
             with self._lock_de(eid, numero):
                 empresa = self._almacen.empresa(eid)
-                if descanso.descansa(empresa) or empresa.get("estado") not in ("activa", "revision"):
+                d = descanso.estado(empresa)
+                if empresa.get("estado") not in ("activa", "revision") or descanso.descansa(empresa) and not solo_libres:
                     return
+                if solo_libres and not (d["esperando"].get(numero, {}).get("retomado") and descanso.es_libre(d, numero, [], True)):
+                    continue
                 espera = self._sacar_de_espera(eid, numero, ahora)
                 if not espera:
                     continue  # ya se le contestó
