@@ -29,7 +29,9 @@ NADA = "[NADA]"
 NOTA = ("\n\n# Ojo\nEn este chat alguien del negocio contestó a mano y después nadie siguió. Sigue tú desde donde quedó: no saludes de "
         "nuevo, no repitas lo que ya se dijo ni lo contradigas. Si hablan de algo que no sabes, usa la marca de siempre para pasar "
         f"el chat a una persona. Si lo último no espera respuesta (un «ok», un «gracias», una despedida), contesta solo {NADA}\n")
-SUELTOS = ("text", "sticker")
+NOTA_DEMORA = ("\n\n# Ojo\nEsta persona escribió hace unas horas y solo le llegó una respuesta automática: nadie le contestó de verdad. Discúlpate "
+               "por la demora en pocas palabras y contesta lo que preguntó, sin repetir la respuesta automática.\n")
+DESDE_EL_CELULAR = "desde el WhatsApp Business]"  # cómo se guarda una respuesta a mano que no es texto
 
 
 def minutos(empresa: dict) -> int:
@@ -80,17 +82,32 @@ def callado_por_automatica(tarjeta: dict, hasta: datetime, horas: float) -> bool
     return bool(primero) and abs((hasta - timedelta(hours=horas) - primero).total_seconds()) <= AL_INSTANTE + ESPERA_ECO
 
 
-def rescate(tarjeta: dict, ahora: datetime) -> dict | None:
-    """Lo que escribió y nadie le contestó, sacado de su tarjeta. None si no espera nada."""
+def solo_automatica(tarjeta: dict, chat: list[tuple[str, str, datetime]]) -> bool:
+    """v3.36.2: lo último que se le dijo salió segundos después de su mensaje, y no fue el bot. Las respuestas del bot se guardan con
+    la misma hora que el mensaje que contestan; las del celular del negocio, con la hora en que salieron."""
+    if not chat or chat[-1][0] != "assistant":
+        return False
+    _, texto, salio = chat[-1]
+    llego = max((fecha for rol, _, fecha in chat if rol == "user" and fecha <= salio), default=None)
+    return bool(llego) and 0 < (salio - llego).total_seconds() <= AL_INSTANTE + ESPERA_ECO \
+        and (contesto_a_mano(tarjeta) or texto.endswith(DESDE_EL_CELULAR))
+
+
+def rescate(tarjeta: dict, ahora: datetime, automatica: bool = False) -> dict | None:
+    """Lo que escribió y nadie le contestó, sacado de su tarjeta. None si no espera nada. `automatica`: solo le contestó una respuesta
+    automática, que no cuenta."""
     ultimo, lineas = tarjeta.get("ultimo_contacto"), tarjeta.get("extracto") or []
-    if tarjeta.get("ultimo_de") != "cliente" or not ultimo or ahora - ultimo >= descanso.VENTANA:
+    if tarjeta.get("ultimo_de") != "cliente" and not automatica or not ultimo or ahora - ultimo >= descanso.VENTANA:
         return None
-    corte = max((i + 1 for i, (quien, _) in enumerate(lineas) if quien != "cliente"), default=0)
-    if not (textos := [texto for _, texto in lineas[corte:]]):
+    dichas = [i for i, (quien, _) in enumerate(lineas) if quien != "cliente"]
+    if automatica and dichas and lineas[dichas[-1]][0] == "negocio":
+        dichas.pop()
+    corte = dichas[-1] + 1 if dichas else 0
+    if not (textos := [texto for quien, texto in lineas[corte:] if quien == "cliente"]):
         return None
     msg = MensajeEntrante(f"rescate:{tarjeta['numero']}:{int(ultimo.timestamp())}", tarjeta["numero"], "text", "\n".join(textos))
     dichos = "\n".join(f"{'Paciente' if quien == 'cliente' else 'Negocio'}: {texto}" for quien, texto in lineas)
     sin_mapa = any(quien == "cliente" and avisos.pide_ubicacion(texto) for quien, texto in lineas) \
         and not any(quien != "cliente" and "https://" in texto for quien, texto in lineas)
     return {**con_mensaje(None, msg, rafaga_de(msg, False), False, ahora), "primero": ultimo.isoformat(), "ultimo": ultimo.isoformat(),
-            "ubicacion": sin_mapa, "charla": f"\n\n# Lo último que se habló en este chat\n{dichos}\n"}
+            "ubicacion": sin_mapa, "demora": automatica, "charla": f"\n\n# Lo último que se habló en este chat\n{dichos}\n"}

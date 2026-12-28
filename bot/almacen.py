@@ -451,6 +451,12 @@ class AlmacenMemoria:
         with self._lock:
             return [dict(m) for m in self._mensajes.get((empresa_id, numero), [])[-self._max:]]
 
+    def fechas_del_chat(self, empresa_id: int, numero: str) -> list[tuple[str, str, datetime]]:
+        """v3.36.2: lo mismo que `historial`, con la fecha de cada mensaje: (rol, texto, fecha)."""
+        with self._lock:
+            fechas = self.__dict__.get("_fechas", {}).get((empresa_id, numero), [])
+            return [(m["role"], m["content"], f) for m, f in zip(self._mensajes.get((empresa_id, numero), []), fechas)][-self._max:]
+
     def agregar(self, empresa_id: int, numero: str, rol: str, texto: str, ahora: datetime) -> None:
         with self._lock:
             self._mensajes.setdefault((empresa_id, numero), []).append({"role": rol, "content": texto})
@@ -1024,6 +1030,12 @@ class AlmacenPostgres:
             (empresa_id, numero, self._max),
         )
         return [{"role": rol, "content": texto} for rol, texto in filas]
+
+    def fechas_del_chat(self, empresa_id: int, numero: str) -> list[tuple[str, str, datetime]]:
+        """v3.36.2: lo mismo que `historial`, con la fecha de cada mensaje: (rol, texto, fecha)."""
+        filas = self._todos("SELECT rol, texto, fecha FROM mensajes WHERE empresa_id = %s AND numero = %s ORDER BY id DESC LIMIT %s",
+                            (empresa_id, numero, self._max))
+        return [tuple(f) for f in reversed(filas)]
 
     def agregar(self, empresa_id: int, numero: str, rol: str, texto: str, ahora: datetime) -> None:
         self._ejecutar("INSERT INTO mensajes (empresa_id, numero, rol, texto, fecha) VALUES (%s, %s, %s, %s, %s)",
