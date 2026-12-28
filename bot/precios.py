@@ -50,13 +50,14 @@ _MONEDA = r"(?:\$us\b|us\$|usd\b|\$|d[oó]lares\b|bolivianos\b|bs\b)"
 _ANTES = re.compile(r"(?:\$us|us\$|usd|\$|\bbs)\.?\s*" + _NUM.replace(r"(?<![\d.,])", ""), re.I)
 _DESPUES = re.compile(_NUM + r"\s*" + _MONEDA, re.I)
 _RANGO = re.compile(_NUM + r"\s*(?:a|o|y|-|–|hasta)\s*" + _NUM + r"\s*" + _MONEDA, re.I)
+_HASTA = re.compile(r"(?:\$us|us\$|usd|\$|\bbs)\.?\s*[\d.,]+(?:\s*mil\b)?\s*(?:a|o|y|-|–|hasta)\s*" + _NUM, re.I)  # «Bs 250 - 999»: el segundo
 _VERBO = re.compile(r"\b(?:cuestan?|valen?|sale|salen|queda|cobra|cobramos|precio(?:\s+es)?)\s+(?:(?:solo|a|en|de|desde|unos)\s+)*" + _NUM
                     + r"(?!\s*(?:[:%h]|sesi|min|d[ií]a|mes|semana|a[ñn]o|veces|vez|cita|persona|de\s+\w+))", re.I)
 _PORCIENTO = re.compile(r"(\d++(?:[.,]\d+)?)\s*(?:%|por\s+ciento)", re.I)
 _REBAJA = re.compile(r"descuento|rebaj|promo|menos|oferta", re.I)
 _TODOS = re.compile(_NUM)
 # «15 a 20 minutos», «4 sesiones», «10 %»: no son precios, así que no dan permiso para decir «Bs 20» ni «20 % de descuento»
-_MEDIDA = re.compile(r"\d++(?:[.,]\d+)?(?:\s*(?:a|o|y|-|–|hasta)\s*\d++(?:[.,]\d+)?)?\s*(?:%|por\s+ciento|min(?:uto)?s?\b|horas?\b|hs?\b|d[ií]as?\b|semanas?\b|mes(?:es)?\b"
+_MEDIDA = re.compile(r"\d++(?:[.,]\d+)?(?:[^\S\n]*(?:a|o|y|-|–|hasta)[^\S\n]*\d++(?:[.,]\d+)?)?[^\S\n]*(?:%|por[^\S\n]+ciento|min(?:uto)?s?\b|horas?\b|hs?\b|d[ií]as?\b|semanas?\b|mes(?:es)?\b"
                      r"|a[ñn]os?\b|sesi[oó]n(?:es)?\b|aplicaci[oó]n(?:es)?\b|veces\b|zonas?\b|ml\b|cc\b|unidades\b)", re.I)
 
 
@@ -70,19 +71,19 @@ def _valor(numero: str, mil: str | None = "") -> float:
 def montos(texto: str) -> dict[float, str]:
     """Los montos de dinero que nombra un mensaje: {valor: como está escrito}."""
     salida = {}
-    for patron in (_RANGO, _ANTES, _DESPUES, _VERBO):
-        for m in patron.finditer(texto or ""):
+    for patron in (_RANGO, _ANTES, _DESPUES, _VERBO, _HASTA):
+        for m in patron.finditer(_MEDIDA.sub(" ", texto or "") if patron is _HASTA else texto or ""):
             grupos = m.groups()
             for numero, mil in zip(grupos[::2], grupos[1::2]):
-                if patron is _VERBO and _valor(numero, mil) < MINIMO_SIN_MONEDA:
+                if patron in (_VERBO, _HASTA) and _valor(numero, mil) < MINIMO_SIN_MONEDA:
                     continue  # «queda a 2 cuadras»: sin moneda, un número chico no es un precio
                 salida.setdefault(_valor(numero, mil), f"{numero}{mil or ''}")
     return salida
 
 
 def con_moneda(precio: str) -> str:
-    """La casilla de precio de la imagen: «desde 2 mil» -> «Bs 2 mil». Si ya dice la moneda, queda igual."""
-    return precio if montos(precio) else "\n".join(f"Bs {m[0]}" for m in _TODOS.finditer(precio))
+    """La casilla de precio de la imagen: cada número es un precio («desde 2 mil», «Bs 250 - 999»), salvo minutos o sesiones."""
+    return "\n".join([precio, *(f"Bs {m[0]}" for m in _TODOS.finditer(_MEDIDA.sub(" ", precio)))])
 
 
 def numeros(texto: str) -> set[float]:

@@ -55,7 +55,7 @@ def test_RF121_se_enciende_una_vez_sin_pisar_lo_escrito_a_mano(almacen, empresa,
     ("Cuesta Bs 2.100", {2100}), ("son 2,100 bs.", {2100}), ("Bs2100", {2100}), ("Bs. 250,50", {250.5}), ("2 mil bolivianos", {2000}),
     ("entre 200 y 300 bolivianos", {200, 300}), ("$us 50", {50}), ("50 dólares", {50}), ("El bótox cuesta 1800", {1800}), ("sale a solo 90.", {90}),
     ("Sesiones de 15 a 20 minutos", set()), ("Atiende de 10:30 a 12:00", set()), ("sale 14:30", set()), ("Llame al 75013150", set()),
-    ("dura de 4 a 6 meses", set()), ("Son 3 sesiones", set()), ("queda a 2 cuadras", set()), ("Bs 7.000 el plan", {7000}), ("Bs 250.", {250}), ("", set()),
+    ("dura de 4 a 6 meses", set()), ("Son 3 sesiones", set()), ("queda a 2 cuadras", set()), ("Bs 7.000 el plan", {7000}), ("Bs 250.", {250}), ("Bs 250 a 999", {250, 999}), ("Bs 250 y 30 minutos", {250}), ("Bs 250 a 3 cuadras", {250}), ("", set()),
 ])
 def test_RF122_reconoce_los_montos_y_no_los_confunde(texto, valores):
     assert set(precios.montos(texto)) == valores
@@ -75,10 +75,15 @@ def test_RF122_los_minutos_y_las_sesiones_no_dan_permiso_para_un_precio(negocio,
     assert len(precios.fuera_de_lista(texto, precios.de_la_empresa(e))) == malos
 
 
-@pytest.mark.parametrize("precio, malos", [("250 mil bolivianos", 1), ("2,1 mil", 0), ("Bs 250", 0), ("250", 0), ("999", 1), ("", 0), ("Según valoración", 0), ("desde 3.500", 0), ("desde 999", 1), ("2 mil", 1)])
+@pytest.mark.parametrize("precio, malos", [("250 mil bolivianos", 1), ("2,1 mil", 0), ("Bs 250", 0), ("250", 0), ("999", 1), ("", 0), ("Según valoración", 0), ("desde 3.500", 0), ("desde 999", 1), ("2 mil", 1), ("Bs 250 - 999", 1), ("Bs 250 / 3 sesiones", 0), ("Bs 250, 15% de descuento", 1)])
 def test_RF122_la_columna_de_precios_de_la_imagen_se_lee_entera(negocio, precio, malos):
     entrada = {"titulo": "Precios", "items": [{"nombre": "Bótox", "precio": precio}]}
     assert len(Servicios._precios_inventados("enviar_imagen_servicios", entrada, precios.de_la_empresa(negocio))) == malos
+
+
+def test_RF122_un_precio_sin_moneda_vale_aunque_la_linea_siguiente_hable_de_sesiones(negocio):
+    e = {**negocio, "info": {"productos": "Bótox: 2100\nSesiones: 1", "pagos": "Seña 80", "preguntas": "Horas: consultar"}}
+    assert precios.fuera_de_lista("Bs 2100 y seña de Bs 80", precios.de_la_empresa(e)) == []
 
 
 # ------------------------------------------------------------------ RF-122: antes de mandar
