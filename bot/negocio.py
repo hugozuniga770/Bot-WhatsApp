@@ -14,7 +14,7 @@ from . import agenda as A
 from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
-from . import preguntas, reglas, tablero
+from . import preguntas, reglas, retomar, tablero
 from . import encuesta as Q
 from . import solicitudes as S
 from . import vistas as W
@@ -488,7 +488,11 @@ def reactivar_bot(cid):
     c = ctx()
     actual = _contacto_o_404(cid)
     c.almacen.pausar(g.empresa["id"], actual["numero"], c.ahora())
-    flash("Listo: el bot vuelve a responder en este chat desde el próximo mensaje.", "ok")
+    if actual["numero"] in retomar.estado(g.empresa)["esperando"]:  # v3.36
+        c.ejecutar(c.servicios.retomar_chat, g.empresa["id"], actual["numero"], c.ahora(), True)
+        flash("Listo: el bot contesta ahora lo que esta persona había escrito.", "ok")
+    else:
+        flash("Listo: el bot vuelve a responder en este chat desde el próximo mensaje.", "ok")
     return redirect(url_for(".cliente", cid=cid))
 
 

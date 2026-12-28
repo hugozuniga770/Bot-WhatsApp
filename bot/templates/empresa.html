@@ -147,8 +147,11 @@
     <input type="hidden" name="csrf" value="{{ csrf() }}">
     <label><input type="checkbox" name="mensajes_cortos" value="1" {{ 'checked' if e.mensajes_cortos }}> Mensajes cortos: una o dos frases, con el estilo de la dueña</label>
     <label><input type="checkbox" name="ubicacion_boton" value="1" {{ 'checked' if e.ubicacion_boton }}> Si preguntan dónde están, mandar siempre la ubicación con el botón «Abrir en Maps»</label>
+    <label><input type="checkbox" name="mapa_siempre" value="1" {{ 'checked' if e.mapa_siempre }}> Nunca nombrar un consultorio sin su Google Maps: cada uno va en su mensaje, con el botón «Abrir en Maps»</label>
     <label><input type="checkbox" name="descansar" value="1" {{ 'checked' if e.descansar }}> Descansar si WhatsApp no entrega por falta de pago: no gasta en Claude, prueba solo y contesta al volver</label>
     <label><input type="checkbox" name="preguntas_duena" value="1" {{ 'checked' if e.preguntas_duena }}> La dueña le pregunta al bot por su agenda, en el chat consigo misma del WhatsApp del negocio o en el panel. La respuesta le llega como notificación: tiene que activarlas en su celular, en «Hoy»</label>
+    <label><input type="checkbox" name="automaticas" value="1" {{ 'checked' if e.automaticas }}> No callarse por las respuestas automáticas del anuncio de Facebook o de la app WhatsApp Business (salen al instante, no las escribe nadie)</label>
+    <label>Si contestan a mano y después nadie sigue, que conteste el bot a los tantos minutos (0: no contesta hasta que termine la pausa) <input name="retomar_min" type="number" min="0" max="720" value="{{ e.retomar_min or 0 }}" inputmode="numeric"></label>
     {% if e.descansar and e.descanso and e.descanso.activo %}<p class="ayuda">Ahora descansa. Esperan respuesta: {{ e.descanso.esperando|length }}. Falta el pago en <a href="https://business.facebook.com/billing_hub/accounts" target="_blank" rel="noopener noreferrer">Meta</a>.</p>{% endif %}
     <label>Qué conviene sugerir (vacío: nada)
       <textarea name="sugerir" rows="3" placeholder="Los tratamientos faciales, si preguntan por estética">{{ e.sugerir or '' }}</textarea></label>

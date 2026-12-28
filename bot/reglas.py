@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -299,6 +299,7 @@ class EcoDelNegocio:
     tipo: str
     texto: str = ""
     media_id: str = ""  # v3.35: solo de los audios, para oír lo que la dueña se pregunta a sí misma
+    enviado: int = field(default=0, compare=False)  # v3.36: cuándo salió (segundos Unix, del aviso de Meta); 0 si no vino
 
 
 def extraer_ecos(payload, cuentas: dict | None = None) -> list[EcoDelNegocio]:
@@ -319,7 +320,11 @@ def extraer_ecos(payload, cuentas: dict | None = None) -> list[EcoDelNegocio]:
                 tipo = m.get("type", "")
                 texto = ((m.get("text") or {}).get("body") or "").strip() if tipo == "text" else ""
                 audio = str((m.get("audio") or {}).get("id") or "") if tipo == "audio" else ""
-                ecos.append(EcoDelNegocio(str(m["id"]), cliente, tipo, texto, audio))
+                try:
+                    enviado = int(m.get("timestamp") or 0)
+                except (TypeError, ValueError):
+                    enviado = 0
+                ecos.append(EcoDelNegocio(str(m["id"]), cliente, tipo, texto, audio, enviado))
     return ecos
 
 
