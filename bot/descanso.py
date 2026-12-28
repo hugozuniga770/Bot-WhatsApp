@@ -40,9 +40,10 @@ def descansa(empresa: dict) -> bool:
     return bool(empresa.get("descansar")) and estado(empresa)["activo"]
 
 
-def es_libre(d: dict, numero: str, historial: list[dict]) -> bool:
-    """Quien llegó por un anuncio puede tener la conversación gratis: se le contesta, salvo que Meta ya lo haya rechazado."""
-    return numero not in d["rechazados"] and any(m["role"] == "user" and DE_ANUNCIO in m["content"] for m in historial)
+def es_libre(d: dict, numero: str, historial: list[dict], retomado: bool = False) -> bool:
+    """Quien llegó por un anuncio puede tener la conversación gratis: se le contesta, salvo que Meta ya lo haya rechazado.
+    `retomado`: el bot estaba callado y no guardó de dónde llegó, así que se prueba una vez."""
+    return numero not in d["rechazados"] and (retomado or any(m["role"] == "user" and DE_ANUNCIO in m["content"] for m in historial))
 
 
 def nueva() -> dict:
