@@ -4,7 +4,7 @@ import pytest
 from bot import precios
 from bot.encendido import INCLUYE, SENTIRSE_UNICA, SUGERIR, SUGERIR_ANTES, encender
 from bot.manual import componer
-from bot.servicios import DERIVADO, RESPONDIDO
+from bot.servicios import DERIVADO, RESPONDIDO, Servicios
 from conftest import CLIENTE
 from test_ventas import WhatsAppConBotones, _servicios
 
@@ -67,6 +67,18 @@ def test_RF122_reconoce_los_montos_y_no_los_confunde(texto, valores):
 ])
 def test_RF122_solo_vale_lo_que_esta_en_la_lista(negocio, texto, malos):
     assert len(precios.fuera_de_lista(texto, precios.de_la_empresa(negocio))) == malos
+
+
+@pytest.mark.parametrize("texto, malos", [("Son Bs 20", 1), ("Le hago 20% de descuento", 1), ("Le hago 6 % de descuento", 1), ("Bs 2.100", 0), ("10% de descuento", 0)])
+def test_RF122_los_minutos_y_las_sesiones_no_dan_permiso_para_un_precio(negocio, texto, malos):
+    e = {**negocio, "incluye": INCLUYE, "sugerir": SUGERIR}
+    assert len(precios.fuera_de_lista(texto, precios.de_la_empresa(e))) == malos
+
+
+@pytest.mark.parametrize("precio, malos", [("250 mil bolivianos", 1), ("2,1 mil", 0), ("Bs 250", 0), ("250", 0), ("999", 1), ("", 0), ("Según valoración", 0), ("desde 3.500", 0), ("desde 999", 1), ("2 mil", 1)])
+def test_RF122_la_columna_de_precios_de_la_imagen_se_lee_entera(negocio, precio, malos):
+    entrada = {"titulo": "Precios", "items": [{"nombre": "Bótox", "precio": precio}]}
+    assert len(Servicios._precios_inventados("enviar_imagen_servicios", entrada, precios.de_la_empresa(negocio))) == malos
 
 
 # ------------------------------------------------------------------ RF-122: antes de mandar

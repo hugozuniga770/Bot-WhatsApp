@@ -1,7 +1,7 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.38
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.38.1
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
 - Estado al 28/12/2026 (noche): la **v3.38** sabe contestar «está caro», «en otro lado cuesta menos» y «lo voy a pensar» sin presionar, y no manda un precio ni un descuento que no esté escrito en la información del negocio (BOT-RF-121 y 122, C-68). Se activa por negocio.
 - Estado al 28/12/2026: con la **v3.36**, el bot no se calla por las respuestas automáticas del anuncio de Facebook o de la app WhatsApp Business; si contestan a mano y después nadie sigue, contesta él a los minutos que se elijan (BOT-RF-118), y ningún consultorio se nombra sin su Google Maps (BOT-RF-119). Se activa por negocio. 740 pruebas.
@@ -149,7 +149,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-118 | **Que nadie quede callado**: una respuesta que sale hasta 3 segundos después del mensaje de la persona es automática (anuncio de Facebook, app WhatsApp Business): el bot no se calla, no aprende de ella y completa lo que le falte. Si contestaron a mano y la persona vuelve a escribir, el bot espera los minutos elegidos y, si nadie sigue, contesta con toda la charla a la vista; un «gracias» no lo contesta. No aplica si la persona pidió hablar con alguien, si es paciente antiguo o si está en los contactos. En la tarjeta del cliente, «reactivar» contesta en el momento lo pendiente |
 | BOT-RF-119 | **Ningún consultorio sin su Google Maps**: si preguntan dónde es, o el bot nombra un consultorio, va su mensaje con la dirección y el botón «Abrir en Maps», sin el enlace a la vista. Se manda una vez por charla y por consultorio, o cada vez que lo pidan. Si el botón falla, va el enlace en el texto |
 | BOT-RF-121 | **«Está caro»**, por negocio: el bot reconoce lo que la persona siente, le dice una cosa concreta que incluye el tratamiento y ofrece un paso chico o hace una pregunta. No inventa descuentos, no asusta, no apura y no ofrece otro tratamiento a quien dijo que está caro. Lo que incluye cada tratamiento se escribe en el panel. Las fuentes están en [docs/fuentes-esta-caro.md](docs/fuentes-esta-caro.md) |
-| BOT-RF-122 | **Ningún precio inventado**, por negocio: antes de mandar un texto, unos botones o la imagen de servicios, se revisa cada monto y cada descuento. Si no está en la información del negocio, en lo aprendido de la dueña o en lo que ella le escribió a esa persona, Claude lo corrige una vez; si insiste, va un aviso fijo («se lo confirma la doctora»). Queda en Actividad. No revisa que el precio sea el de ese tratamiento, solo que esté en la lista |
+| BOT-RF-122 | **Ningún precio inventado**, por negocio: antes de mandar un texto, unos botones o la imagen de servicios, se revisa cada monto y cada descuento. Si no está en la información del negocio, en lo aprendido de la dueña o en lo que ella le escribió a esa persona, Claude lo corrige una vez; si insiste, va un aviso fijo («se lo confirma la doctora»). Queda en Actividad. Los minutos y las sesiones no cuentan como precio. No revisa que el precio sea el de ese tratamiento, solo que esté en la lista |
 
 ## 2. Cómo funciona
 

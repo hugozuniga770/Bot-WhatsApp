@@ -55,6 +55,9 @@ _VERBO = re.compile(r"\b(?:cuestan?|valen?|sale|salen|queda|cobra|cobramos|preci
 _PORCIENTO = re.compile(r"(\d++(?:[.,]\d+)?)\s*(?:%|por\s+ciento)", re.I)
 _REBAJA = re.compile(r"descuento|rebaj|promo|menos|oferta", re.I)
 _TODOS = re.compile(_NUM)
+# «15 a 20 minutos», «4 sesiones», «10 %»: no son precios, así que no dan permiso para decir «Bs 20» ni «20 % de descuento»
+_MEDIDA = re.compile(r"\d++(?:[.,]\d+)?(?:\s*(?:a|o|y|-|–|hasta)\s*\d++(?:[.,]\d+)?)?\s*(?:%|por\s+ciento|min(?:uto)?s?\b|horas?\b|hs?\b|d[ií]as?\b|semanas?\b|mes(?:es)?\b"
+                     r"|a[ñn]os?\b|sesi[oó]n(?:es)?\b|aplicaci[oó]n(?:es)?\b|veces\b|zonas?\b|ml\b|cc\b|unidades\b)", re.I)
 
 
 def _valor(numero: str, mil: str | None = "") -> float:
@@ -77,35 +80,45 @@ def montos(texto: str) -> dict[float, str]:
     return salida
 
 
+def con_moneda(precio: str) -> str:
+    """La casilla de precio de la imagen: «desde 2 mil» -> «Bs 2 mil». Si ya dice la moneda, queda igual."""
+    return precio if montos(precio) else "\n".join(f"Bs {m[0]}" for m in _TODOS.finditer(precio))
+
+
 def numeros(texto: str) -> set[float]:
     return {_valor(m[1], m[2]) for m in _TODOS.finditer(texto or "")}
 
 
-def de_la_empresa(empresa: dict) -> set[float]:
+def _permisos(texto: str) -> set:
+    """Lo que un texto del negocio deja decir: sus montos, y sus porcentajes como ("%", 10.0)."""
+    return set(montos(texto)) | numeros(_MEDIDA.sub(" ", texto or "")) | {("%", _valor_porciento(m[1])) for m in _PORCIENTO.finditer(texto or "")}
+
+
+def de_la_empresa(empresa: dict) -> set:
     """Todos los números que el negocio escribió o que el bot aprendió de la dueña. El horario y la dirección no cuentan."""
     info = empresa.get("info") or {}
     cobro = reservas.cobro(empresa)
     partes = [str(v or "") for campo, v in info.items() if campo not in ("horario", "ubicacion")]
     partes += [str(empresa.get(campo) or "") for campo in ("instrucciones_extra", "consejos", "sugerir", "incluye")]
     partes += [aprendizaje.seccion_manual(empresa), str(cobro.get("instrucciones") or "")]
-    permitidos = numeros("\n".join(partes))
+    permitidos = _permisos("\n".join(partes))
     for sede in cobro.get("valoracion") or {}:
         if (precio := reservas.precio_valoracion(empresa, sede)) is not None:
             permitidos |= {precio, reservas.adelanto_de(empresa, precio)}
     return permitidos
 
 
-def de_la_duena(tarjeta: dict | None) -> set[float]:
+def de_la_duena(tarjeta: dict | None) -> set:
     """Los números que ella le escribió a mano a esa persona: si le dio un precio, el bot lo puede repetir."""
-    return numeros("\n".join(texto for de, texto in (tarjeta or {}).get("extracto") or []
+    return _permisos("\n".join(texto for de, texto in (tarjeta or {}).get("extracto") or []
                              if de == "negocio" and not str(texto).startswith("[Automático]")))
 
 
-def fuera_de_lista(texto: str, permitidos: set[float]) -> list[str]:
+def fuera_de_lista(texto: str, permitidos: set) -> list[str]:
     """Lo que el mensaje dice de dinero y no está en la lista; [] si está todo bien."""
     malos = [f"«{escrito}»" for valor, escrito in montos(texto).items() if valor not in permitidos]
     if _REBAJA.search(texto or ""):
-        malos += [f"«{m[1]} %»" for m in _PORCIENTO.finditer(texto) if _valor_porciento(m[1]) not in permitidos]
+        malos += [f"«{m[1]} %»" for m in _PORCIENTO.finditer(texto) if ("%", _valor_porciento(m[1])) not in permitidos]
     return malos
 
 
