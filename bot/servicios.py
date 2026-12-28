@@ -369,7 +369,7 @@ class Servicios:
         imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
 
         enviar_qr, notas, con_ubicacion = [], [], False
-        # v3.37: los montos que este mensaje puede nombrar (None: el negocio no lo activó)
+        # v3.38: los montos que este mensaje puede nombrar (None: el negocio no lo activó)
         permitidos = precios.de_la_empresa(empresa) | precios.de_la_duena(tarjeta) if empresa.get("cuidar_precios") else None
 
         def ejecutar(nombre, entrada):
@@ -488,7 +488,7 @@ class Servicios:
 
         return RESPONDIDO if texto or notas else VACIO
 
-    # ------------------------------------------------------------ ningún precio inventado (v3.37)
+    # ------------------------------------------------------------ ningún precio inventado (v3.38)
     @staticmethod
     def _precios_inventados(nombre: str, entrada: dict | None, permitidos: set | None) -> list[str]:
         """Los precios fuera de la lista que irían en unos botones o en la imagen de servicios."""

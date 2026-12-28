@@ -36,7 +36,7 @@ SUGERIR = """Tratamientos faciales, a quien pregunta por su piel, su rostro o ve
 - Limpieza facial: si además le preocupan las manchas o la textura, combina con peeling químico.
 - Ojeras: según el tipo se tratan con relleno o con otras técnicas; la doctora lo ve en la valoración.
 No digas que se hacen el mismo día: algunos necesitan días de separación, y qué conviene y en qué orden lo decide la doctora al evaluarla."""
-CARO = "v3.37"  # después: contestar «está caro» y no decir precios fuera de la lista
+CARO = "v3.38"  # después: contestar «está caro» y no decir precios fuera de la lista
 # De la página web de la doctora (28/12/2026). Sin precios: esos salen solo de la lista del panel.
 INCLUYE = """- Piso pélvico: la primera visita trae la evaluación y una primera sesión. En la silla electromagnética se sienta vestida y no duele; dura de 15 a 20 minutos.
 - Después de una cirugía de próstata: sesiones cortas en la silla, vestido, con seguimiento de la doctora.

@@ -1,4 +1,4 @@
-"""v3.37: contestar «está caro» y no mandar un precio que no esté en la lista. BOT-RF-120 y 121."""
+"""v3.38: contestar «está caro» y no mandar un precio que no esté en la lista. BOT-RF-121 y 122."""
 import pytest
 
 from bot import precios
@@ -16,15 +16,15 @@ def negocio(almacen, empresa, ahora):
     return almacen.actualizar_empresa(1, {"info": {"productos": LISTA, "horario": "De 9:00 a 19:00, tel. 777"}, "cuidar_precios": True, "vender_mejor": True}, ahora)
 
 
-# ------------------------------------------------------------------ RF-120: «está caro»
-def test_RF120_el_manual_ensena_a_contestar_solo_en_el_negocio_que_lo_activa(config, empresa, negocio):
+# ------------------------------------------------------------------ RF-121: «está caro»
+def test_RF121_el_manual_ensena_a_contestar_solo_en_el_negocio_que_lo_activa(config, empresa, negocio):
     assert "Si le parece caro" not in componer(config.plantilla_manual, empresa)
     manual = componer(config.plantilla_manual, {**negocio, "incluye": "Bótox: {evaluación} previa"})
     assert "Si le parece caro" in manual and "Bótox: {evaluación} previa" in manual and "{dueno}" not in manual
     assert "Qué incluye cada tratamiento" not in componer(config.plantilla_manual, negocio)
 
 
-def test_RF120_se_elige_en_el_panel(admin, almacen, empresa):
+def test_RF121_se_elige_en_el_panel(admin, almacen, empresa):
     web, csrf = admin
     web.post("/panel/empresas/1/atencion", data={"csrf": csrf, "vender_mejor": "1", "cuidar_precios": "1", "incluye": "Bótox: evaluación"})
     e = almacen.empresa(1)
@@ -34,7 +34,7 @@ def test_RF120_se_elige_en_el_panel(admin, almacen, empresa):
     assert not almacen.empresa(1)["vender_mejor"] and not almacen.empresa(1)["cuidar_precios"]
 
 
-def test_RF120_se_enciende_una_vez_sin_pisar_lo_escrito_a_mano(almacen, empresa, ahora):
+def test_RF121_se_enciende_una_vez_sin_pisar_lo_escrito_a_mano(almacen, empresa, ahora):
     encender(almacen, ahora)
     assert not almacen.empresa(1).get("vender_mejor")  # los demás negocios no cambian
     ya = ["v3.28", "v3.29", "v3.31", "v3.34", "v3.35", "v3.36"]
@@ -50,14 +50,14 @@ def test_RF120_se_enciende_una_vez_sin_pisar_lo_escrito_a_mano(almacen, empresa,
     assert (almacen.empresa(1)["sugerir"], almacen.empresa(1)["incluye"]) == ("Lo que ella dijo", "Lo suyo")
 
 
-# ------------------------------------------------------------------ RF-121: qué es un monto
+# ------------------------------------------------------------------ RF-122: qué es un monto
 @pytest.mark.parametrize("texto, valores", [
     ("Cuesta Bs 2.100", {2100}), ("son 2,100 bs.", {2100}), ("Bs2100", {2100}), ("Bs. 250,50", {250.5}), ("2 mil bolivianos", {2000}),
     ("entre 200 y 300 bolivianos", {200, 300}), ("$us 50", {50}), ("50 dólares", {50}), ("El bótox cuesta 1800", {1800}), ("sale a solo 90.", {90}),
     ("Sesiones de 15 a 20 minutos", set()), ("Atiende de 10:30 a 12:00", set()), ("sale 14:30", set()), ("Llame al 75013150", set()),
     ("dura de 4 a 6 meses", set()), ("Son 3 sesiones", set()), ("queda a 2 cuadras", set()), ("Bs 7.000 el plan", {7000}), ("Bs 250.", {250}), ("", set()),
 ])
-def test_RF121_reconoce_los_montos_y_no_los_confunde(texto, valores):
+def test_RF122_reconoce_los_montos_y_no_los_confunde(texto, valores):
     assert set(precios.montos(texto)) == valores
 
 
@@ -65,12 +65,12 @@ def test_RF121_reconoce_los_montos_y_no_los_confunde(texto, valores):
     ("El bótox está en Bs 2100", 0), ("Labios Bs 3.500", 0), ("Son Bs 1.000 por 4 sesiones", 1), ("Se lo dejo en 200 bs", 1),
     ("Le hago 20% de descuento", 1), ("Tiene 10 % de descuento", 0), ("El 90% nota el cambio", 0), ("Cuesta Bs 777", 1),
 ])
-def test_RF121_solo_vale_lo_que_esta_en_la_lista(negocio, texto, malos):
+def test_RF122_solo_vale_lo_que_esta_en_la_lista(negocio, texto, malos):
     assert len(precios.fuera_de_lista(texto, precios.de_la_empresa(negocio))) == malos
 
 
-# ------------------------------------------------------------------ RF-121: antes de mandar
-def test_RF121_un_precio_inventado_se_corrige_y_no_sale(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
+# ------------------------------------------------------------------ RF-122: antes de mandar
+def test_RF122_un_precio_inventado_se_corrige_y_no_sale(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
     asistente.respuestas = ["Se lo dejo en Bs 1.800", "El bótox está en Bs 2.100 e incluye la evaluación."]
     assert servicios.atender(negocio, mensaje("está caro"), ahora) == RESPONDIDO
     assert [t for _, t in whatsapp.enviados] == ["El bótox está en Bs 2.100 e incluye la evaluación."]
@@ -79,19 +79,19 @@ def test_RF121_un_precio_inventado_se_corrige_y_no_sale(servicios, asistente, wh
     assert any("no está en la lista" in str(e) for e in almacen.eventos(1))
 
 
-def test_RF121_si_insiste_o_falla_va_el_aviso_fijo(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
+def test_RF122_si_insiste_o_falla_va_el_aviso_fijo(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
     asistente.respuestas = ["Se lo dejo en Bs 1.800"]
     servicios.atender(negocio, mensaje("está caro"), ahora)
     assert whatsapp.enviados[-1][1] == "Para no darle un precio equivocado, se lo confirma Rosa. ¿Le dejo anotado para que le escriba?"
 
 
-def test_RF121_al_corregir_no_se_pierde_el_pase_a_la_duena(servicios, asistente, whatsapp, negocio, mensaje, ahora):
+def test_RF122_al_corregir_no_se_pierde_el_pase_a_la_duena(servicios, asistente, whatsapp, negocio, mensaje, ahora):
     asistente.respuestas = ["Le devuelven Bs 999. Ya le escribe Rosa. [PASAR_A_HUMANO]", "Ya le escribe Rosa."]
     assert servicios.atender(negocio, mensaje("quiero reclamar"), ahora) == DERIVADO
     assert (CLIENTE, "Ya le escribe Rosa.") in whatsapp.enviados
 
 
-def test_RF121_un_precio_de_la_lista_no_gasta_otra_llamada_y_apagado_no_revisa(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
+def test_RF122_un_precio_de_la_lista_no_gasta_otra_llamada_y_apagado_no_revisa(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
     asistente.respuestas = ["Cuesta Bs 2.100"]
     servicios.atender(negocio, mensaje("¿precio?"), ahora)
     assert len(asistente.historiales) == 1
@@ -101,7 +101,7 @@ def test_RF121_un_precio_de_la_lista_no_gasta_otra_llamada_y_apagado_no_revisa(s
     assert whatsapp.enviados[-1][1] == "Cuesta Bs 5" and len(asistente.historiales) == 2
 
 
-def test_RF121_el_precio_que_dio_ella_a_mano_se_puede_repetir(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
+def test_RF122_el_precio_que_dio_ella_a_mano_se_puede_repetir(servicios, asistente, whatsapp, almacen, negocio, mensaje, ahora):
     almacen.anotar_contacto(1, CLIENTE, ahora, lineas_despues=[("negocio", "Para usted Bs 1.900"), ("cliente", "¿y en Bs 100?")])
     asistente.respuestas = ["Sí, Bs 1.900 como le dijo Rosa"]
     servicios.atender(negocio, mensaje("¿sigue el precio?"), ahora)
@@ -111,7 +111,7 @@ def test_RF121_el_precio_que_dio_ella_a_mano_se_puede_repetir(servicios, asisten
     assert whatsapp.enviados[-1][1] == "No tengo rebajas."
 
 
-def test_RF121_los_botones_y_la_imagen_tampoco_salen_con_un_precio_inventado(almacen, negocio, asistente, mensaje, ahora):
+def test_RF122_los_botones_y_la_imagen_tampoco_salen_con_un_precio_inventado(almacen, negocio, asistente, mensaje, ahora):
     wa = WhatsAppConBotones()
     bien = [{"nombre": "Bótox", "precio": "2.100 Bs"}, {"nombre": "Manchas", "precio": ""}]
     asistente.herramientas_a_usar = [("enviar_botones", {"texto": "¿Bs 99?", "opciones": ["Sí"]}),

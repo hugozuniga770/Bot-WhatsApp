@@ -1,4 +1,4 @@
-"""v3.37: contestar «está caro» y no dejar salir un precio que no esté en la lista (ideas 30, 31 y 50 de Hugo, 28/12/2026).
+"""v3.38: contestar «está caro» y no dejar salir un precio que no esté en la lista (ideas 30, 31 y 50 de Hugo, 28/12/2026).
 
 - `seccion_manual`: cómo contestar cuando a alguien le parece caro. Sale de 45 páginas leídas (docs/fuentes-esta-caro.md);
   lo que incluye cada tratamiento lo escribe cada negocio en su panel (`incluye`).

@@ -1,6 +1,6 @@
 # De dónde sale cómo contestar «está caro»
 
-Leídas el 28/12/2026 para BOT-RF-120: 45 páginas. Ocho son foros o preguntas contestadas por profesionales; las demás son guías de asociaciones, revistas del rubro, estudios y clínicas. Varias son de empresas que venden algo (financiamiento, cursos, programas): de ellas se tomó solo lo que coincidía con las demás. Muchas son de Estados Unidos.
+Leídas el 28/12/2026 para BOT-RF-121: 45 páginas. Ocho son foros o preguntas contestadas por profesionales; las demás son guías de asociaciones, revistas del rubro, estudios y clínicas. Varias son de empresas que venden algo (financiamiento, cursos, programas): de ellas se tomó solo lo que coincidía con las demás. Muchas son de Estados Unidos.
 
 ## Foros y preguntas a profesionales
 - Odontólogos: [Dentaltown](https://www.dentaltown.com/channel/post/25934/when-a-patient-says-its-too-expensive-they-are-not-talking-about-money) (blog de la comunidad), [Student Doctor Network](https://forums.studentdoctor.net/threads/dentist-fees-are-ridiculous.30368/), [Doctoralia Chile](https://www.doctoralia.cl/preguntas-respuestas/buenas-que-precio-tiene-la-evaluacion-odontologica-y-por-favor-no-me-digan-que-debo-tomar-horas-es)
