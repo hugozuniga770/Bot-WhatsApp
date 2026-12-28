@@ -413,6 +413,9 @@ def test_RF73_avisos_de_la_cita_baja_de_recordatorios_y_ultimo_mensaje_del_clien
     almacen_contrato.agregar(a["id"], CLIENTE, "user", "hola", ahora - timedelta(hours=3))
     almacen_contrato.agregar(a["id"], CLIENTE, "assistant", "¡Hola!", ahora)
     assert almacen_contrato.ultimo_del_cliente(a["id"], CLIENTE) == ahora - timedelta(hours=3)
+    chat = almacen_contrato.fechas_del_chat(a["id"], CLIENTE)
+    assert [{"role": r, "content": t} for r, t, _ in chat] == almacen_contrato.historial(a["id"], CLIENTE)
+    assert max(f for r, _, f in chat if r == "user") == ahora - timedelta(hours=3)
 
 
 def test_RF82_chats_con_respuestas_a_mano(almacen_contrato, dos, ahora):

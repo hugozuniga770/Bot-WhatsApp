@@ -37,7 +37,7 @@ def test_RF121_se_elige_en_el_panel(admin, almacen, empresa):
 def test_RF121_se_enciende_una_vez_sin_pisar_lo_escrito_a_mano(almacen, empresa, ahora):
     encender(almacen, ahora)
     assert not almacen.empresa(1).get("vender_mejor")  # los demás negocios no cambian
-    ya = ["v3.28", "v3.29", "v3.31", "v3.34", "v3.35", "v3.36"]
+    ya = ["v3.28", "v3.29", "v3.31", "v3.34", "v3.35", "v3.36", "v3.36.2"]
     almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA, "encendidos": ya, "sugerir": SUGERIR_ANTES}, ahora)
     assert encender(almacen, ahora) == [1]
     e = almacen.empresa(1)
