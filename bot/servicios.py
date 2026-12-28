@@ -282,9 +282,14 @@ class Servicios:
             # v3.7: si llegó desde un anuncio de clic a WhatsApp, Claude sabe de qué anuncio
             if msg.anuncio:
                 entrada = f"[Llegó desde un anuncio de Meta. {msg.anuncio}]\n{entrada}"
+            # v3.36: la pausa terminó con algo suyo sin contestar: se contesta todo junto
+            previo = self.olvidar_pendiente(eid, msg.numero, ahora) if msg.numero in retomar.estado(empresa)["esperando"] else None
             self._almacen.agregar(eid, msg.numero, "user", entrada, ahora)
             with self._guardia:
                 rafaga = self._rafagas.setdefault(clave, {"ultimo": "", "tipos": [], "fotos": [], "videos": [], "textos": [], "paciente": False})
+                if previo:
+                    rafaga.update({k: rafaga[k] + previo[k] for k in ("fotos", "videos", "textos")})
+                    rafaga.update({k: previo[k] for k in descanso.DE_LA_CHARLA if previo.get(k)})
                 rafaga["ultimo"] = msg.id
                 rafaga["tipos"].append(msg.tipo)
                 rafaga["textos"] += [msg.texto] if msg.texto else []
@@ -454,7 +459,7 @@ class Servicios:
         if empresa.get("mapa_siempre"):
             # v3.36: ningún consultorio se nombra sin su mapa (una vez por charla, para no repetirlo en cada mensaje)
             ya = " ".join([dicho, *extra_notas, *(m["content"] for m in historial if m["role"] == "assistant")])
-            for sede in self._sedes_nombradas(empresa, texto or ""):
+            for sede in self._sedes_nombradas(empresa, dicho):  # también si lo nombra en unos botones
                 if sede["mapa"].startswith("https://") and sede["mapa"] not in ya:
                     self._mandar_ubicacion(empresa, msg.numero, sede, whatsapp, extra_notas)
         if extra_notas:
@@ -1487,11 +1492,12 @@ class Servicios:
                 self._almacen.actualizar_empresa(eid, {"retomar": r}, ahora)
             return espera
 
-    def olvidar_pendiente(self, eid: int, numero: str, ahora: datetime, guardar: bool = True) -> None:
+    def olvidar_pendiente(self, eid: int, numero: str, ahora: datetime, guardar: bool = True) -> dict | None:
         """Le contestaron a mano: lo que había escrito pasa a la charla y el bot ya no lo contesta. `guardar=False`: se borró el chat."""
         espera = self._sacar_pendiente(eid, numero, ahora)
         for m in espera["sin_anotar"] if espera and guardar else []:
             self._almacen.agregar(eid, numero, "user", reglas.entrada_de(m["tipo"], m["texto"]) or "", ahora)
+        return espera
 
     def retomar_chat(self, eid: int, numero: str, ahora: datetime, ya: bool = False) -> str | None:
         """Nadie siguió la charla: contesta el bot. `ya`: lo pidieron en el panel, sin esperar los minutos."""

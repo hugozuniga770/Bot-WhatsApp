@@ -110,6 +110,14 @@ def test_RF118_si_contestan_a_mano_el_bot_no_se_mete(a_mano, almacen, ahora):
     assert [m["content"] for m in almacen.historial(1, CLIENTE)][-2:] == ["Soy de La Paz", "Atendemos en Santa Cruz"]
 
 
+def test_RF118_si_la_pausa_termina_contesta_todo_junto(a_mano, almacen, asistente, wa, ahora):
+    a_mano.escribe("¿Dónde están?", ahora + timedelta(hours=11, minutes=55))
+    antes = len(asistente.historiales)
+    assert a_mano.escribe("¿Hola?", ahora + timedelta(hours=12, minutes=2)) == RESPONDIDO
+    assert [m["content"] for m in asistente.historiales[-1]][-2:] == ["¿Dónde están?", "¿Hola?"] and len(wa.enlaces) == 3
+    assert a_mano.retomar_chat(1, CLIENTE, ahora + timedelta(hours=12, minutes=6)) is None and len(asistente.historiales) == antes + 1
+
+
 def test_RF118_un_gracias_no_necesita_respuesta(a_mano, almacen, asistente, wa, ahora):
     a_mano.escribe("Gracias", ahora + 2 * MIN)
     antes, asistente.respuestas = len(wa.enviados), [retomar.NADA]
@@ -268,3 +276,11 @@ def test_RF119_una_respuesta_rapida_sin_mapa_no_sirve(bot, almacen, wa, asistent
     assert not asistente.historiales and wa.enviados[-1][1] == "De lunes a viernes"
     bot.escribe("Ubicación", ahora + MIN)
     assert asistente.historiales and len(wa.enlaces) == 3
+
+
+def test_RF119_tambien_si_lo_nombra_en_unos_botones(bot, wa, asistente):
+    asistente.herramientas_a_usar = [("enviar_botones", {"texto": "¿Dónde prefiere?", "opciones": ["Top Center", "INCOR"]})]
+    asistente.respuestas = [""]
+    wa.enviar_botones = lambda *a, **k: wa.enviar_texto(CLIENTE, "botones")
+    bot.escribe("Quiero una cita")
+    assert {e[3] for e in wa.enlaces} == {"https://maps.app.goo.gl/top", "https://maps.app.goo.gl/incor"}
