@@ -165,6 +165,13 @@
     <label>Página web del negocio, para reservar desde ahí (vacío: no)
       <span class="ayuda">La web muestra las horas libres de la agenda y, al confirmar una cita, el paciente recibe su enlace personal.</span>
       <input name="web_url" type="url" inputmode="url" placeholder="https://minegocio.com" value="{{ e.web_url or '' }}"></label>
+    <label><input type="checkbox" name="web_sugerir" value="1" {{ 'checked' if e.web_sugerir }}> Mandar a la página a quien pregunta por precios, tratamientos o reservas: un botón pegado a la respuesta, una vez por charla</label>
+    <label><input type="checkbox" name="web_reservar" value="1" {{ 'checked' if e.web_reservar }}> Reservar en la página, directo a la agenda: el bot le manda a cada persona su enlace a /reservar, y al terminar le escribe con el resumen, el mapa y el QR de Cobros</label>
+    <label>Consultorios donde esa reserva queda confirmada sola, separados por comas (los demás, «Por confirmar»)
+      <input name="web_confirma" type="text" placeholder="Top Center" value="{{ e.web_confirma or '' }}"></label>
+    <label>Partes de la página, una por línea (la primera es la general)
+      <span class="ayuda">Nombre y otras palabras que usa la gente, dos puntos y la ruta. Vacío: siempre la portada.</span>
+      <textarea name="web_partes" rows="4" placeholder="Faciales, bótox, manchas: /faciales">{{ e.web_partes or '' }}</textarea></label>
     <label>Clave de Groq, para entender audios y videos (gratis, se crea en <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>)
       <span class="ayuda">{{ 'Ya está guardada (' ~ groq ~ '). Déjalo vacío para mantenerla.' if groq else 'Empieza con gsk_. Sin clave, el bot le pide al paciente que escriba.' }}</span>
       <input name="groq_key" type="password" autocomplete="off" spellcheck="false"></label>

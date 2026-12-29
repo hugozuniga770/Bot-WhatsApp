@@ -4,20 +4,23 @@
 - `/web/<número>/paciente/<código>`: el nombre de pila y la próxima cita de quien entra con su enlace personal, que el
   bot le manda al confirmar. Sin contraseña, y sin teléfono, apellido ni motivo de la consulta.
 
-La web solo lee. La reserva se termina por WhatsApp: así el número queda comprobado y nadie reserva por otro.
+- `/web/<número>/reserva/<código>` (v3.39): el cuestionario de reserva de quien entra con el enlace que le mandó el bot.
+
+Sin ese enlace la web solo lee y la reserva se termina por WhatsApp: así el número queda comprobado y nadie reserva por otro.
 Un negocio sin su página puesta en el panel (`web_url`) no contesta nada.
 """
 from __future__ import annotations
 
 import hmac
+import json
 import re
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
-from flask import Blueprint, abort, current_app, jsonify
+from flask import Blueprint, abort, current_app, jsonify, request
 from zoneinfo import ZoneInfo
 
-from . import avisos, reglas, reservas
+from . import avisos, reglas, reserva_web, reservas
 
 web_publica = Blueprint("web_publica", __name__, url_prefix="/web")
 
@@ -49,7 +52,7 @@ def _sello(empresa_id: int, paciente_id: int) -> str:
 def horas_libres(almacen, empresa: dict, ahora: datetime, zona: str) -> list[dict]:
     """[{fecha, dia, sede, horas: ["10:30", …]}] de los próximos días, en orden."""
     grupos: dict = {}
-    for t in reservas.turnos_libres(almacen, empresa, ahora, zona, maximo=2000):
+    for t in reservas.turnos_libres(almacen, empresa, ahora, zona, maximo=2000, anticipacion=timedelta(0)):
         inicio, sede = reservas.leer_turno_id(t["turno"], zona)
         fecha = inicio.astimezone(ZoneInfo(zona)).date().isoformat()
         grupos.setdefault((fecha, sede), {"fecha": fecha, "dia": t["dia"], "sede": sede, "horas": []})["horas"].append(t["hora"])
@@ -80,7 +83,42 @@ def horas(numero):
         empresa = _empresa(numero)
         memoria[numero] = (ahora, empresa, horas_libres(c.almacen, empresa, ahora, c.config.zona_horaria))
     _, empresa, libres = memoria[numero]
-    return _para_la_web(empresa, {"dias": libres}, 60)
+    return _para_la_web(empresa, {"dias": _sin_pasadas(libres, ahora, c.config.zona_horaria)}, 60)
+
+
+def _sin_pasadas(libres: list[dict], ahora: datetime, zona: str) -> list[dict]:
+    """Lo recordado puede tener hasta 5 minutos: una hora que acaba de empezar ya no se ofrece."""
+    local = ahora.astimezone(ZoneInfo(zona))
+    hoy, hora = local.date().isoformat(), f"{local:%H:%M}"
+    quedan = [{**d, "horas": [h for h in d["horas"] if d["fecha"] > hoy or h > hora]} for d in libres]
+    return [d for d in quedan if d["horas"]]
+
+
+@web_publica.route("/<numero>/reserva/<codigo>", methods=["GET", "POST"])
+def reserva(numero, codigo):
+    c, empresa = current_app.extensions["bot"], _empresa(numero)
+    from .app import firma_de
+    contacto = reserva_web.contacto_de(c.almacen, lambda t: firma_de(c.config.secret_key, t), empresa, codigo) or abort(404)
+    ahora, zona = c.ahora(), c.config.zona_horaria
+    if request.method == "GET":
+        cita = reserva_web.cita_en_curso(c.almacen, empresa["id"], contacto["numero"], ahora)
+        return _para_la_web(empresa, {"nombre": reserva_web.nombre_conocido(contacto), "telefono": contacto["numero"][-4:],
+                                      "cita": reserva_web.para_mostrar(cita, zona) if cita else None,
+                                      "dias": horas_libres(c.almacen, empresa, ahora, zona)}, 0)
+    if request.headers.get("Origin", empresa["web_url"]) != empresa["web_url"]:
+        abort(403)
+    try:
+        datos = json.loads(request.get_data(cache=False)[:5000])
+    except ValueError:
+        datos = None
+    if not isinstance(datos, dict):
+        abort(400)
+    if not reserva_web.con_permiso(current_app.extensions.setdefault("web_intentos", {}), (empresa["id"], contacto["id"]), ahora):
+        r, estado = {"ok": False, "motivo": "muchos_intentos"}, 429
+    else:
+        r = c.servicios.reservar_en_la_web(empresa, contacto["numero"], datos, ahora)
+        estado = 200 if r["ok"] else 409
+    return _para_la_web(empresa, r, 0), estado
 
 
 @web_publica.get("/<numero>/paciente/<codigo>")

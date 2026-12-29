@@ -592,6 +592,20 @@ CONFIRMACION = {
     "usted": "✅ ¡Listo, {nombre}! Su cita quedó confirmada: {dia} a las {hora} en {sede}.{ubicacion} Si necesita reprogramar, avísenos con 24 horas de anticipación.",
     "tu": "✅ ¡Listo, {nombre}! Tu cita quedó confirmada: {dia} a las {hora} en {sede}.{ubicacion} Si necesitas reprogramar, avísanos con 24 horas de anticipación.",
 }
+PAGO_RECIBIDO = {  # v3.39: pagó una reserva de la página que todavía falta confirmar
+    "usted": "✅ Recibimos su pago, {nombre}. Le confirmamos por aquí su cita del {dia} a las {hora} en {sede}.",
+    "tu": "✅ Recibimos tu pago, {nombre}. Te confirmamos por aquí tu cita del {dia} a las {hora} en {sede}.",
+}
+RECHAZO_WEB = {
+    "usted": "No pudimos confirmar su pago{motivo}. Revise el comprobante y mándelo de nuevo por aquí antes de su cita del {dia} a las {hora}.",
+    "tu": "No pudimos confirmar tu pago{motivo}. Revisa el comprobante y mándalo de nuevo por aquí antes de tu cita del {dia} a las {hora}.",
+}
+
+
+def _sin_pago(cita: dict) -> dict:
+    return {k: v for k, v in (cita.get("avisos") or {}).items() if k != "pago"}
+
+
 RECHAZO = {
     "usted": "No pudimos confirmar su pago{motivo}. Revise el comprobante y mándelo de nuevo por aquí en las próximas {plazo:g} horas para no perder su horario del {dia} a las {hora}.",
     "tu": "No pudimos confirmar tu pago{motivo}. Revisa el comprobante y mándalo de nuevo por aquí en las próximas {plazo:g} horas para no perder tu horario del {dia} a las {hora}.",
@@ -632,7 +646,7 @@ def pagos_pendientes():
     c = ctx()
     ahora = c.ahora()
     citas = c.almacen.citas(g.empresa["id"], ahora - timedelta(days=2), ahora + timedelta(days=R.DIAS_A_MIRAR + 2))
-    return {"pagos_por_revisar": sum(1 for x in citas if x["estado"] == "por_revisar")}
+    return {"pagos_por_revisar": sum(1 for x in citas if R.pago_por_revisar(x))}
 
 
 @negocio.get("/pagos")
@@ -643,7 +657,7 @@ def pagos():
     R.vencer(c.almacen, g.empresa, ahora) if R.activo(g.empresa) else None
     citas = c.almacen.citas(g.empresa["id"], ahora - timedelta(days=2), ahora + timedelta(days=R.DIAS_A_MIRAR + 2))
     return render_template("negocio/pagos.html",
-                           por_revisar=[x for x in citas if x["estado"] == "por_revisar"],
+                           por_revisar=[x for x in citas if R.pago_por_revisar(x)],
                            esperando=[x for x in citas if x["estado"] == "pendiente_pago"])
 
 
@@ -660,7 +674,7 @@ def archivo(aid):
 def aprobar_pago(cid):
     c = ctx()
     actual = _cita_o_404(cid)
-    if actual["estado"] not in ("por_revisar", "pendiente_pago"):
+    if not (R.pago_por_revisar(actual) or R.espera_comprobante(actual) or actual["estado"] == "pendiente_pago"):
         flash("Esa cita no tiene un pago por revisar.", "error")
         return redirect(url_for(".cita", cid=cid))
     try:
@@ -671,14 +685,18 @@ def aprobar_pago(cid):
         flash("Escribe el monto recibido, por ejemplo 125.", "error")
         return redirect(url_for(".cita", cid=cid))
     ahora = c.ahora()
-    cita = c.almacen.actualizar_cita(g.empresa["id"], cid, {"estado": "confirmada", "adelanto": monto, "reserva_vence": None}, ahora)
+    sin_confirmar = actual["estado"] == "por_confirmar"  # v3.39: el pago se aprueba, pero el día y la hora los confirma la dueña
+    cita = c.almacen.actualizar_cita(g.empresa["id"], cid, {"estado": actual["estado"] if sin_confirmar else "confirmada", "adelanto": monto, "reserva_vence": None,
+                                                            "avisos": _sin_pago(actual)}, ahora)
     r = R.resumen(cita, _zona())
     ubicacion = R.cobro(g.empresa)["ubicaciones"].get(cita["sede"], "")
-    texto = CONFIRMACION[reglas.trato(g.empresa)].format(nombre=(cita["paciente_nombre"] or "").split(" ")[0], dia=r["dia"], hora=r["hora"], sede=r["sede"],
+    texto = (PAGO_RECIBIDO if sin_confirmar else CONFIRMACION)[reglas.trato(g.empresa)].format(nombre=(cita["paciente_nombre"] or "").split(" ")[0], dia=r["dia"], hora=r["hora"], sede=r["sede"],
                                 ubicacion=f" Ubicación: {ubicacion}." if ubicacion else "")
     envio = c.servicios.avisar(g.empresa, cita["paciente_telefono"], texto, ahora)
     c.almacen.registrar_evento(g.empresa["id"], "pago", f"{g.usuario['nombre']} aprobó el adelanto de Bs {monto:g} de {cita['paciente_nombre']}.", ahora)
-    if envio:
+    if sin_confirmar:
+        flash("Pago aprobado. La cita sigue «Por confirmar»." + ("" if envio else " WhatsApp no dejó avisarle al paciente: avísale tú."), "ok" if envio else "error")
+    elif envio:
         flash("Pago aprobado: la cita quedó confirmada y el bot le avisó al paciente.", "ok")
     else:
         flash("Pago aprobado y cita confirmada, pero WhatsApp no dejó avisarle (pasaron más de 24 h desde su último mensaje). Avísale tú.", "error")
@@ -690,18 +708,21 @@ def aprobar_pago(cid):
 def rechazar_pago(cid):
     c = ctx()
     actual = _cita_o_404(cid)
-    if actual["estado"] != "por_revisar":
+    if not R.pago_por_revisar(actual):
         flash("Esa cita no tiene un comprobante por revisar.", "error")
         return redirect(url_for(".cita", cid=cid))
     ahora = c.ahora()
     plazo = float(R.cobro(g.empresa)["plazo_horas"])
-    cita = c.almacen.actualizar_cita(g.empresa["id"], cid, {"estado": "pendiente_pago", "reserva_vence": ahora + timedelta(hours=plazo)}, ahora)
+    de_la_web = actual["estado"] != "por_revisar"  # v3.39: la cita de la página no se cancela sola; se le pide otra foto
+    cambios = {"comprobante_id": None, "avisos": {**(actual.get("avisos") or {}), "pago": "esperando"}} if de_la_web else \
+        {"estado": "pendiente_pago", "reserva_vence": ahora + timedelta(hours=plazo)}
+    cita = c.almacen.actualizar_cita(g.empresa["id"], cid, cambios, ahora)
     r = R.resumen(cita, _zona())
     motivo = " ".join(request.form.get("motivo", "").split())[:200]
-    texto = RECHAZO[reglas.trato(g.empresa)].format(motivo=f": {motivo}" if motivo else "", plazo=plazo, dia=r["dia"], hora=r["hora"])
+    texto = (RECHAZO_WEB if de_la_web else RECHAZO)[reglas.trato(g.empresa)].format(motivo=f": {motivo}" if motivo else "", plazo=plazo, dia=r["dia"], hora=r["hora"])
     envio = c.servicios.avisar(g.empresa, cita["paciente_telefono"], texto, ahora)
     c.almacen.registrar_evento(g.empresa["id"], "pago", f"{g.usuario['nombre']} rechazó el comprobante de {cita['paciente_nombre']}.", ahora)
-    flash("Comprobante rechazado. El paciente tiene un nuevo plazo para mandarlo." if envio
+    flash(("Comprobante rechazado. El bot le pidió otro al paciente." if de_la_web else "Comprobante rechazado. El paciente tiene un nuevo plazo para mandarlo.") if envio
           else "Comprobante rechazado, pero WhatsApp no dejó avisarle. Avísale tú.", "ok" if envio else "error")
     return redirect(url_for(".cita", cid=cid))
 

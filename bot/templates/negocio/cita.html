@@ -31,8 +31,9 @@
 <div class="acciones">{% set wa = escribirle(cita) %}{% if wa %}<a class="boton principal" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle por WhatsApp</a>{% endif %}<a class="boton" href="{{ url_for('negocio.paciente', pid=cita.paciente_id) }}">Ver paciente</a></div>
 {% if wa %}<p class="suave chico">Abre su chat con el mensaje «¿me confirmas tu cita?» ya escrito; lo revisas y lo envías tú.</p>{% endif %}
 
-{% if not g.sin_dinero and (cita.estado in ('pendiente_pago', 'por_revisar') or cita.comprobante_id or cita.adelanto_pedido) %}
-<section class="seccion caja {% if cita.estado == 'por_revisar' %}destacada{% endif %}" aria-labelledby="t-pago">
+{% set pago_web = cita.estado in ('confirmada', 'por_confirmar') and (cita.avisos or {}).get('pago') %}
+{% if not g.sin_dinero and (cita.estado in ('pendiente_pago', 'por_revisar') or pago_web or cita.comprobante_id or cita.adelanto_pedido) %}
+<section class="seccion caja {% if cita.estado == 'por_revisar' or pago_web == 'revisar' %}destacada{% endif %}" aria-labelledby="t-pago">
   <h2 id="t-pago">Adelanto</h2>
   <dl class="datos-credito">
     <div><dt>Pedido</dt><dd>{{ cita.adelanto_pedido | bs }}</dd></div>
@@ -51,15 +52,15 @@
   </a>
   {% endif %}
   {% endif %}
-  {% if cita.estado in ('por_revisar', 'pendiente_pago') %}
-  <form method="post" action="{{ url_for('negocio.aprobar_pago', cid=cita.id) }}" data-confirmar="¿Confirmar que el dinero llegó? El bot le avisará al paciente que su cita quedó confirmada.">
+  {% if cita.estado in ('por_revisar', 'pendiente_pago') or pago_web %}
+  <form method="post" action="{{ url_for('negocio.aprobar_pago', cid=cita.id) }}" data-confirmar="¿Confirmar que el dinero llegó? {% if cita.estado == 'por_confirmar' %}El bot le avisará que recibieron su pago; la cita sigue por confirmar.{% else %}El bot le avisará al paciente que su cita quedó confirmada.{% endif %}">
     <input type="hidden" name="csrf" value="{{ csrf() }}">
     <label for="monto">Monto recibido (Bs)</label>
     <input id="monto" name="monto" type="number" min="0" step="0.5" inputmode="decimal" value="{{ '%g' % cita.adelanto_pedido if cita.adelanto_pedido else '' }}" required>
     <div class="acciones"><button class="boton principal" type="submit">Aprobar pago</button></div>
   </form>
   {% endif %}
-  {% if cita.estado == 'por_revisar' %}
+  {% if cita.estado == 'por_revisar' or pago_web == 'revisar' %}
   <details>
     <summary>Rechazar el comprobante</summary>
     <form method="post" action="{{ url_for('negocio.rechazar_pago', cid=cita.id) }}">

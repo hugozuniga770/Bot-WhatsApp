@@ -210,6 +210,12 @@ def guardar_atencion(eid):
         flash("Para las reservas desde la web falta el WhatsApp del negocio, en «Editar» («WhatsApp al que mandan…»). Lo demás sí se guardó.", "error")
     else:
         cambios["web_url"] = web
+    cambios["web_sugerir"] = f.get("web_sugerir") == "1"
+    cambios["web_reservar"] = f.get("web_reservar") == "1"
+    cambios["web_confirma"] = " ".join(f.get("web_confirma", "").split())[:200]
+    cambios["web_partes"] = f.get("web_partes", "").strip()[:2000]
+    if cambios["web_sugerir"] and not cambios.get("web_url", empresa.get("web_url")):
+        flash("Para que el bot mande a la página falta su dirección.", "error")
     c.almacen.actualizar_empresa(eid, cambios, c.ahora())
     flash("Listo, el bot ya atiende así.", "ok")
     if cambios["ubicacion_boton"] and not V.con_mapa(empresa):

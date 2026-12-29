@@ -20,7 +20,14 @@ WEB = "v3.31"  # después: el calendario de reservas de la página web
 DESCANSO = "v3.34"  # después: no gastar en Claude mientras WhatsApp no entrega
 PREGUNTAS = "v3.35"  # después: la dueña le pregunta al bot por su agenda
 CALLADOS = "v3.36"  # después: que nadie quede callado
+MANDAR = "v3.39"  # después: mandar a la página web y reservar ahí
 RETOMAR_MIN = 10
+CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
+PARTES = """Todos los tratamientos: /tratamientos
+Fisioterapia y piso pélvico, fisioterapia, piso pélvico, incontinencia, orina, próstata, láser vaginal, rehabilitación, lesión, ozono, ozonoterapia: /fisioterapia
+Faciales, facial, bótox, botox, ácido hialurónico, hilos, ojeras, arrugas, manchas, acné, rosácea, peeling, limpieza facial, limpieza profunda, verrugas: /faciales
+Corporales y peso, corporal, tirse, bajar de peso, adelgazar, grasa, reductor, glúteos, drenaje, queloides, radiofrecuencia: /corporales
+Consultorios, consultorio: /consultorios"""
 SOLO_AUTOMATICAS = "v3.36.2"  # una vez: contestarle a quien solo recibió la respuesta automática
 PAGINA = "https://sentirse-unica.com"
 FERIADOS = ["01-01", "12-25"]  # los que la web ya publica como cerrados
@@ -120,6 +127,14 @@ def encender(almacen, ahora: datetime) -> list[int]:
                                              "sugerir": SUGERIR if sugerir == SUGERIR_ANTES else sugerir}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "El bot ya sabe contestar «está caro» y no manda precios que no estén en la lista, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s: montos_en_la_lista=%s", CARO, e["id"], len(precios.de_la_empresa(e)))
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or MANDAR in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), MANDAR], "web_url": e.get("web_url") or PAGINA,
+                                             "web_sugerir": True, "web_reservar": True, "web_confirma": e.get("web_confirma") or CONFIRMA, "web_partes": e.get("web_partes") or PARTES}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya manda a la página web a quien pregunta por precios, tratamientos o reservas, y lo que reservan ahí entra directo a la agenda, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s", MANDAR, e["id"])
         hechos.append(e["id"])
     return sorted(set(hechos))
 
