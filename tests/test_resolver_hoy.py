@@ -239,10 +239,14 @@ def test_RF125_no_vino_solo_si_la_hora_ya_paso(hacer, almacen, ahora):
 def test_RF125_cancelar_desde_pendientes_cierra_el_pedido(hacer, almacen, activa, ahora):
     t = pide_cita(almacen, ANA, "Ana Paz", ahora)
     A.cita_de_pedido(almacen, activa, ANA, PEDIDO, ahora, ZONA)
-    assert "<h1>Pendientes</h1>" in hacer("cancelo", contacto=t["id"], volver="/negocio/pendientes")
+    [c] = citas_de(almacen, ANA)
+    cita_en(almacen, ahora, ANA, "Ana Paz", 200)  # tiene otra más adelante: tocar dos veces no la cancela
+    for _ in range(2):
+        assert "<h1>Pendientes</h1>" in hacer("cancelo", contacto=t["id"], cita=c["id"], volver="/negocio/pendientes")
+    assert sorted(x["estado"] for x in citas_de(almacen, ANA)) == ["cancelada", "confirmada"]
     p = P.lista(almacen, activa, ahora, ZONA)
-    assert p["escribir"] == p["confirmar"] == [] and citas_de(almacen, ANA)[0]["estado"] == "cancelada"
-    assert hacer("cancelo", contacto=t["id"]) == 404  # ya no hay ninguna cita
+    assert p["escribir"] == p["confirmar"] == []
+    assert hacer("cancelo", contacto=t["id"]) == 404  # sin decir qué cita, no se cancela nada
 
 
 def test_RF125_no_vuelve_a_una_direccion_ajena(hacer, almacen, ahora):
@@ -324,3 +328,19 @@ def test_RF126_la_marca_se_guarda_en_los_dos_almacenes(almacen_contrato, ahora):
     al.actualizar_contacto(eid, t["id"], {"llamar": ahora, "llamar_por": "Pidió que le llames."})
     t = al.contacto(eid, t["id"])
     assert (t["llamar"], t["llamar_por"]) == (ahora, "Pidió que le llames.")
+
+
+def test_RF125_cada_recordatorio_abre_la_pantalla_que_corresponde(ahora):
+    hoy = reglas.dia_local(ahora, ZONA)
+    assert P.enlace_de("Mañana tienes 2 citas", hoy) == "/negocio/hoy?d=2026-11-08"
+    assert P.enlace_de("Ana espera tu respuesta", hoy) == P.ENLACE_PENDIENTES and P.enlace_de("Hoy tienes 1 cita", hoy) == P.ENLACE
+
+
+def test_RF125_no_mezcla_la_cita_de_una_persona_con_otra(hacer, almacen, ahora):
+    t, c = pide_cita(almacen, ANA, "Ana", ahora), cita_en(almacen, ahora, LUIS, "Luis", 48)
+    assert hacer("cancelo", contacto=t["id"], cita=c["id"]) == 404 and almacen.cita(1, c["id"])["estado"] == "confirmada"
+
+
+def test_RF125_el_contador_incluye_a_quien_ya_le_escribio(hacer, almacen, ahora):
+    pide_cita(almacen, ANA, "Ana", ahora, de="negocio")
+    assert 'aria-label="1 por resolver"' in ver(hacer, "/negocio/hoy")

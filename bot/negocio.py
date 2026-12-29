@@ -227,7 +227,7 @@ def hoy():
     citas = [x for x in c.almacen.citas(eid, desde, hasta) if reglas.dia_local(x["inicio"], _zona()) == dia and not A.sin_dia(x)]
     x = _pendientes()
     return render_template("negocio/hoy.html", dia=dia, citas=citas, anterior=dia - timedelta(days=1), siguiente=dia + timedelta(days=1),
-                           pendientes=len(x["llamar"]) + len(x["por_venir"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"]),
+                           pendientes=len(x["llamar"]) + len(x["por_venir"]) + len(x["escritos"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"]),
                            abiertas=len(c.almacen.solicitudes(eid, None, S.ABIERTAS)), con_solicitudes="solicitudes" in W.visibles(g.empresa),
                            clave_push=c.notificador.clave_publica,
                            **_para_resolver(citas, url_for(".hoy", d=dia.isoformat()) if dia != _hoy() else url_for(".hoy")))
@@ -259,10 +259,10 @@ def resolver(accion):
     numero = (cita or {}).get("paciente_telefono") or ""
     tarjeta = _contacto_o_404(int(form["contacto"])) if form.get("contacto", "").isdigit() else \
         c.almacen.contacto_por_numero(eid, numero) if numero else None
-    if not cita and not tarjeta:
+    if not cita and not tarjeta or cita and tarjeta and tarjeta["numero"] != numero:
         abort(404)
     nombre = cita["paciente_nombre"] if cita else K.nombre_de(tarjeta) or telefono(tarjeta["numero"])
-    if not cita and accion in ("agendar", "vino", "cancelo", "falto") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
+    if not cita and accion in ("agendar", "vino") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
         cita = A.cita_en_curso(c.almacen.citas_de_paciente(eid, paciente["id"]), ahora)
     destino = form.get("volver") or ""
     volver = redirect(destino if destino.split("?")[0] in (url_for(".hoy"), url_for(".pendientes")) else url_for(".hoy"))

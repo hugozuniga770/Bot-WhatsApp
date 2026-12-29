@@ -24,12 +24,12 @@
       <button class="boton principal" type="submit">Anotar que vino</button>
     </form></details>{% endif %}
   {% if cita and cita.inicio <= ahora %}<details name="r-{{ campo }}-{{ id }}"><summary class="boton">No vino</summary>
-    <form method="post" action="{{ url_for('negocio.resolver', accion='falto') }}">{{ ocultos(campo, id) }}
+    <form method="post" action="{{ url_for('negocio.resolver', accion='falto') }}">{{ ocultos(campo, id) }}{% if campo == 'contacto' %}<input type="hidden" name="cita" value="{{ cita.id }}">{% endif %}
       <p>No vino a su cita del {{ cita.inicio | dia_local | dia_largo }} a las {{ cita.inicio | hora }}.{% if avisa %} Si el bot todavía no le preguntó, le escribe para ofrecerle otro día.{% endif %}</p>
       <button class="boton principal" type="submit">Anotar que no vino</button>
     </form></details>{% endif %}
   {% if cita %}<details name="r-{{ campo }}-{{ id }}"><summary class="boton">Canceló</summary>
-    <form method="post" action="{{ url_for('negocio.resolver', accion='cancelo') }}">{{ ocultos(campo, id) }}
+    <form method="post" action="{{ url_for('negocio.resolver', accion='cancelo') }}">{{ ocultos(campo, id) }}{% if campo == 'contacto' %}<input type="hidden" name="cita" value="{{ cita.id }}">{% endif %}
       <p>{% if sin_dia(cita) %}Se cancela su pedido de cita.{% else %}Se cancela su cita del {{ cita.inicio | dia_local | dia_largo }} a las {{ cita.inicio | hora }} y el horario queda libre.{% endif %}{% if avisa and cita.inicio > ahora %} El bot le avisa y le ofrece otro día.{% endif %}</p>
       <button class="boton principal" type="submit">Cancelar la cita</button>
     </form></details>{% endif %}

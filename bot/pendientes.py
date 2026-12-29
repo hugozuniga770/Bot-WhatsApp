@@ -11,7 +11,7 @@ Nunca se nombra el motivo de la consulta: el aviso se ve con el celular bloquead
 from __future__ import annotations
 
 import re
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from . import agenda, avisos, clientes, reglas, reservas
 from .formato import telefono
@@ -208,8 +208,10 @@ def texto_sin_escribir(items: list[dict], ahora: datetime) -> tuple[str, str]:
     return f"{len(items)} pacientes esperan tu respuesta", f"Escríbeles o llama lo antes posible: {_juntar([i['nombre'] for i in items])}."
 
 
-def enlace_de(titulo: str) -> str:
+def enlace_de(titulo: str, hoy: date) -> str:
     """A dónde lleva la notificación de un recordatorio."""
+    if titulo.startswith("Mañana tienes"):
+        return f"{ENLACE}?d={hoy + timedelta(days=1)}"
     return ENLACE_PENDIENTES if titulo.endswith("tu respuesta") or titulo == "Pendientes de hoy" else ENLACE
 
 

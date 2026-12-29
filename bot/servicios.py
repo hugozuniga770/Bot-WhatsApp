@@ -746,7 +746,7 @@ class Servicios:
         cfg, largos = pendientes.config(empresa), {}
         hechos = pendientes.recordar(self._almacen, empresa, ahora, self._zona, largos)
         for titulo, texto in hechos:
-            self.notificar(empresa, titulo, texto, pendientes.enlace_de(titulo))
+            self.notificar(empresa, titulo, texto, pendientes.enlace_de(titulo, reglas.dia_local(ahora, self._zona)))
             if cfg["whatsapp"]:
                 self._escribir_a_la_duena(empresa, largos.get(titulo) or f"🔔 {titulo}. {texto}", ahora)
         if citas := pendientes.sin_saber_si_vinieron(self._almacen, empresa, ahora, self._zona):
