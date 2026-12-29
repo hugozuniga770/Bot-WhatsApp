@@ -8,7 +8,7 @@ import pytest
 from bot import reglas, retomar
 from bot.encendido import RETOMAR_MIN, SENTIRSE_UNICA, encender
 from bot.reglas import EcoDelNegocio, MensajeEntrante
-from bot.servicios import AUTOMATICA, DESCANSO, ECO, PAUSADO, PENDIENTE, RESPONDIDO, SIN_CREDITO, VACIO, VIEJO, Servicios
+from bot.servicios import AUTOMATICA, DERIVADO, DESCANSO, ECO, PACIENTE, PAUSADO, PENDIENTE, RESPONDIDO, SIN_CREDITO, VACIO, VIEJO, Servicios
 from conftest import CLIENTE, WhatsAppFalso
 from test_atencion import WhatsAppConEnlace
 from test_avisos import SEDES
@@ -376,3 +376,80 @@ def test_RF118_ese_rescate_se_pide_una_vez_y_solo_para_ella(almacen, empresa, ah
     almacen.actualizar_empresa(1, {"rescatar_automaticas": False}, ahora)
     encender(almacen, ahora)
     assert not almacen.empresa(1)["rescatar_automaticas"]
+
+
+# ------------------------------------------------------------------ v3.40: también si es paciente o el bot pasó el chat a la dueña
+@pytest.fixture
+def siempre(bot, almacen, ahora):
+    almacen.actualizar_empresa(1, {"retomar_siempre": True, "pausa_horas": 12}, ahora)
+    return bot
+
+
+def test_RF118_a_una_paciente_que_nadie_le_escribe_le_contesta_el_bot(siempre, almacen, wa, asistente, ahora):
+    assert siempre.escribe("Hola, ya soy paciente de la doctora. ¿Tienen turno mañana?") == PACIENTE
+    assert siempre.alarmas == [(10, 1, CLIENTE)]
+    assert siempre.retomar_chat(1, CLIENTE, ahora + 9 * MIN) is None
+    antes = len(wa.enviados)
+    asistente.respuestas = ["Disculpe la espera. ¿A qué hora le queda bien? [PACIENTE_ANTIGUO]"]
+    assert siempre.retomar_chat(1, CLIENTE, ahora + 11 * MIN) == RESPONDIDO
+    assert wa.enviados[antes:] == [(CLIENTE, "Disculpe la espera. ¿A qué hora le queda bien?")]
+    assert asistente.historiales[-1][-1] == {"role": "user", "content": retomar.NADIE_SIGUIO}
+    assert retomar.NOTA_PASADO in asistente.extra_sistema
+    assert retomar.NADIE_SIGUIO not in str(almacen.historial(1, CLIENTE))
+    asistente.respuestas = ["Listo, a las 10"]
+    assert siempre.escribe("Como quedamos, a las 10", ahora + 12 * MIN) == RESPONDIDO  # ya no está callado ni se le repite el aviso
+    assert retomar.NOTA_PACIENTE in asistente.extra_sistema
+    assert siempre.retomar_chat(1, CLIENTE, ahora + 40 * MIN) is None
+
+
+def test_RF118_si_ella_le_contesta_a_su_paciente_y_no_sigue_sigue_el_bot(siempre, almacen, asistente, ahora):
+    siempre.escribe("Ya soy paciente")
+    assert siempre.responden("¡Hola! ¿Cómo sigues?", ahora + 3 * MIN) == ECO
+    assert siempre.retomar_chat(1, CLIENTE, ahora + 11 * MIN) is None  # ella ya le contestó
+    assert siempre.escribe("Bien, ¿cuándo voy?", ahora + 20 * MIN) == PENDIENTE
+    assert siempre.retomar_chat(1, CLIENTE, ahora + 30 * MIN) == RESPONDIDO
+    assert retomar.NOTA in asistente.extra_sistema
+
+
+def test_RF118_si_lo_paso_a_la_duena_y_nadie_contesta_sigue_una_vez(siempre, almacen, wa, asistente, ahora):
+    asistente.respuestas = ["Le paso con la doctora. [PASAR_A_HUMANO]"]
+    assert siempre.escribe("Quiero hablar con una persona") == DERIVADO
+    assert any("Si nadie le contesta en 10 minutos, sigue el bot" in t for _, t in wa.enviados)
+    asistente.respuestas = ["La doctora lo verá en cuanto pueda. [PASAR_A_HUMANO]"]
+    assert siempre.retomar_chat(1, CLIENTE, ahora + 11 * MIN) == DERIVADO
+    assert not almacen.empresa(1)["retomar"]["esperando"]  # no insiste solo
+    assert siempre.escribe("¿Hola?", ahora + 15 * MIN) == PENDIENTE
+
+
+def test_RF118_al_equipo_no_le_contesta(siempre, almacen, ahora):
+    dueno = almacen.empresa(1)["dueno_numero"]
+    almacen.pausar(1, dueno, ahora + timedelta(days=3650))
+    assert siempre.escribe("Hola", numero=dueno) == PAUSADO
+
+
+def test_RF118_al_publicar_contesta_a_las_pacientes_que_esperan(siempre, almacen, wa, asistente, ahora):
+    antes, lejos = ahora - timedelta(hours=2), ahora + timedelta(days=3650)
+    casos = {"59170000201": [("cliente", "Ya soy paciente"), ("bot", "Ella le escribe"), ("cliente", "¿Hay turno?")],
+             "59170000202": [("cliente", "Ya soy paciente, ¿atienden hoy?"), ("bot", "Ella le escribe")],
+             "59170000203": [("cliente", "Ya soy paciente"), ("negocio", "La espero a las 4")],
+             "59170000204": [("cliente", "Ya soy paciente, ¿atienden hoy?"), ("bot", "Ella le escribe")]}
+    for numero, lineas in casos.items():
+        callado(almacen, numero, ahora, lineas, antes, antes, antes)
+        almacen.pausar(1, numero, lejos)
+    almacen.agenda_contacto(1, "59170000204", "Ana", True, ahora)
+    almacen.actualizar_empresa(1, {"rescatar": True}, ahora)
+    wa.enviados.clear()
+    siempre.revisar_pendientes(almacen.empresa(1), ahora)
+    assert {n for n, _ in wa.enviados} == {"59170000201", "59170000202"}
+
+
+def test_RF118_seguir_siempre_se_enciende_una_vez_y_solo_para_ella(almacen, empresa, ahora):
+    encender(almacen, ahora)
+    assert not almacen.empresa(1).get("retomar_siempre")
+    almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA}, ahora)
+    encender(almacen, ahora)
+    e = almacen.empresa(1)
+    assert e["retomar_siempre"] and e["rescatar"] and e["retomar_min"] == RETOMAR_MIN
+    almacen.actualizar_empresa(1, {"retomar_siempre": False}, ahora)
+    encender(almacen, ahora)
+    assert not almacen.empresa(1)["retomar_siempre"]

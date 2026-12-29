@@ -191,6 +191,7 @@ def guardar_atencion(eid):
     cambios["automaticas"] = f.get("automaticas") == "1"
     retoma = f.get("retomar_min", "").strip()
     cambios["retomar_min"] = min(int(retoma), retomar.MINUTOS_MAX) if retoma.isdecimal() else 0
+    cambios["retomar_siempre"] = f.get("retomar_siempre") == "1"
     if not cambios["retomar_min"]:
         cambios["retomar"] = {}
     if not cambios["descansar"]:

@@ -478,7 +478,7 @@ def cliente(cid):
     pausa = c.almacen.pausado_hasta(eid, actual["numero"])
     tarjeta["pausado_hasta"] = pausa if reglas.esta_pausado(pausa, c.ahora()) else None
     paciente = c.almacen.paciente_por_telefono(eid, actual["numero"])
-    return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS)
+    return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS, e=g.empresa)
 
 
 @negocio.post("/clientes/<int:cid>/reactivar")
