@@ -21,6 +21,10 @@ DESCANSO = "v3.34"  # después: no gastar en Claude mientras WhatsApp no entrega
 PREGUNTAS = "v3.35"  # después: la dueña le pregunta al bot por su agenda
 CALLADOS = "v3.36"  # después: que nadie quede callado
 MANDAR = "v3.39"  # después: mandar a la página web y reservar ahí
+DOMINGO = "v3.39.2"  # después: los domingos, solo a pedido y pagando antes
+DOMINGOS = ("Domingos: en el horario dice que no se atiende, y es así, salvo que la persona lo pida y pague antes con el QR. No lo ofrezcas tú. Si pide un domingo, "
+            "dile que ese día es solo a pedido y con pago por adelantado; si acepta, anota su pedido con el día y la hora que quiere y mándale el QR. "
+            "No confirmes la cita ni prometas la hora: la doctora le confirma por este chat. En la página no salen los domingos.")
 DIAS = "v3.39.1"  # después: los días de cada consultorio, dichos por Hugo el 28/12/2026
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
@@ -145,6 +149,15 @@ def encender(almacen, ahora: datetime) -> list[int]:
         almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), DIAS], **({"agenda": {**agenda, "turnos": turnos}} if turnos else {})}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "La agenda ya tiene Top Center de lunes a sábado y CIES los lunes, miércoles y viernes, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s: horario=%s", DIAS, e["id"], [(t.get("dia"), t.get("desde"), t.get("hasta"), t.get("sede")) for t in turnos])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or DOMINGO in (e.get("encendidos") or []):
+            continue
+        extra = (e.get("instrucciones_extra") or "").strip()
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), DOMINGO],
+                                             "instrucciones_extra": f"{extra}\n\n{DOMINGOS}".strip()}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya sabe que los domingos son solo a pedido y con pago por adelantado, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s", DOMINGO, e["id"])
         hechos.append(e["id"])
     return sorted(set(hechos))
 
