@@ -185,6 +185,14 @@ def test_RF123_los_dias_que_dijo_hugo_se_agregan_una_sola_vez(almacen, empresa, 
     assert almacen.empresa(1)["agenda"]["turnos"] == turnos
 
 
+def test_RF123_los_domingos_solo_a_pedido_y_sin_borrar_lo_que_ya_decia(almacen, empresa, ahora):
+    from bot.encendido import DOMINGOS
+    almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA, "instrucciones_extra": "Sé amable."}, ahora)
+    encender(almacen, ahora)
+    encender(almacen, ahora)
+    assert almacen.empresa(1)["instrucciones_extra"] == f"Sé amable.\n\n{DOMINGOS}"
+
+
 # ------------------------------------------------------------------ el pago de quien reservó en la página
 def _foto(mensaje, texto=""):
     m = mensaje(tipo="image")

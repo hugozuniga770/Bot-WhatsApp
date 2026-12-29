@@ -3,7 +3,7 @@
 - Responsable: Hugo Zúñiga
 - Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.41
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
-- Estado al 28/12/2026 (noche): la **v3.41** deja resolver cada paciente desde «Hoy»: un comentario, «Ya la agendé» con el día y la hora, o «Ya vino», que manda la encuesta (BOT-RF-124, C-72).
+- Estado al 28/12/2026 (noche): la **v3.41** deja resolver cada paciente desde «Hoy»: un comentario, «Ya la agendé» con el día y la hora, o «Ya vino», que manda la encuesta (BOT-RF-124, C-73).
 - Estado al 28/12/2026 (noche): con la **v3.40**, si nadie contesta en los minutos elegidos, el bot sigue también con las pacientes antiguas y con los chats que le pasó a la dueña, no solo cuando contestaron a mano (BOT-RF-118, C-71). Se activa por negocio. 847 pruebas.
 - Estado al 28/12/2026 (noche): la **v3.39** manda a cada persona su enlace para reservar en la página del negocio; la cita entra directo a la agenda y el resumen, el mapa y el QR le llegan por WhatsApp (BOT-RF-120 y 123, C-67). Se activa por negocio.
 - Estado al 28/12/2026 (noche): la **v3.38** sabe contestar «está caro», «en otro lado cuesta menos» y «lo voy a pensar» sin presionar, y no manda un precio ni un descuento que no esté escrito en la información del negocio (BOT-RF-121 y 122, C-68). Se activa por negocio.
