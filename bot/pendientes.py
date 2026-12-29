@@ -26,6 +26,7 @@ CONFIG_POR_DEFECTO = {
 }
 DIAS_PEDIDO = 7          # en la pantalla; los más viejos siguen en Clientes → Pidieron cita
 DIAS_SIN_RESPUESTA = 3
+DIAS_SIN_CERRAR = 14     # v3.40: hasta cuándo se pregunta qué pasó con quien solo quedó «Ya le confirmé»
 VIGENCIA_RECORDATORIO = timedelta(hours=24)  # más viejo que esto, no se recuerda uno por uno: va en el resumen
 HORARIO = (time(8, 0), time(21, 0))
 MANANA = (time(8, 0), time(11, 0))   # cuándo sale el resumen de hoy
@@ -59,6 +60,33 @@ def _ya_le_escribio(tarjeta: dict) -> bool:
     return next((de for de in ultimos if de in ("negocio", "bot")), "") == "negocio"
 
 
+def _cerrado(tarjeta: dict) -> bool:
+    """v3.40: la dueña ya lo resolvió en «Hoy» y la persona no volvió a escribir."""
+    return bool(tarjeta.get("cerrado")) and (tarjeta["ultimo_de"] != "cliente" or tarjeta["ultimo_contacto"] <= tarjeta["cerrado"])
+
+
+def _ignorado(tarjeta: dict, ignorados) -> bool:
+    return tarjeta["numero"] in ignorados or bool(tarjeta.get("etapa_manual") and tarjeta.get("etapa") in clientes.ETAPAS_SIN_BOT)
+
+
+def _base(t: dict) -> dict:
+    return {"id": t["id"], "numero": t["numero"], "nombre": _nombre(t), "es_telefono": reglas.canal_de(t["numero"]) == "whatsapp",
+            "comentario": t.get("notas") or ""}
+
+
+def sin_cerrar(almacen, empresa: dict, ahora: datetime) -> list[dict]:
+    """v3.40: los que pidieron cita y quedaron solo como «Ya le confirmé» (antes no había otra opción): no tienen una cita
+    anotada, así que no les llegan ni los recordatorios ni la encuesta. Falta decir si vinieron o para cuándo quedaron."""
+    eid, desde = empresa["id"], ahora - timedelta(days=DIAS_SIN_CERRAR)
+    con_cita = {c.get("paciente_telefono") for c in almacen.citas(eid, desde, ahora + timedelta(days=60))
+                if c["estado"] != "por_confirmar" or c["fin"] > ahora}
+    ignorados = reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
+    return sorted(({**_base(t), "tipo": "cerrado", "desde": t["pedido_fecha"], "escrito": True, "pedido": "", "cita": None}
+                   for t in almacen.contactos(eid) if not t.get("pedido") and not t.get("cerrado") and t.get("pedido_fecha")
+                   and t["pedido_fecha"] >= desde and t["numero"] not in con_cita and not _ignorado(t, ignorados)),
+                  key=lambda i: i["desde"], reverse=True)
+
+
 def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
     """{«escribir»: a quién escribirle, «confirmar»: citas por confirmar, «pagos»: comprobantes, «citas»: las de hoy}."""
     eid = empresa["id"]
@@ -75,14 +103,14 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
 
     escribir = []
     for t in almacen.contactos(eid):
-        if t["numero"] in ignorados or (t.get("etapa_manual") and t.get("etapa") in clientes.ETAPAS_SIN_BOT):
+        if _ignorado(t, ignorados):
             continue
-        base = {"id": t["id"], "numero": t["numero"], "nombre": _nombre(t), "es_telefono": reglas.canal_de(t["numero"]) == "whatsapp"}
+        base = _base(t)
         if t.get("pedido") and t.get("pedido_fecha") and ahora - t["pedido_fecha"] <= timedelta(days=DIAS_PEDIDO):
             cita = next((c for c in por_confirmar if c.get("paciente_telefono") == t["numero"]), None)
             escribir.append({**base, "tipo": "pedido", "desde": t["pedido_fecha"], "escrito": _ya_le_escribio(t),
                              "pedido": t["pedido"], "cita": cita})
-        elif t["numero"] in pausas and t["ultimo_de"] in ("bot", "cliente") and t.get("ultimo_contacto") \
+        elif t["numero"] in pausas and not _cerrado(t) and t["ultimo_de"] in ("bot", "cliente") and t.get("ultimo_contacto") \
                 and ahora - t["ultimo_contacto"] <= timedelta(days=DIAS_SIN_RESPUESTA):
             # El bot le pasó el chat (y se calló), o ella respondió y el paciente volvió a escribir
             escribir.append({**base, "tipo": "espera", "desde": t["ultimo_contacto"], "escrito": _ya_le_escribio(t),

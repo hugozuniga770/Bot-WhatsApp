@@ -250,6 +250,8 @@ def estado_avisos(cita: dict) -> dict:
     propio = {"hora_del_paciente": bool(avisos.get("hora_del_paciente"))}  # v3.17: se conserva aunque se mueva
     if avisos.get("con"):
         propio["con"] = avisos["con"]  # v3.32: el teléfono de quien la trae
+    if avisos.get("encuesta"):
+        propio["encuesta"] = True  # v3.40: la dueña dijo que vino y falta mandarle la encuesta
     if avisos.get("pago"):
         propio["pago"] = avisos["pago"]  # v3.39: «esperando» el comprobante o por «revisar»
     if avisos.get("para") != cita["inicio"].isoformat():
@@ -299,6 +301,10 @@ def que_toca(cita: dict, cfg: dict, ahora: datetime, zona: str) -> list[str]:
             toca.append("hora")
         despues = cita["fin"] + timedelta(hours=float(cfg["horas_despues"] or 2))
         if not hecho("despues") and despues <= ahora <= despues + timedelta(hours=14) and amable:
+            toca.append("despues")
+    elif cita["estado"] == "atendida":  # v3.40: solo si la dueña tocó «Ya vino»
+        if (cita.get("avisos") or {}).get("encuesta") and not hecho("despues") and amable \
+                and ahora >= cita["inicio"] + timedelta(hours=1):
             toca.append("despues")
     elif cita["estado"] == "no_asistio":
         if not hecho("no_asistio") and not hecho("despues") and reciente and amable:

@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.39.1
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.40
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 28/12/2026 (noche): la **v3.40** deja resolver cada paciente desde «Hoy»: un comentario, «Ya la agendé» con el día y la hora, o «Ya vino», que manda la encuesta (BOT-RF-124, C-71).
 - Estado al 28/12/2026 (noche): la **v3.39** manda a cada persona su enlace para reservar en la página del negocio; la cita entra directo a la agenda y el resumen, el mapa y el QR le llegan por WhatsApp (BOT-RF-120 y 123, C-67). Se activa por negocio.
 - Estado al 28/12/2026 (noche): la **v3.38** sabe contestar «está caro», «en otro lado cuesta menos» y «lo voy a pensar» sin presionar, y no manda un precio ni un descuento que no esté escrito en la información del negocio (BOT-RF-121 y 122, C-68). Se activa por negocio.
 - Estado al 28/12/2026: con la **v3.36**, el bot no se calla por las respuestas automáticas del anuncio de Facebook o de la app WhatsApp Business; si contestan a mano y después nadie sigue, contesta él a los minutos que se elijan (BOT-RF-118), y ningún consultorio se nombra sin su Google Maps (BOT-RF-119). Se activa por negocio. 740 pruebas.
@@ -153,6 +154,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-121 | **«Está caro»**, por negocio: el bot reconoce lo que la persona siente, le dice una cosa concreta que incluye el tratamiento y ofrece un paso chico o hace una pregunta. No inventa descuentos, no asusta, no apura y no ofrece otro tratamiento a quien dijo que está caro. Lo que incluye cada tratamiento se escribe en el panel. Las fuentes están en [docs/fuentes-esta-caro.md](docs/fuentes-esta-caro.md) |
 | BOT-RF-122 | **Ningún precio inventado**, por negocio: antes de mandar un texto, unos botones o la imagen de servicios, se revisa cada monto y cada descuento. Si no está en la información del negocio, en lo aprendido de la dueña o en lo que ella le escribió a esa persona, Claude lo corrige una vez; si insiste, va un aviso fijo («se lo confirma la doctora»). Queda en Actividad. Los minutos y las sesiones no cuentan como precio. No revisa que el precio sea el de ese tratamiento, solo que esté en la lista |
 | BOT-RF-123 | **Reservar en la página**, por negocio: el bot manda un enlace propio de cada persona. La página muestra solo días y horas con lugar que todavía no empezaron, pide nombre y apellido (correo opcional) y aceptar los términos, y la cita entra a la agenda: confirmada en los consultorios elegidos en el panel, «Por confirmar» en los demás. El bot escribe el resumen con el mapa y, a los pacientes nuevos, manda el QR de Cobros para pagar hasta un día antes; si no paga, la cita no se cancela sola. El comprobante que manda queda en Pagos para aprobar o rechazar, sin cambiar el estado de la cita. Quien llega sin enlace termina mandando un WhatsApp ya escrito, que entra igual |
+| BOT-RF-124 | **Resolver desde «Hoy»**: en cada persona se puede dejar un comentario (queda en su tarjeta), tocar «Ya la agendé» y elegir día, hora y consultorio (la cita queda confirmada, o se mueve la que tenía, y salen solos la confirmación, el recordatorio y la encuesta), tocar «Ya vino» (queda «Atendida» y se manda la encuesta una hora después, hasta 7 días atrás) o quitarla de la lista. Quien vuelve a escribir vuelve a salir. Los que habían quedado solo como «Ya le confirmé» en los últimos 14 días salen aparte, para decir qué pasó |
 
 ## 2. Cómo funciona
 
