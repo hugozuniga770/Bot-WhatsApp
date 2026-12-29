@@ -5,11 +5,22 @@
 <p><a href="{{ url_for('negocio.hoy') }}">Volver a Hoy</a></p>
 <h1>Pendientes</h1>
 
-<section class="seccion" aria-labelledby="t-escribir">
-  <h2 id="t-escribir">Escríbeles o llama ahora</h2>
-  {% if sin_escribir %}<ul class="pendientes">{% for i in sin_escribir %}{{ persona(i) }}{% endfor %}</ul>
-  {% else %}<p class="suave">Nadie está esperando tu respuesta.</p>{% endif %}
+{% if not (llamar or por_venir or p.confirmar or p.pagos or sin_cerrar or escritos) %}<p class="suave">Nadie está esperando tu respuesta.</p>{% endif %}
+
+{% if llamar %}
+<section class="seccion" aria-labelledby="t-llamar">
+  <h2 id="t-llamar">Llámales ahora</h2>
+  <p class="suave">Pidieron hablar contigo o el bot no pudo resolverlo.</p>
+  <ul class="pendientes">{% for i in llamar %}{{ persona(i) }}{% endfor %}</ul>
 </section>
+{% endif %}
+
+{% if por_venir %}
+<section class="seccion" aria-labelledby="t-venir">
+  <h2 id="t-venir">Quieren venir: falta acordar el día</h2>
+  <ul class="pendientes">{% for i in por_venir %}{{ persona(i) }}{% endfor %}</ul>
+</section>
+{% endif %}
 
 {% if p.confirmar %}
 <section class="seccion" aria-labelledby="t-confirmar">
@@ -17,10 +28,10 @@
   <ul class="pendientes">
     {% for c in p.confirmar %}
     <li><strong>{{ c.paciente_nombre }}</strong>
-      <p>{{ c.inicio | dia_local | dia_largo | capitalize }} a las {{ c.inicio | hora }}{% if c.sede %} en {{ c.sede }}{% endif %}.</p>
+      <p>{% if sin_dia(c) %}No dijo qué día{% else %}{{ c.inicio | dia_local | dia_largo | capitalize }} a las {{ c.inicio | hora }}{% endif %}{% if c.sede %} en {{ c.sede }}{% endif %}.</p>
       <div class="acciones">
-        {% set wa = escribirle(c) %}{% if wa %}<a class="boton principal" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
-        <a class="boton" href="tel:+{{ c.paciente_telefono }}">Llamar</a>{% endif %}
+        {% set wa = escribirle(c) %}{% if wa %}<a class="boton principal" href="tel:+{{ c.paciente_telefono }}">Llamar</a>
+        <a class="boton" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>{% endif %}
         <a class="boton texto" href="{{ url_for('negocio.cita', cid=c.id) }}">Ver y confirmar</a>
       </div>
       {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono) }}</li>

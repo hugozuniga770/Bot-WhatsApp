@@ -261,6 +261,12 @@ def dia_pedido(pedido: dict, desde: date) -> date | None:
         return reglas.fecha_de_preferencia(pedido.get("preferencia") or "", desde)[0]
 
 
+def sin_dia(cita: dict) -> bool:
+    """v3.43: el paciente no dijo qué día viene: el que tiene la cita lo puso el bot y nadie lo cambió."""
+    puesto = (cita.get("avisos") or {}).get("dia_inventado")
+    return cita["estado"] == POR_CONFIRMAR and bool(puesto) and datetime.fromisoformat(puesto) == cita["inicio"]
+
+
 def _cuando(empresa: dict, pedido: dict, desde: date, ahora: datetime, zona: str) -> tuple[datetime, bool]:
     """El inicio de la cita «Por confirmar»: lo que pidió, o lo más cercano que tenga sentido.
 
@@ -312,15 +318,18 @@ def cita_de_pedido(almacen, empresa: dict, numero: str, pedido: dict, ahora: dat
         futuras = [c for c in almacen.citas_de_paciente(eid, paciente["id"]) if c["estado"] in ACTIVAS and c["fin"] > ahora]
         if any(c["estado"] != POR_CONFIRMAR for c in futuras):
             return None
-        inicio, del_paciente = _cuando(empresa, pedido, desde or reglas.dia_local(ahora, zona), ahora, zona)
+        desde = desde or reglas.dia_local(ahora, zona)
+        inicio, del_paciente = _cuando(empresa, pedido, desde, ahora, zona)
+        dia = dia_pedido(pedido, desde) or reglas.fecha_de_preferencia(pedido.get("notas") or "", desde)[0]
+        inventado = "" if dia and dia >= reglas.dia_local(ahora, zona) else inicio.isoformat()
         duracion = int((empresa.get("agenda") or {}).get("duracion") or reglas.DURACION_POR_DEFECTO)
         datos = {"inicio": inicio, "fin": inicio + timedelta(minutes=duracion), "sede": (pedido.get("sede") or "")[:60],
                  "servicio": (pedido.get("motivo") or "")[:120]}
         if futuras:
-            datos["avisos"] = {**(futuras[0].get("avisos") or {}), "hora_del_paciente": del_paciente}
+            datos["avisos"] = {**(futuras[0].get("avisos") or {}), "hora_del_paciente": del_paciente, "dia_inventado": inventado}
             cita = almacen.actualizar_cita(eid, futuras[0]["id"], datos, ahora)
         else:
-            datos["avisos"] = {"hora_del_paciente": del_paciente}
+            datos["avisos"] = {"hora_del_paciente": del_paciente, "dia_inventado": inventado}
             cita = almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
         for otra in pedido.get("acompanantes") or []:
             _cita_de_acompanante(almacen, empresa, cita, telefono, otra, ahora, zona)
@@ -340,7 +349,7 @@ def _cita_de_acompanante(almacen, empresa: dict, cita: dict, telefono: str, otra
     propia = bool((cita.get("avisos") or {}).get("hora_del_paciente"))
     if inicio != cita["inicio"]:  # pidió otra hora: vale solo si el negocio atiende a esa hora y todavía no pasó
         propia = propia and inicio >= ahora and any(t["inicio"] <= inicio < t["fin"] for t in reglas.turnos_del_horario(dia, empresa.get("agenda") or {}, zona))
-    datos["avisos"] = {"hora_del_paciente": propia, "con": telefono}
+    datos["avisos"] = {"hora_del_paciente": propia, "con": telefono, "dia_inventado": inicio.isoformat() if sin_dia(cita) else ""}
     futura = next((c for _, c in de_ella if c["estado"] in ACTIVAS and c["fin"] > ahora), None)
     if futura:
         if futura["estado"] == POR_CONFIRMAR:
@@ -361,9 +370,9 @@ def cita_en_curso(citas: list[dict], ahora: datetime) -> dict | None:
 
 
 def cerrar_pendiente(almacen, empresa_id: int, tarjeta: dict | None, ahora: datetime) -> None:
-    """Deja de salir en «Hoy» hasta que vuelva a escribir."""
+    """Deja de salir en «Pendientes» hasta que vuelva a escribir."""
     if tarjeta:
-        almacen.actualizar_contacto(empresa_id, tarjeta["id"], {"pedido": "", "cerrado": ahora})
+        almacen.actualizar_contacto(empresa_id, tarjeta["id"], {"pedido": "", "cerrado": ahora, "llamar": None, "llamar_por": ""})
 
 
 def agendar_desde_hoy(almacen, empresa: dict, tarjeta: dict | None, cita: dict | None, nombre: str, form, ahora: datetime, zona: str):

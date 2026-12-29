@@ -199,7 +199,8 @@ def _para_resolver(citas: list[dict], volver: str) -> dict:
     comentarios = {t: (c.almacen.contacto_por_numero(g.empresa["id"], t) or {}).get("notas") or ""
                    for t in {x["paciente_telefono"] for x in citas if x.get("paciente_telefono")}}
     return {"comentarios": comentarios, "sedes": A.sedes(g.empresa), "encuesta": P.config(g.empresa)["automatico"], "hoy": _hoy(),
-            "ahora": c.ahora(), "vivas": P.VIVAS, "avisa": V.config(g.empresa)["activo"], "volver": volver}
+            "ahora": c.ahora(), "vivas": P.VIVAS, "avisa": V.config(g.empresa)["activo"], "volver": volver,
+            "sin_dia": A.sin_dia}
 
 
 def _pendientes() -> dict:
@@ -208,8 +209,11 @@ def _pendientes() -> dict:
     p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
     if g.sin_dinero:
         p["pagos"] = []
-    return {"p": p, "sin_escribir": [i for i in p["escribir"] if not i["escrito"]], "escritos": [i for i in p["escribir"] if i["escrito"]],
-            "sin_cerrar": P.sin_cerrar(c.almacen, g.empresa, c.ahora())}
+    sin_escribir, sin_cerrar = [i for i in p["escribir"] if not i["escrito"]], P.sin_cerrar(c.almacen, g.empresa, c.ahora())
+    ya_estan = {i["numero"] for i in p["escribir"] + sin_cerrar} | {x.get("paciente_telefono") for x in p["confirmar"]}
+    return {"p": p, "llamar": [i for i in sin_escribir if i["tipo"] == "espera"],
+            "por_venir": [i for i in sin_escribir if i["tipo"] == "pedido"] + P.sin_dia(c.almacen, g.empresa, c.ahora(), ya_estan),
+            "escritos": [i for i in p["escribir"] if i["escrito"]], "sin_cerrar": sin_cerrar}
 
 
 @negocio.get("/hoy")
@@ -220,10 +224,10 @@ def hoy():
     c, eid = ctx(), g.empresa["id"]
     dia = _fecha(request.args.get("d", ""), _hoy())
     desde, hasta = reglas.rango_del_dia(dia, _zona())
-    citas = [x for x in c.almacen.citas(eid, desde, hasta) if reglas.dia_local(x["inicio"], _zona()) == dia]
+    citas = [x for x in c.almacen.citas(eid, desde, hasta) if reglas.dia_local(x["inicio"], _zona()) == dia and not A.sin_dia(x)]
     x = _pendientes()
     return render_template("negocio/hoy.html", dia=dia, citas=citas, anterior=dia - timedelta(days=1), siguiente=dia + timedelta(days=1),
-                           pendientes=len(x["sin_escribir"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"]),
+                           pendientes=len(x["llamar"]) + len(x["por_venir"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"]),
                            abiertas=len(c.almacen.solicitudes(eid, None, S.ABIERTAS)), con_solicitudes="solicitudes" in W.visibles(g.empresa),
                            clave_push=c.notificador.clave_publica,
                            **_para_resolver(citas, url_for(".hoy", d=dia.isoformat()) if dia != _hoy() else url_for(".hoy")))
@@ -238,7 +242,7 @@ def pendientes():
     en_curso: dict = {}  # la cita que ya tiene cada persona de la lista: «Ya la agendé» la mueve
     for cita in c.almacen.citas(g.empresa["id"], c.ahora() - timedelta(days=1), c.ahora() + timedelta(days=60)):
         en_curso.setdefault(cita.get("paciente_telefono"), []).append(cita)
-    for i in x["p"]["escribir"]:
+    for i in x["llamar"] + x["por_venir"] + x["escritos"]:
         i["sede"] = A.leer_pedido_guardado(i["pedido"], A.sedes(g.empresa))["sede"]
         i["en_curso"] = i["cita"] or A.cita_en_curso(en_curso.get(i["numero"], []), c.ahora())
     return render_template("negocio/pendientes.html", **x, **_para_resolver(x["p"]["confirmar"], url_for(".pendientes")))

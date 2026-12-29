@@ -7,7 +7,7 @@
 <div class="resolver">
   {% if comentario %}<p class="comentario texto-pedido">{{ comentario }}</p>{% endif %}
   {% if abierta %}
-  {% set propone = cita and cita.estado == 'por_confirmar' and cita.inicio > ahora %}
+  {% set propone = cita and cita.estado == 'por_confirmar' and cita.inicio > ahora and not sin_dia(cita) %}
   <details name="r-{{ campo }}-{{ id }}"><summary class="boton">{{ 'Cambiar su cita' if cita and cita.estado != 'por_confirmar' else 'Ya la agendé' }}</summary>
     <form method="post" action="{{ url_for('negocio.resolver', accion='agendar') }}">{{ ocultos(campo, id) }}
       {% if cita and cita.estado != 'por_confirmar' %}<p>Ahora está para el {{ cita.inicio | dia_local | dia_largo }} a las {{ cita.inicio | hora }}. ¿Para cuándo queda?</p>{% endif %}
@@ -30,7 +30,7 @@
     </form></details>{% endif %}
   {% if cita %}<details name="r-{{ campo }}-{{ id }}"><summary class="boton">Canceló</summary>
     <form method="post" action="{{ url_for('negocio.resolver', accion='cancelo') }}">{{ ocultos(campo, id) }}
-      <p>Se cancela su cita del {{ cita.inicio | dia_local | dia_largo }} a las {{ cita.inicio | hora }} y el horario queda libre.{% if avisa and cita.inicio > ahora %} El bot le avisa y le ofrece otro día.{% endif %}</p>
+      <p>{% if sin_dia(cita) %}Se cancela su pedido de cita.{% else %}Se cancela su cita del {{ cita.inicio | dia_local | dia_largo }} a las {{ cita.inicio | hora }} y el horario queda libre.{% endif %}{% if avisa and cita.inicio > ahora %} El bot le avisa y le ofrece otro día.{% endif %}</p>
       <button class="boton principal" type="submit">Cancelar la cita</button>
     </form></details>{% endif %}
   {% endif %}
@@ -45,11 +45,13 @@
 {% macro persona(i) %}
 <li class="{{ 'urgente' if not i.escrito }}">
   <strong>{{ i.nombre }}</strong>
-  <p>{% if i.tipo in ('pedido', 'cerrado') %}Pidió cita {{ hace(i.desde) }}{% if i.cita %}, anotada para el {{ i.cita.inicio | dia_local | dia_largo }} a las {{ i.cita.inicio | hora }}{% if i.cita.sede %} en {{ i.cita.sede }}{% endif %}{% endif %}.{% elif i.escrito %}Te respondió {{ hace(i.desde) }}.{% else %}Quiere hablar contigo. Última vez: {{ hace(i.desde) }}.{% endif %}</p>
+  <p>{% if i.tipo in ('pedido', 'cerrado') %}Pidió cita {{ hace(i.desde) }}{% if i.cita and sin_dia(i.cita) %} y no dijo qué día{% elif i.cita %}, anotada para el {{ i.cita.inicio | dia_local | dia_largo }} a las {{ i.cita.inicio | hora }}{% if i.cita.sede %} en {{ i.cita.sede }}{% endif %}{% endif %}.{% elif i.tipo == 'sin_dia' %}Quiere venir y no quedó en ningún día. Escribió {{ hace(i.desde) }}.{% elif i.motivo %}Espera desde {{ hace(i.desde) }}.{% elif i.escrito %}Te respondió {{ hace(i.desde) }}.{% else %}Quiere hablar contigo. Última vez: {{ hace(i.desde) }}.{% endif %}</p>
+  {% if i.motivo %}<p class="texto-pedido">{{ i.motivo }}</p>{% endif %}
+  {% if i.pedido %}<p class="suave texto-pedido">{{ i.pedido }}</p>{% endif %}
   <div class="acciones">
     {% if i.es_telefono %}
-    <a class="boton principal" href="{{ (escribirle(i.cita) if i.cita else '') or 'https://wa.me/' ~ i.numero }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
-    <a class="boton" href="tel:+{{ i.numero }}">Llamar</a>
+    <a class="boton principal" href="tel:+{{ i.numero }}">Llamar</a>
+    <a class="boton" href="{{ (escribirle(i.cita) if i.cita and not sin_dia(i.cita) else '') or 'https://wa.me/' ~ i.numero }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
     {% endif %}
     {% if i.cita %}
     <a class="boton texto" href="{{ url_for('negocio.cita', cid=i.cita.id) }}">Ver y confirmar</a>
@@ -59,6 +61,6 @@
   </div>
   {{ resolver('contacto', i.id, i.comentario, i.en_curso, sede=i.sede) }}
   <form method="post" action="{{ url_for('negocio.resolver', accion='quitar') }}">{{ ocultos('contacto', i.id) }}
-    <button class="boton texto chico" type="submit">{{ 'Quitar de la lista' if i.en_curso else 'Canceló: quitar de la lista' }}</button></form>
+    <button class="boton texto chico" type="submit">{{ 'Listo, quitar de la lista' if i.tipo == 'espera' else 'No va a venir: quitar de la lista' if i.tipo == 'sin_dia' else 'Quitar de la lista' if i.en_curso else 'Canceló: quitar de la lista' }}</button></form>
 </li>
 {% endmacro %}

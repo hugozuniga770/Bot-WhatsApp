@@ -248,3 +248,79 @@ def test_RF125_cancelar_desde_pendientes_cierra_el_pedido(hacer, almacen, activa
 def test_RF125_no_vuelve_a_una_direccion_ajena(hacer, almacen, ahora):
     t = pide_cita(almacen, ANA, "Ana", ahora)
     assert "Ana ya no sale" in hacer("quitar", contacto=t["id"], volver="https://malo.com/negocio/hoy")
+
+
+# ------------------------------------------------------------------ RF-126: «Pendientes» para llamar
+@pytest.mark.parametrize("texto, pide", [
+    ("¿Me puede llamar la doctora?", True), ("Llámeme por favor", True), ("Que me llame cuando pueda", True), ("Quisiera hablar con la doctora", True),
+    ("Prefiero una llamada", True), ("Me llamo Ana", False), ("Me llama la atención el láser", False), ("No me llamen, escríbanme", False),
+    ("¿Cuánto cuesta?", False), ("", False)])
+def test_RF126_reconoce_a_quien_pide_que_le_llamen(texto, pide):
+    assert P.pide_llamada(texto) is pide
+
+
+@pytest.mark.parametrize("texto, quiere", [("Quiero una cita", True), ("Me gustaría ir", True), ("¿Puedo ir?", True), ("quiero agendar", True),
+                                           ("No puedo ir", False), ("Quiero cancelar mi cita", False), ("¿Dónde queda?", False)])
+def test_RF126_reconoce_a_quien_quiere_venir(texto, quiere):
+    assert P.quiere_venir(texto) is quiere
+
+
+def ver(hacer, ruta="/negocio/pendientes"):
+    return hacer.web.get(ruta).get_data(as_text=True)
+
+
+def test_RF126_quien_pide_que_le_llamen_sigue_ahi_aunque_el_bot_le_conteste(hacer, almacen, servicios, activa, mensaje, ahora):  # noqa: F811
+    m = mensaje("¿Me puede llamar la doctora?")
+    servicios.atender(activa, m, ahora)
+    [i] = P.lista(almacen, activa, ahora + timedelta(days=2), ZONA)["escribir"]
+    assert (i["numero"], i["escrito"], i["desde"]) == (m.numero, False, ahora) and m.numero not in almacen.pausas_activas(1, ahora)
+    html = ver(hacer)
+    assert "Llámales ahora" in html and "Pidió que le llames. Dijo: «¿Me puede llamar la doctora?»" in html
+    assert html.index(f'"boton principal" href="tel:+{m.numero}"') < html.index(f"https://wa.me/{m.numero}")
+    hacer("agendar", contacto=i["id"], fecha="2026-11-10", hora="10:30", volver="/negocio/pendientes")
+    t = almacen.contacto(1, i["id"])
+    assert (t["llamar"], t["llamar_por"]) == (None, "") and P.lista(almacen, activa, ahora, ZONA)["escribir"] == []
+    assert citas_de(almacen, m.numero)[0]["estado"] == "confirmada"
+
+
+def test_RF126_quien_quiere_venir_y_no_dijo_dia(hacer, almacen, activa, ahora):
+    def escribe(numero, texto, hace=3, de="bot"):
+        almacen.anotar_contacto(1, numero, ahora, fecha=ahora - timedelta(hours=hace), de=de, lineas_despues=[("cliente", texto), (de, "Claro")])
+    escribe(ANA, "Hola, quiero una cita")
+    escribe(LUIS, "Quiero una cita", hace=0)                    # todavía conversa con el bot
+    escribe("59170000021", "¿Cuánto cuesta?")
+    escribe("59170000022", "Quiero una cita", de="negocio")     # ya le contestó ella
+    escribe("59170000023", "Quiero una cita")
+    cita_en(almacen, ahora, "59170000023", "Con Cita", 48)
+    [i] = P.sin_dia(almacen, activa, ahora, set())
+    assert i["numero"] == ANA and "quiero una cita" in i["motivo"]
+    html = ver(hacer)
+    assert "Quieren venir: falta acordar el día" in html and "no quedó en ningún día" in html
+    hacer("quitar", contacto=i["id"])
+    assert P.sin_dia(almacen, activa, ahora, set()) == []
+    almacen.anotar_contacto(1, ANA, ahora, fecha=ahora + timedelta(minutes=5), de="cliente", lineas_despues=[("cliente", "Gracias")])
+    assert P.sin_dia(almacen, activa, ahora + timedelta(hours=3), {LUIS}) == []
+
+
+def test_RF126_un_dia_puesto_por_el_bot_no_sale_en_hoy(hacer, almacen, activa, ahora):
+    t = pide_cita(almacen, ANA, "Ana Paz", ahora)
+    cita = A.cita_de_pedido(almacen, activa, ANA, {**PEDIDO, "preferencia": "cuando se pueda", "fecha": "", "hora": ""}, ahora, ZONA)
+    assert A.sin_dia(cita) and P.lista(almacen, activa, ahora, ZONA)["citas"] == []
+    assert "Ana Paz" not in ver(hacer, "/negocio/hoy") and "no dijo qué día" in ver(hacer)
+    hacer("agendar", contacto=t["id"], fecha=HOY, hora="23:00")
+    assert not A.sin_dia(almacen.cita(1, cita["id"])) and almacen.cita(1, cita["id"])["paciente_nombre"] in ver(hacer, "/negocio/hoy")
+
+
+def test_RF126_un_dia_dicho_sin_hora_si_sale_ese_dia(almacen, activa, ahora):
+    cita = A.cita_de_pedido(almacen, activa, ANA, {**PEDIDO, "preferencia": "el martes", "fecha": "2026-11-10", "hora": ""}, ahora, ZONA)
+    assert cita["avisos"]["hora_del_paciente"] is False and not A.sin_dia(cita)
+
+
+def test_RF126_la_marca_se_guarda_en_los_dos_almacenes(almacen_contrato, ahora):
+    al = almacen_contrato
+    eid = al.crear_empresa("Prueba", "prueba-llamar", ahora)["id"]
+    t = al.anotar_contacto(eid, ANA, ahora, fecha=ahora, de="cliente")
+    assert (t["llamar"], t["llamar_por"]) == (None, "")
+    al.actualizar_contacto(eid, t["id"], {"llamar": ahora, "llamar_por": "Pidió que le llames."})
+    t = al.contacto(eid, t["id"])
+    assert (t["llamar"], t["llamar_por"]) == (ahora, "Pidió que le llames.")
