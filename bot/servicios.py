@@ -514,6 +514,11 @@ class Servicios:
             self._almacen.agregar(eid, msg.numero, "assistant", " ".join(extra_notas), ahora)
             notas += extra_notas
 
+        escrito = " ".join(rafaga.get("textos") or [msg.texto or ""])
+        cerrado = ((self._almacen.contacto_por_numero(eid, msg.numero) or {}).get("cerrado") if rafaga.get("retomado") else None)
+        ya_resuelto = bool(cerrado and rafaga.get("ultimo") and cerrado >= datetime.fromisoformat(rafaga["ultimo"]))  # la dueña lo cerró mientras tanto
+        if (pide_humano or pendientes.pide_llamada(escrito)) and not ya_resuelto:
+            self._marcar_llamada(empresa, msg.numero, "Pidió que le llames" if pendientes.pide_llamada(escrito) else "El bot te pasó este chat", ahora, escrito)
         if pide_humano:
             horas = float(empresa.get("pausa_horas") or 12)
             self._pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, horas))
@@ -598,6 +603,7 @@ class Servicios:
             "el bot ya no le responde (para que vuelva a responder, borra ese chat en el panel)."), ahora)
         self._avisar_del_paciente(empresa, whatsapp, (AVISO_DUENO_PACIENTE_SIGUE if sigue else AVISO_DUENO_PACIENTE).format(
             cliente=reglas.etiqueta_contacto(msg.numero), minutos=retomar.minutos(empresa)), msg.numero, ahora)
+        self._marcar_llamada(empresa, msg.numero, "Dice que ya es tu paciente", ahora, " ".join((rafaga or {}).get("textos") or [msg.texto or ""]))
         self._notificar_paciente(empresa, tarjeta, msg.numero, "dice que ya es tu paciente")
         return PACIENTE
 
@@ -685,10 +691,24 @@ class Servicios:
         """Notificación del panel en los celulares del negocio (o del administrador, con `None`)."""
         return notificaciones.avisar(self._almacen, self._notificador, empresa["id"] if empresa else None, titulo, texto, enlace)
 
+    def _marcar_llamada(self, empresa: dict, numero: str, motivo: str, ahora: datetime, dicho: str = "") -> None:
+        """v3.43: queda en «Pendientes», con el motivo, hasta que la dueña lo resuelva. Si falla, la charla sigue igual."""
+        if agenda_negocio._es_numero_de_prueba(numero):
+            return
+        try:
+            tarjeta = self._almacen.anotar_contacto(empresa["id"], numero, ahora)
+            desde = tarjeta.get("llamar")
+            if not desde or ahora - desde > timedelta(hours=24):  # si insiste el mismo día, no se le recuerda dos veces a la dueña
+                desde = ahora
+            dicho = reglas.recortar(dicho, pendientes.LARGO_MOTIVO)
+            self._almacen.actualizar_contacto(empresa["id"], tarjeta["id"], {"llamar": desde, "llamar_por": f"{motivo}. Dijo: «{dicho}»" if dicho else f"{motivo}."})
+        except Exception:
+            log.exception("No se pudo dejar en Pendientes a %s", ocultar_numero(numero))
+
     def _notificar_paciente(self, empresa: dict, tarjeta: dict | None, numero: str, que: str) -> None:
         if pendientes.config(empresa)["activo"]:
             nombre = clientes.nombre_de(tarjeta or {}) or reglas.etiqueta_contacto(numero)
-            self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.")
+            self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.", pendientes.ENLACE_PENDIENTES)
 
     def _mandar_respaldo(self, empresa: dict, whatsapp, numero: str, tipo: str, params: list[str]) -> bool:
         """El último dato de la plantilla es el texto: si no entra en una, va en varias (la lista de la mañana puede ser larga)."""
@@ -726,7 +746,7 @@ class Servicios:
         cfg, largos = pendientes.config(empresa), {}
         hechos = pendientes.recordar(self._almacen, empresa, ahora, self._zona, largos)
         for titulo, texto in hechos:
-            self.notificar(empresa, titulo, texto)
+            self.notificar(empresa, titulo, texto, pendientes.enlace_de(titulo, reglas.dia_local(ahora, self._zona)))
             if cfg["whatsapp"]:
                 self._escribir_a_la_duena(empresa, largos.get(titulo) or f"🔔 {titulo}. {texto}", ahora)
         if citas := pendientes.sin_saber_si_vinieron(self._almacen, empresa, ahora, self._zona):
@@ -1152,7 +1172,7 @@ class Servicios:
                 notas=(f" Nota: {p['notas']}." if p["notas"] else "") + (f" {con[0].upper()}{con[1:]}." if con else "")) + ultima, numero, ahora)
             if pendientes.config(empresa)["activo"]:
                 atendidas = self._almacen.citas_por_telefono(eid, ahora).get(numero, {}).get("atendidas", 0)
-                self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas))
+                self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas), enlace=pendientes.ENLACE_PENDIENTES)
             notas.append(f"[Anotaste el pedido de cita: {texto}]")
             quien = empresa.get("dueno_nombre") or "la dueña"
             return {"ok": True, "registrado": True,
@@ -1364,7 +1384,8 @@ class Servicios:
             self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)
         self._almacen.registrar_evento(eid, "comprobante", f"Comprobante de {cita['paciente_nombre']} por revisar ({r['dia']} {r['hora']}).", ahora)
         if pendientes.config(empresa)["activo"]:
-            self.notificar(empresa, f"Comprobante de {cita['paciente_nombre']}", f"Revisa el pago de la cita del {r['dia']} a las {r['hora']}.")
+            self.notificar(empresa, f"Comprobante de {cita['paciente_nombre']}", f"Revisa el pago de la cita del {r['dia']} a las {r['hora']}.",
+                           pendientes.ENLACE_PENDIENTES)
         aviso = reglas.normalizar_numero(reservas.cobro(empresa)["aviso_numero"])
         if aviso and aviso != msg.numero:
             envio = whatsapp.enviar_texto(aviso, AVISO_COMPROBANTE.format(
@@ -1529,6 +1550,8 @@ class Servicios:
                 aviso = f"📅 {paciente['nombre']} (...{msg.numero[-4:]}) {que} su cita del {r['dia']} a las {r['hora']}."
                 self._almacen.registrar_evento(eid, "pedido", aviso, ahora)
                 self._avisar_del_paciente(empresa, whatsapp, aviso, msg.numero, ahora)
+            if clave in ("reprogramar", "ayuda"):
+                self._marcar_llamada(empresa, msg.numero, "Quiere cambiar su cita" if clave == "reprogramar" else "Pidió ayuda con su cita", ahora)
             if clave == "ayuda":
                 self._pausar(eid, msg.numero, reglas.fin_de_pausa(ahora, float(empresa.get("pausa_horas") or 12)))
         texto = avisos.RESPUESTAS[clave].format(nombre=nombre)
@@ -1698,6 +1721,7 @@ class Servicios:
                 self.olvidar_pendiente(eid, numero, ahora)
                 self._almacen.registrar_evento(eid, "derivado", f"{reglas.etiqueta_contacto(numero)} quedó sin respuesta y ya pasaron 24 horas: "
                                                "escríbele tú desde el celular.", ahora)
+                self._marcar_llamada(empresa, numero, "Quedó sin respuesta", ahora, " ".join(espera.get("textos") or []))
                 return VIEJO
             msg = MensajeEntrante(**espera["msg"])
             for m in (MensajeEntrante(**m) for m in espera["sin_anotar"]):
@@ -1727,6 +1751,7 @@ class Servicios:
             if resultado == ERROR:
                 self._almacen.registrar_evento(eid, "derivado", f"No se pudo contestar a {reglas.etiqueta_contacto(numero)}: "
                                                "escríbele tú desde el celular.", ahora)
+                self._marcar_llamada(empresa, numero, "El bot no pudo contestarle", ahora, " ".join(espera.get("textos") or []))
             if resultado in (RESPONDIDO, RAPIDA):
                 if self._puede_seguir(empresa, r, numero):
                     self._almacen.pausar(eid, numero, ahora)

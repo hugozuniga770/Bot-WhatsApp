@@ -251,6 +251,8 @@ def estado_avisos(cita: dict) -> dict:
     propio = {"hora_del_paciente": bool(avisos.get("hora_del_paciente"))}  # v3.17: se conserva aunque se mueva
     if avisos.get("con"):
         propio["con"] = avisos["con"]  # v3.32: el teléfono de quien la trae
+    if avisos.get("dia_inventado"):
+        propio["dia_inventado"] = avisos["dia_inventado"]  # v3.43: el paciente no dijo qué día y lo puso el bot
     if avisos.get("encuesta"):
         propio["encuesta"] = True  # v3.41: la dueña dijo que vino y falta mandarle la encuesta
     if avisos.get("pago"):

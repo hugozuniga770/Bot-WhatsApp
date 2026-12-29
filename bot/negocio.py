@@ -12,6 +12,7 @@ from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, r
                    url_for)
 
 from . import agenda as A
+from . import avisos as V
 from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
@@ -192,33 +193,65 @@ def _solo_si_activo() -> None:
         abort(404)
 
 
+def _para_resolver(citas: list[dict], volver: str) -> dict:
+    """Lo que usan los botones de cada paciente (plantilla `_resolver.html`)."""
+    c = ctx()
+    comentarios = {t: (c.almacen.contacto_por_numero(g.empresa["id"], t) or {}).get("notas") or ""
+                   for t in {x["paciente_telefono"] for x in citas if x.get("paciente_telefono")}}
+    return {"comentarios": comentarios, "sedes": A.sedes(g.empresa), "encuesta": P.config(g.empresa)["automatico"], "hoy": _hoy(),
+            "ahora": c.ahora(), "vivas": P.VIVAS, "avisa": V.config(g.empresa)["activo"], "volver": volver,
+            "sin_dia": A.sin_dia}
+
+
+def _pendientes() -> dict:
+    """Quién espera respuesta, qué falta confirmar o cobrar, y quién quedó solo como «Ya le confirmé»."""
+    c = ctx()
+    p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
+    if g.sin_dinero:
+        p["pagos"] = []
+    sin_escribir, sin_cerrar = [i for i in p["escribir"] if not i["escrito"]], P.sin_cerrar(c.almacen, g.empresa, c.ahora())
+    ya_estan = {i["numero"] for i in p["escribir"] + sin_cerrar} | {x.get("paciente_telefono") for x in p["confirmar"]}
+    return {"p": p, "llamar": [i for i in sin_escribir if i["tipo"] == "espera"],
+            "por_venir": [i for i in sin_escribir if i["tipo"] == "pedido"] + P.sin_dia(c.almacen, g.empresa, c.ahora(), ya_estan),
+            "escritos": [i for i in p["escribir"] if i["escrito"]], "sin_cerrar": sin_cerrar}
+
+
 @negocio.get("/hoy")
 @requiere_usuario
 def hoy():
+    """v3.42: solo quienes vienen ese día (hoy, o el que se elija con las flechas). Lo demás está en «Pendientes»."""
     _solo_si_activo()
-    c = ctx()
-    p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
-    eid = g.empresa["id"]
-    abiertas = c.almacen.solicitudes(eid, None, S.ABIERTAS)
-    sin_cerrar = P.sin_cerrar(c.almacen, g.empresa, c.ahora())
+    c, eid = ctx(), g.empresa["id"]
+    dia = _fecha(request.args.get("d", ""), _hoy())
+    desde, hasta = reglas.rango_del_dia(dia, _zona())
+    citas = [x for x in c.almacen.citas(eid, desde, hasta) if reglas.dia_local(x["inicio"], _zona()) == dia and not A.sin_dia(x)]
+    x = _pendientes()
+    return render_template("negocio/hoy.html", dia=dia, citas=citas, anterior=dia - timedelta(days=1), siguiente=dia + timedelta(days=1),
+                           pendientes=len(x["llamar"]) + len(x["por_venir"]) + len(x["escritos"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"]),
+                           abiertas=len(c.almacen.solicitudes(eid, None, S.ABIERTAS)), con_solicitudes="solicitudes" in W.visibles(g.empresa),
+                           clave_push=c.notificador.clave_publica,
+                           **_para_resolver(citas, url_for(".hoy", d=dia.isoformat()) if dia != _hoy() else url_for(".hoy")))
+
+
+@negocio.get("/pendientes")
+@requiere_usuario
+def pendientes():
+    """v3.42: los que esperan una respuesta, vengan o no hoy."""
+    _solo_si_activo()
+    c, x = ctx(), _pendientes()
     en_curso: dict = {}  # la cita que ya tiene cada persona de la lista: «Ya la agendé» la mueve
-    for x in c.almacen.citas(eid, c.ahora() - timedelta(days=1), c.ahora() + timedelta(days=60)):
-        en_curso.setdefault(x.get("paciente_telefono"), []).append(x)
-    for i in p["escribir"]:
+    for cita in c.almacen.citas(g.empresa["id"], c.ahora() - timedelta(days=1), c.ahora() + timedelta(days=60)):
+        en_curso.setdefault(cita.get("paciente_telefono"), []).append(cita)
+    for i in x["llamar"] + x["por_venir"] + x["escritos"]:
         i["sede"] = A.leer_pedido_guardado(i["pedido"], A.sedes(g.empresa))["sede"]
         i["en_curso"] = i["cita"] or A.cita_en_curso(en_curso.get(i["numero"], []), c.ahora())
-    comentarios = {x["paciente_telefono"]: (c.almacen.contacto_por_numero(eid, x["paciente_telefono"]) or {}).get("notas") or ""
-                   for x in [*p["confirmar"], *p["citas"]] if x.get("paciente_telefono")}
-    return render_template("negocio/hoy.html", p=p, dia=_hoy(), sin_escribir=[i for i in p["escribir"] if not i["escrito"]],
-                           escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas), con_solicitudes="solicitudes" in W.visibles(g.empresa),
-                           sin_cerrar=sin_cerrar, comentarios=comentarios, sedes=A.sedes(g.empresa), encuesta=P.config(g.empresa)["automatico"],
-                           clave_push=c.notificador.clave_publica)
+    return render_template("negocio/pendientes.html", **x, **_para_resolver(x["p"]["confirmar"], url_for(".pendientes")))
 
 
 @negocio.post("/hoy/<accion>")
 @requiere_usuario
 def resolver(accion):
-    """v3.41: lo que la dueña resuelve desde «Hoy»: «Ya la agendé», «Ya vino», un comentario, o quitarlo de la lista."""
+    """v3.41: lo que la dueña resuelve desde «Hoy»: «Ya la agendé», «Ya vino», «Canceló», «No vino», un comentario, o quitarlo de la lista."""
     _solo_si_activo()
     c = ctx()
     eid, ahora, form = g.empresa["id"], c.ahora(), request.form
@@ -226,12 +259,13 @@ def resolver(accion):
     numero = (cita or {}).get("paciente_telefono") or ""
     tarjeta = _contacto_o_404(int(form["contacto"])) if form.get("contacto", "").isdigit() else \
         c.almacen.contacto_por_numero(eid, numero) if numero else None
-    if not cita and not tarjeta:
+    if not cita and not tarjeta or cita and tarjeta and tarjeta["numero"] != numero:
         abort(404)
     nombre = cita["paciente_nombre"] if cita else K.nombre_de(tarjeta) or telefono(tarjeta["numero"])
     if not cita and accion in ("agendar", "vino") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
         cita = A.cita_en_curso(c.almacen.citas_de_paciente(eid, paciente["id"]), ahora)
-    volver = redirect(url_for(".hoy"))
+    destino = form.get("volver") or ""
+    volver = redirect(destino if destino.split("?")[0] in (url_for(".hoy"), url_for(".pendientes")) else url_for(".hoy"))
     if accion == "comentario":
         if not tarjeta and not numero:
             abort(404)
@@ -242,6 +276,17 @@ def resolver(accion):
     elif accion == "quitar":
         A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
         flash(f"{nombre} ya no sale en la lista.", "ok")
+    elif accion in ("cancelo", "falto"):
+        if not cita:
+            abort(404)
+        if cita["estado"] not in P.VIVAS:
+            flash(f"La cita de {nombre} ya estaba como «{reglas.ESTADOS_CITA[cita['estado']]}».", "error")
+        elif accion == "falto" and cita["inicio"] > ahora:
+            flash(f"La cita de {nombre} todavía no llegó. Si no va a venir, usa «Canceló».", "error")
+        else:
+            A.cambiar_estado(c.almacen, eid, cita, "cancelada" if accion == "cancelo" else "no_asistio", form, ahora)
+            A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
+            flash(f"Anotado: {nombre} {'canceló' if accion == 'cancelo' else 'no vino a'} su cita del {R.texto_dia(cita['inicio'], _zona())}.", "ok")
     elif accion in ("agendar", "vino"):
         hacer = A.agendar_desde_hoy if accion == "agendar" else A.vino_desde_hoy
         nueva, errores = hacer(c.almacen, g.empresa, tarjeta, cita, nombre, form, ahora, _zona())
@@ -560,7 +605,7 @@ def pedido_listo(cid):
     A.cerrar_pendiente(ctx().almacen, g.empresa["id"], actual, ctx().ahora())
     flash(f"Pedido de {K.nombre_de(actual) or telefono(actual['numero'])} marcado como atendido.", "ok")
     destino = request.form.get("volver") or ""
-    return redirect(destino if destino.startswith(("/negocio/clientes", "/negocio/hoy")) else url_for(".clientes", etapa="pedidos"))
+    return redirect(destino if destino.startswith(("/negocio/clientes", "/negocio/hoy", "/negocio/pendientes")) else url_for(".clientes", etapa="pedidos"))
 
 
 @negocio.post("/clientes/<int:cid>/etapa")
@@ -682,8 +727,6 @@ def enlaces_whatsapp():
     if not g.get("empresa") or not request.path.startswith("/negocio"):
         return {}
     from urllib.parse import quote
-
-    from . import avisos as V
 
     def escribirle(cita: dict) -> str:
         numero = "".join(ch for ch in str(cita.get("paciente_telefono") or "") if ch.isdigit())

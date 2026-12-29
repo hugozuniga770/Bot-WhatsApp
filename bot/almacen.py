@@ -182,6 +182,9 @@ ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido TEXT NOT NULL DEFAULT '';
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido_fecha TIMESTAMPTZ;
 -- v3.41: cuándo la dueña cerró ese pendiente en «Hoy»
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS cerrado TIMESTAMPTZ;
+-- v3.43: desde cuándo espera que la dueña le llame o le escriba, y por qué (se borra cuando ella lo resuelve)
+ALTER TABLE contactos ADD COLUMN IF NOT EXISTS llamar TIMESTAMPTZ;
+ALTER TABLE contactos ADD COLUMN IF NOT EXISTS llamar_por TEXT NOT NULL DEFAULT '';
 -- v3.8.5: lo que costó cada día en USD, calculado con el precio del modelo de cada llamada
 ALTER TABLE uso ADD COLUMN IF NOT EXISTS costo NUMERIC(14, 6) NOT NULL DEFAULT 0;
 -- v3.26: lo que cada negocio le pide a quien administra el bot
@@ -243,9 +246,9 @@ EDITABLES_PACIENTE = ("nombre", "telefono", "sin_recordatorios")
 CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nombre_perfil", "en_agenda", "etapa",
                    "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto", "primer_contacto",
                    "ultimo_contacto", "ultimo_de", "mensajes", "por_clasificar", "clasificado", "creado",
-                   "pedido", "pedido_fecha", "cerrado")
+                   "pedido", "pedido_fecha", "cerrado", "llamar", "llamar_por")
 EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto",
-                      "por_clasificar", "clasificado", "pedido", "pedido_fecha", "cerrado")
+                      "por_clasificar", "clasificado", "pedido", "pedido_fecha", "cerrado", "llamar", "llamar_por")
 CAMPOS_SOLICITUD = ("id", "empresa_id", "autor", "texto", "urgente", "origen", "estado", "respuesta", "creada", "actualizada")
 CAMPOS_SUSCRIPCION = ("id", "empresa_id", "usuario_id", "endpoint", "datos", "creada")
 CAMPOS_SEGUIMIENTO = ("id", "empresa_id", "paciente_id", "cita_id", "paso", "asistio", "nota", "comentario", "motivo", "alerta",
@@ -696,7 +699,7 @@ class AlmacenMemoria:
             c.update(id=id_, empresa_id=empresa_id, numero=numero, nombre="", nombre_agenda="", nombre_perfil="",
                      en_agenda=False, etapa="potencial", etapa_manual=False, interes="", notas="", resumen="",
                      sugerencia="", extracto=[], ultimo_de="", mensajes=0, por_clasificar=False, creado=ahora,
-                     pedido="", pedido_fecha=None)
+                     pedido="", pedido_fecha=None, llamar_por="")
             self._contactos[id_] = c
         return c
 

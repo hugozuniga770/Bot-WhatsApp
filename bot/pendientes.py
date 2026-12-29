@@ -10,9 +10,10 @@ Nunca se nombra el motivo de la consulta: el aviso se ve con el celular bloquead
 """
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+import re
+from datetime import date, datetime, time, timedelta
 
-from . import avisos, clientes, reglas, reservas
+from . import agenda, avisos, clientes, reglas, reservas
 from .formato import telefono
 
 CONFIG_POR_DEFECTO = {
@@ -26,6 +27,9 @@ CONFIG_POR_DEFECTO = {
 }
 DIAS_PEDIDO = 7          # en la pantalla; los más viejos siguen en Clientes → Pidieron cita
 DIAS_SIN_RESPUESTA = 3
+LARGO_MOTIVO = 160
+ESPERA_CHARLA = timedelta(hours=1)  # v3.43: antes, la persona todavía puede estar eligiendo el día con el bot
+MAXIMO_CONTACTOS = 1000
 DIAS_SIN_CERRAR = 14     # v3.41: hasta cuándo se pregunta qué pasó con quien solo quedó «Ya le confirmé»
 VIGENCIA_RECORDATORIO = timedelta(hours=24)  # más viejo que esto, no se recuerda uno por uno: va en el resumen
 HORARIO = (time(8, 0), time(21, 0))
@@ -36,6 +40,29 @@ MAXIMO_NOMBRES = 4
 MAXIMO_CITAS = 8
 VIVAS = ("por_confirmar", "pendiente_pago", "por_revisar", "confirmada")
 ENLACE = "/negocio/hoy"
+ENLACE_PENDIENTES = "/negocio/pendientes"  # v3.42: los que esperan respuesta ya no salen en «Hoy»
+
+
+_PIDE_LLAMADA = re.compile(
+    r"\bllam(?:ame|eme|enme|arme|enos|arnos)\b|\b(?:me|nos) (?:\w+ ){0,3}?llam(?:a|as|e|en|ar|aria|arian)\b(?! (?:mucho )?la atencion)"
+    r"|\b(?:una|recibir) llamad(?:a|ita)\b"
+    r"|\bhablar (?:\w+ ){0,3}?con (?:la |el |una |un )?(?:dra|dr|doctora|doctor|licenciada|persona|alguien|duena|encargada)\b")
+_NO_QUIERE_LLAMADA = re.compile(r"\bno (?:me|nos) (?:\w+ ){0,2}?llam|\bno (?:quiero|necesito) (?:\w+ ){0,3}?(?:llam|hablar)")
+_QUIERE_VENIR = re.compile(
+    r"\b(?:agendar(?:me)?|reservar|(?:sacar|pedir|quiero|quisiera|necesito|hacer) (?:una |mi )?(?:cita|reserva)"
+    r"|(?:quiero|quisiera|gustaria|puedo|podria|deseo) (?:ir|asistir|pasar)|(?:voy|vamos) a ir)\b")
+_NO_QUIERE_VENIR = re.compile(r"\b(?:no|ya no) (?:\w+ ){0,2}?(?:quiero|quisiera|puedo|podria|voy|vamos|deseo)\b|\bcancelar\b")
+
+
+def pide_llamada(texto: str) -> bool:
+    """v3.43: pide que le llamen o hablar con la doctora."""
+    t = reglas._plano(texto)
+    return bool(_PIDE_LLAMADA.search(t)) and not _NO_QUIERE_LLAMADA.search(t)
+
+
+def quiere_venir(texto: str) -> bool:
+    t = reglas._plano(texto)
+    return bool(_QUIERE_VENIR.search(t)) and not _NO_QUIERE_VENIR.search(t)
 
 
 def config(empresa: dict) -> dict:
@@ -71,7 +98,27 @@ def _ignorado(tarjeta: dict, ignorados) -> bool:
 
 def _base(t: dict) -> dict:
     return {"id": t["id"], "numero": t["numero"], "nombre": _nombre(t), "es_telefono": reglas.canal_de(t["numero"]) == "whatsapp",
-            "comentario": t.get("notas") or ""}
+            "comentario": t.get("notas") or "", "motivo": t.get("llamar_por") or ""}
+
+
+def sin_dia(almacen, empresa: dict, ahora: datetime, ya_estan) -> list[dict]:
+    """v3.43: los que escribieron que quieren venir, dejaron de contestar y no hay ni pedido ni cita. `ya_estan`: números de las otras listas."""
+    eid, desde = empresa["id"], ahora - timedelta(days=DIAS_PEDIDO)
+    con_cita = {c.get("paciente_telefono") for c in almacen.citas(eid, desde, ahora + timedelta(days=60)) if c["estado"] != "cancelada"}
+    ignorados = reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
+    salida = []
+    for t in almacen.contactos(eid, limite=MAXIMO_CONTACTOS):
+        ultimo = t.get("ultimo_contacto")
+        if not ultimo or not desde <= ultimo <= ahora - ESPERA_CHARLA or t["numero"] in ya_estan or t["numero"] in con_cita \
+                or _ignorado(t, ignorados) or t.get("etapa") == "no_interesado" or _ya_le_escribio(t):
+            continue
+        dichas = [texto for de, texto in t.get("extracto") or [] if de == "cliente"]
+        if t.get("cerrado"):  # ya se resolvió: solo vuelve si lo pide de nuevo
+            dichas = [] if _cerrado(t) else dichas[-1:]
+        if dicho := next((x for x in reversed(dichas) if quiere_venir(x)), ""):
+            salida.append({**_base(t), "tipo": "sin_dia", "desde": ultimo, "escrito": False, "pedido": "", "cita": None,
+                           "motivo": f"Dijo: «{reglas.recortar(dicho, LARGO_MOTIVO)}»"})
+    return sorted(salida, key=lambda i: i["desde"], reverse=True)
 
 
 def sin_cerrar(almacen, empresa: dict, ahora: datetime) -> list[dict]:
@@ -82,7 +129,7 @@ def sin_cerrar(almacen, empresa: dict, ahora: datetime) -> list[dict]:
                 if c["estado"] != "por_confirmar" or c["fin"] > ahora}
     ignorados = reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
     return sorted(({**_base(t), "tipo": "cerrado", "desde": t["pedido_fecha"], "escrito": True, "pedido": "", "cita": None}
-                   for t in almacen.contactos(eid) if not t.get("pedido") and not t.get("cerrado") and t.get("pedido_fecha")
+                   for t in almacen.contactos(eid, limite=MAXIMO_CONTACTOS) if not t.get("pedido") and not t.get("cerrado") and t.get("pedido_fecha")
                    and t["pedido_fecha"] >= desde and t["numero"] not in con_cita and not _ignorado(t, ignorados)),
                   key=lambda i: i["desde"], reverse=True)
 
@@ -102,7 +149,7 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
     por_confirmar = [c for c in citas if c["estado"] == "por_confirmar" and c["fin"] > ahora]
 
     escribir, quitados = [], {}
-    for t in almacen.contactos(eid):
+    for t in almacen.contactos(eid, limite=MAXIMO_CONTACTOS):
         if _cerrado(t):
             quitados[t["numero"]] = t["cerrado"]
         if _ignorado(t, ignorados):
@@ -112,6 +159,9 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
             cita = next((c for c in por_confirmar if c.get("paciente_telefono") == t["numero"]), None)
             escribir.append({**base, "tipo": "pedido", "desde": t["pedido_fecha"], "escrito": _ya_le_escribio(t),
                              "pedido": t["pedido"], "cita": cita})
+        elif t.get("llamar") and ahora - t["llamar"] <= timedelta(days=DIAS_PEDIDO):
+            # v3.43: sigue aquí hasta que ella lo resuelva, aunque el bot haya seguido la charla
+            escribir.append({**base, "tipo": "espera", "desde": t["llamar"], "escrito": _ya_le_escribio(t), "pedido": "", "cita": None})
         elif t["numero"] in pausas and not _cerrado(t) and t["ultimo_de"] in ("bot", "cliente") and t.get("ultimo_contacto") \
                 and ahora - t["ultimo_contacto"] <= timedelta(days=DIAS_SIN_RESPUESTA):
             # El bot le pasó el chat (y se calló), o ella respondió y el paciente volvió a escribir
@@ -124,7 +174,7 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
         "confirmar": [c for c in por_confirmar if c["id"] not in con_pedido  # v3.41: ni las que quitó de la lista
                       and not (c.get("paciente_telefono") in quitados and c["actualizada"] <= quitados[c["paciente_telefono"]])],
         "pagos": pagos,
-        "citas": [c for c in citas if reglas.dia_local(c["inicio"], zona) == hoy and c["estado"] in VIVAS],
+        "citas": [c for c in citas if reglas.dia_local(c["inicio"], zona) == hoy and c["estado"] in VIVAS and not agenda.sin_dia(c)],
     }
 
 
@@ -156,6 +206,13 @@ def texto_sin_escribir(items: list[dict], ahora: datetime) -> tuple[str, str]:
         que = "pidió una cita" if i["tipo"] == "pedido" else "pidió hablar contigo"
         return f"{i['nombre']} espera tu respuesta", f"{que[:1].upper()}{que[1:]} {reglas.hace(i['desde'], ahora)}. Escríbele o llama lo antes posible."
     return f"{len(items)} pacientes esperan tu respuesta", f"Escríbeles o llama lo antes posible: {_juntar([i['nombre'] for i in items])}."
+
+
+def enlace_de(titulo: str, hoy: date) -> str:
+    """A dónde lleva la notificación de un recordatorio."""
+    if titulo.startswith("Mañana tienes"):
+        return f"{ENLACE}?d={hoy + timedelta(days=1)}"
+    return ENLACE_PENDIENTES if titulo.endswith("tu respuesta") or titulo == "Pendientes de hoy" else ENLACE
 
 
 def texto_del_dia(citas: list[dict], esperan: list[dict], zona: str) -> tuple[str, str] | None:
