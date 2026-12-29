@@ -688,7 +688,7 @@ class Servicios:
     def _notificar_paciente(self, empresa: dict, tarjeta: dict | None, numero: str, que: str) -> None:
         if pendientes.config(empresa)["activo"]:
             nombre = clientes.nombre_de(tarjeta or {}) or reglas.etiqueta_contacto(numero)
-            self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.")
+            self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.", pendientes.ENLACE_PENDIENTES)
 
     def _mandar_respaldo(self, empresa: dict, whatsapp, numero: str, tipo: str, params: list[str]) -> bool:
         """El último dato de la plantilla es el texto: si no entra en una, va en varias (la lista de la mañana puede ser larga)."""
@@ -726,7 +726,7 @@ class Servicios:
         cfg, largos = pendientes.config(empresa), {}
         hechos = pendientes.recordar(self._almacen, empresa, ahora, self._zona, largos)
         for titulo, texto in hechos:
-            self.notificar(empresa, titulo, texto)
+            self.notificar(empresa, titulo, texto, pendientes.enlace_de(titulo))
             if cfg["whatsapp"]:
                 self._escribir_a_la_duena(empresa, largos.get(titulo) or f"🔔 {titulo}. {texto}", ahora)
         if citas := pendientes.sin_saber_si_vinieron(self._almacen, empresa, ahora, self._zona):
@@ -1152,7 +1152,7 @@ class Servicios:
                 notas=(f" Nota: {p['notas']}." if p["notas"] else "") + (f" {con[0].upper()}{con[1:]}." if con else "")) + ultima, numero, ahora)
             if pendientes.config(empresa)["activo"]:
                 atendidas = self._almacen.citas_por_telefono(eid, ahora).get(numero, {}).get("atendidas", 0)
-                self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas))
+                self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas), enlace=pendientes.ENLACE_PENDIENTES)
             notas.append(f"[Anotaste el pedido de cita: {texto}]")
             quien = empresa.get("dueno_nombre") or "la dueña"
             return {"ok": True, "registrado": True,
@@ -1364,7 +1364,8 @@ class Servicios:
             self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)
         self._almacen.registrar_evento(eid, "comprobante", f"Comprobante de {cita['paciente_nombre']} por revisar ({r['dia']} {r['hora']}).", ahora)
         if pendientes.config(empresa)["activo"]:
-            self.notificar(empresa, f"Comprobante de {cita['paciente_nombre']}", f"Revisa el pago de la cita del {r['dia']} a las {r['hora']}.")
+            self.notificar(empresa, f"Comprobante de {cita['paciente_nombre']}", f"Revisa el pago de la cita del {r['dia']} a las {r['hora']}.",
+                           pendientes.ENLACE_PENDIENTES)
         aviso = reglas.normalizar_numero(reservas.cobro(empresa)["aviso_numero"])
         if aviso and aviso != msg.numero:
             envio = whatsapp.enviar_texto(aviso, AVISO_COMPROBANTE.format(

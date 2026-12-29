@@ -44,7 +44,7 @@ def citas_de(almacen, telefono):
 
 def test_RF124_el_comentario_queda_en_la_tarjeta_y_no_cierra_el_pendiente(hacer, almacen, activa, ahora):
     t = pide_cita(almacen, ANA, "Ana", ahora)
-    html = hacer("comentario", contacto=t["id"], comentario="Viaja, <b>vuelve</b> en enero")
+    html = hacer("comentario", contacto=t["id"], comentario="Viaja, <b>vuelve</b> en enero", volver="/negocio/pendientes")
     assert "Viaja, &lt;b&gt;vuelve&lt;/b&gt; en enero</p>" in html
     assert almacen.contacto(1, t["id"])["notas"].startswith("Viaja") and len(P.lista(almacen, activa, ahora, ZONA)["escribir"]) == 1
     hacer("comentario", contacto=t["id"], comentario="")
@@ -131,7 +131,7 @@ def test_RF124_los_que_quedaron_como_ya_le_confirme_se_pueden_resolver(hacer, al
     almacen.actualizar_contacto(1, t["id"], {"pedido": ""})  # como lo dejaba el botón de antes
     pide_cita(almacen, LUIS, "Luis", ahora)
     assert [i["nombre"] for i in P.sin_cerrar(almacen, activa, ahora)] == ["Ana"]
-    assert "¿qué pasó?" in hacer.web.get("/negocio/hoy").get_data(as_text=True)
+    assert "¿qué pasó?" in hacer.web.get("/negocio/pendientes").get_data(as_text=True)
     hacer("quitar", contacto=t["id"])
     assert P.sin_cerrar(almacen, activa, ahora) == []
 
@@ -198,3 +198,53 @@ def test_RF124_al_quitarlo_su_cita_por_confirmar_tampoco_sale(hacer, almacen, ac
     hacer("quitar", contacto=t["id"])
     p = P.lista(almacen, activa, ahora, ZONA)
     assert p["escribir"] == [] and p["confirmar"] == []
+
+
+# ------------------------------------------------------------------ v3.42: «Hoy» solo con quienes vienen, «Canceló» y «No vino» (BOT-RF-125)
+def cita_en(almacen, ahora, telefono, nombre, horas, estado="confirmada"):
+    p = almacen.paciente_por_telefono(1, telefono) or almacen.crear_paciente(1, nombre, telefono, ahora)
+    inicio = ahora + timedelta(hours=horas)
+    return almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": inicio, "fin": inicio + timedelta(hours=1), "estado": estado}, ahora)
+
+
+def test_RF125_hoy_muestra_solo_a_quienes_vienen_ese_dia(hacer, almacen, ahora):
+    cita_en(almacen, ahora, ANA, "Ana Hoy", 1)
+    cita_en(almacen, ahora, LUIS, "Luis Luego", 48)
+    pide_cita(almacen, "59170000013", "Eva Espera", ahora)
+    ver = lambda ruta: hacer.web.get(ruta).get_data(as_text=True)  # noqa: E731
+    html = ver("/negocio/hoy")
+    assert "Ana Hoy" in html and "Luis Luego" not in html and "Eva Espera" not in html and 'aria-label="1 por resolver"' in html
+    html = ver("/negocio/hoy?d=2026-11-09")
+    assert "Luis Luego" in html and "Ana Hoy" not in html and "Ya vino" not in html and "Canceló" in html
+    html = ver("/negocio/pendientes")
+    assert "Eva Espera" in html and "Ana Hoy" not in html
+
+
+def test_RF125_cancelo_libera_el_horario_y_le_avisa(hacer, almacen, servicios, activa, ahora):  # noqa: F811
+    c = cita_en(almacen, ahora, ANA, "Ana", 48)
+    almacen.agregar(1, ANA, "user", "hola", ahora)
+    html = hacer("cancelo", cita=c["id"], volver="/negocio/hoy?d=2026-11-09")
+    assert "canceló su cita" in html and "Cancelada</span>" in html and "Cambiar su cita" not in html
+    assert almacen.cita(1, c["id"])["estado"] == "cancelada"
+    assert [x[1] for x in servicios.enviar_avisos(activa, ahora)] == ["cancelada"]
+    assert "ya estaba como" in hacer("falto", cita=c["id"])
+
+
+def test_RF125_no_vino_solo_si_la_hora_ya_paso(hacer, almacen, ahora):
+    luego, antes = cita_en(almacen, ahora, ANA, "Ana", 2), cita_en(almacen, ahora, LUIS, "Luis", -2)
+    assert "todavía no llegó" in hacer("falto", cita=luego["id"]) and almacen.cita(1, luego["id"])["estado"] == "confirmada"
+    assert "no vino a su cita" in hacer("falto", cita=antes["id"]) and almacen.cita(1, antes["id"])["estado"] == "no_asistio"
+
+
+def test_RF125_cancelar_desde_pendientes_cierra_el_pedido(hacer, almacen, activa, ahora):
+    t = pide_cita(almacen, ANA, "Ana Paz", ahora)
+    A.cita_de_pedido(almacen, activa, ANA, PEDIDO, ahora, ZONA)
+    assert "<h1>Pendientes</h1>" in hacer("cancelo", contacto=t["id"], volver="/negocio/pendientes")
+    p = P.lista(almacen, activa, ahora, ZONA)
+    assert p["escribir"] == p["confirmar"] == [] and citas_de(almacen, ANA)[0]["estado"] == "cancelada"
+    assert hacer("cancelo", contacto=t["id"]) == 404  # ya no hay ninguna cita
+
+
+def test_RF125_no_vuelve_a_una_direccion_ajena(hacer, almacen, ahora):
+    t = pide_cita(almacen, ANA, "Ana", ahora)
+    assert "Ana ya no sale" in hacer("quitar", contacto=t["id"], volver="https://malo.com/negocio/hoy")

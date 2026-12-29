@@ -363,3 +363,6 @@ img.comprobante.qr { max-width: 220px; }
 .resolver form .boton { margin-top: .8rem; }
 .citas-hoy li.cita { flex-direction: column; padding-bottom: .7rem; }
 .citas-hoy .resolver { margin-top: .2rem; }
+.citas-hoy .acciones { margin: .2rem 0 .3rem; }
+.agenda.citas-hoy .acciones a { display: inline-flex; min-height: 46px; padding: .55rem 1.1rem; border: 1.5px solid var(--tinta); }
+.agenda.citas-hoy .acciones a.principal { border-color: var(--tajibo); color: #fff; background: var(--tajibo); }

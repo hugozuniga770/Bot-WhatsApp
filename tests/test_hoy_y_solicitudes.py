@@ -141,7 +141,7 @@ def test_RF90_la_pantalla_muestra_el_pedido_con_su_cita_una_sola_vez(app, almace
     A.cita_de_pedido(almacen, activa, LUIS, {**PEDIDO, "nombre": "Luis"}, ahora, ZONA)
     web, _, destino = entrar(app, almacen, activa, ahora)
     assert destino == "/negocio/hoy"
-    html = web.get("/negocio/hoy").get_data(as_text=True)
+    html = web.get("/negocio/pendientes").get_data(as_text=True)
     assert html.count("Ana Paz</strong>") == 1 and "a las 18:30" in html and f'href="tel:+{ANA}"' in html
     assert "Citas por confirmar" in html and "Luis</strong>" in html
 
@@ -168,7 +168,7 @@ def test_RF91_paciente_nuevo_avisa_al_momento_sin_decir_el_motivo(almacen, servi
     asistente.herramientas_a_usar = [("pedir_cita", PEDIDO)]
     servicios.atender(activa, mensaje("quiero una cita"), ahora)
     [(_, titulo, texto, enlace)] = notificador.enviadas
-    assert titulo == "Paciente nuevo: Ana Paz" and "mañana a las 18:30" in texto and enlace == "/negocio/hoy"
+    assert titulo == "Paciente nuevo: Ana Paz" and "mañana a las 18:30" in texto and enlace == "/negocio/pendientes"
     assert "incontinencia" not in titulo + texto
 
 

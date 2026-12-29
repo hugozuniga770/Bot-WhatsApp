@@ -4,7 +4,7 @@ Una pestaña escondida tampoco se abre con su dirección (la ficha de una cita s
 """
 # clave: (nombre en el menú, endpoints de la pestaña, endpoints que se bloquean si está escondida)
 VISTAS = {
-    "hoy": ("Hoy", ("hoy", "resolver")),
+    "hoy": ("Hoy", ("hoy", "pendientes", "resolver")),
     "semana": ("Agenda", ("semana", "dia")),
     "mes": ("Mes", ("mes",)),
     "clientes": ("Clientes", ("clientes", "cliente", "reactivar_bot", "etapa_cliente", "clasificar_cliente", "borrar_cliente")),

@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.41
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.42
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 28/12/2026 (noche): con la **v3.42**, «Hoy» muestra solo a quienes vienen ese día, con flechas para ver los siguientes; quienes esperan respuesta están en «Pendientes», y cada cita se puede marcar «Canceló» o «No vino» (BOT-RF-125, C-74).
 - Estado al 28/12/2026 (noche): la **v3.41** deja resolver cada paciente desde «Hoy»: un comentario, «Ya la agendé» con el día y la hora, o «Ya vino», que manda la encuesta (BOT-RF-124, C-73).
 - Estado al 28/12/2026 (noche): con la **v3.40**, si nadie contesta en los minutos elegidos, el bot sigue también con las pacientes antiguas y con los chats que le pasó a la dueña, no solo cuando contestaron a mano (BOT-RF-118, C-71). Se activa por negocio. 847 pruebas.
 - Estado al 28/12/2026 (noche): la **v3.39** manda a cada persona su enlace para reservar en la página del negocio; la cita entra directo a la agenda y el resumen, el mapa y el QR le llegan por WhatsApp (BOT-RF-120 y 123, C-67). Se activa por negocio.
@@ -156,6 +157,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-122 | **Ningún precio inventado**, por negocio: antes de mandar un texto, unos botones o la imagen de servicios, se revisa cada monto y cada descuento. Si no está en la información del negocio, en lo aprendido de la dueña o en lo que ella le escribió a esa persona, Claude lo corrige una vez; si insiste, va un aviso fijo («se lo confirma la doctora»). Queda en Actividad. Los minutos y las sesiones no cuentan como precio. No revisa que el precio sea el de ese tratamiento, solo que esté en la lista |
 | BOT-RF-123 | **Reservar en la página**, por negocio: el bot manda un enlace propio de cada persona. La página muestra solo días y horas con lugar que todavía no empezaron, pide nombre y apellido (correo opcional) y aceptar los términos, y la cita entra a la agenda: confirmada en los consultorios elegidos en el panel, «Por confirmar» en los demás. El bot escribe el resumen con el mapa y, a los pacientes nuevos, manda el QR de Cobros para pagar hasta un día antes; si no paga, la cita no se cancela sola. El comprobante que manda queda en Pagos para aprobar o rechazar, sin cambiar el estado de la cita. Quien llega sin enlace termina mandando un WhatsApp ya escrito, que entra igual |
 | BOT-RF-124 | **Resolver desde «Hoy»**: en cada persona se puede dejar un comentario (queda en su tarjeta), tocar «Ya la agendé» y elegir día, hora y consultorio (la cita queda confirmada, o se mueve la que tenía, y salen solos la confirmación, el recordatorio y la encuesta), tocar «Ya vino» (queda «Atendida» y se manda la encuesta una hora después, hasta 7 días atrás) o quitarla de la lista. Quien vuelve a escribir vuelve a salir. Los que habían quedado solo como «Ya le confirmé» en los últimos 14 días salen aparte, para decir qué pasó |
+| BOT-RF-125 | **«Hoy» es quien viene hoy**: la pantalla muestra solo las citas del día elegido, y con las flechas se ven los demás días. En «Pendientes» están quienes esperan respuesta, las citas por confirmar, los pagos por revisar y los que quedaron a medias; los avisos de esas personas abren esa pantalla. «Canceló» libera el horario y «No vino» aparece cuando ya pasó la hora; en los dos casos el bot le ofrece otro día, si los avisos de cita están encendidos |
 
 ## 2. Cómo funciona
 

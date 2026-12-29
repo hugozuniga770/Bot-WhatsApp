@@ -36,6 +36,7 @@ MAXIMO_NOMBRES = 4
 MAXIMO_CITAS = 8
 VIVAS = ("por_confirmar", "pendiente_pago", "por_revisar", "confirmada")
 ENLACE = "/negocio/hoy"
+ENLACE_PENDIENTES = "/negocio/pendientes"  # v3.42: los que esperan respuesta ya no salen en «Hoy»
 
 
 def config(empresa: dict) -> dict:
@@ -156,6 +157,11 @@ def texto_sin_escribir(items: list[dict], ahora: datetime) -> tuple[str, str]:
         que = "pidió una cita" if i["tipo"] == "pedido" else "pidió hablar contigo"
         return f"{i['nombre']} espera tu respuesta", f"{que[:1].upper()}{que[1:]} {reglas.hace(i['desde'], ahora)}. Escríbele o llama lo antes posible."
     return f"{len(items)} pacientes esperan tu respuesta", f"Escríbeles o llama lo antes posible: {_juntar([i['nombre'] for i in items])}."
+
+
+def enlace_de(titulo: str) -> str:
+    """A dónde lleva la notificación de un recordatorio."""
+    return ENLACE_PENDIENTES if titulo.endswith("tu respuesta") or titulo == "Pendientes de hoy" else ENLACE
 
 
 def texto_del_dia(citas: list[dict], esperan: list[dict], zona: str) -> tuple[str, str] | None:
