@@ -351,7 +351,7 @@ def _cita_de_acompanante(almacen, empresa: dict, cita: dict, telefono: str, otra
 
 
 # ------------------------------------------------------------------ v3.41: «Ya la agendé» y «Ya vino», desde «Hoy»
-DIAS_ENCUESTA = 7  # si vino hace más, ya no se le pregunta cómo le fue
+DIAS_ENCUESTA = avisos.DIAS_ENCUESTA
 
 
 def cita_en_curso(citas: list[dict], ahora: datetime) -> dict | None:
@@ -382,7 +382,7 @@ def agendar_desde_hoy(almacen, empresa: dict, tarjeta: dict | None, cita: dict |
             return None, {"fecha": "Elige el día y la hora."}
         if inicio <= ahora:
             return None, {"fecha": "Ese día y esa hora ya pasaron. Si ya vino, usa «Ya vino»."}
-        datos = {"fecha": form.get("fecha", ""), "hora": form.get("hora", ""), "sede": form.get("sede", ""),
+        datos = {"fecha": form.get("fecha", ""), "hora": form.get("hora", ""), "sede": form.get("sede", (cita or {}).get("sede") or ""),
                  "servicio": cita["servicio"] if cita else pedido["motivo"],
                  "adelanto": str(mover["adelanto"] or "") if mover else ""}
         if mover:
@@ -413,8 +413,9 @@ def vino_desde_hoy(almacen, empresa: dict, tarjeta: dict | None, cita: dict | No
         pedido = leer_pedido_guardado((tarjeta or {}).get("pedido") or "", sedes(empresa))
         paciente = almacen.paciente(eid, cita["paciente_id"]) if cita else almacen.paciente_por_telefono(eid, tarjeta["numero"])
         es_ese_dia = lambda c: reglas.dia_local(c["inicio"], zona) == dia  # noqa: E731
+        elegida = bool(cita and cita["estado"] in ACTIVAS and es_ese_dia(cita))  # si vino dos veces el mismo día, vale la que tocó
         ya = next((c for c in almacen.citas_de_paciente(eid, paciente["id"]) if c["estado"] == "atendida" and es_ese_dia(c)), None) if paciente else None
-        if ya:  # tocó dos veces, o el paciente ya lo había dicho en la encuesta
+        if ya and not elegida:  # tocó dos veces, o el paciente ya lo había dicho en la encuesta
             cerrar_pendiente(almacen, eid, tarjeta, ahora)
             return ya, {}
         if cita and (cita["estado"] not in ACTIVAS or (cita["inicio"] > ahora and cita["estado"] != POR_CONFIRMAR and not es_ese_dia(cita))):
@@ -430,7 +431,7 @@ def vino_desde_hoy(almacen, empresa: dict, tarjeta: dict | None, cita: dict | No
             inicio = turnos[0]["inicio"] if turnos else reglas.momento_local(dia, "09:00", zona)
         duracion = (cita["fin"] - cita["inicio"]) if cita else timedelta(
             minutes=int((empresa.get("agenda") or {}).get("duracion") or reglas.DURACION_POR_DEFECTO))
-        datos = {"inicio": inicio, "fin": inicio + duracion, "sede": (form.get("sede") or "").strip()[:60], "estado": "atendida"}
+        datos = {"inicio": inicio, "fin": inicio + duracion, "sede": form.get("sede", (cita or {}).get("sede") or "").strip()[:60], "estado": "atendida"}
         if cita:
             cita = almacen.actualizar_cita(eid, cita["id"], {**datos, "reserva_vence": None}, ahora)
         else:

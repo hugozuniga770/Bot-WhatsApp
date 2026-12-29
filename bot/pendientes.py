@@ -101,8 +101,10 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
              if reservas.pago_por_revisar(c)]
     por_confirmar = [c for c in citas if c["estado"] == "por_confirmar" and c["fin"] > ahora]
 
-    escribir = []
+    escribir, quitados = [], {}
     for t in almacen.contactos(eid):
+        if _cerrado(t):
+            quitados[t["numero"]] = t["cerrado"]
         if _ignorado(t, ignorados):
             continue
         base = _base(t)
@@ -119,7 +121,8 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
     escribir.sort(key=lambda x: (x["escrito"], x["desde"]))
     return {
         "escribir": escribir,
-        "confirmar": [c for c in por_confirmar if c["id"] not in con_pedido],
+        "confirmar": [c for c in por_confirmar if c["id"] not in con_pedido  # v3.41: ni las que quitó de la lista
+                      and not (c.get("paciente_telefono") in quitados and c["actualizada"] <= quitados[c["paciente_telefono"]])],
         "pagos": pagos,
         "citas": [c for c in citas if reglas.dia_local(c["inicio"], zona) == hoy and c["estado"] in VIVAS],
     }

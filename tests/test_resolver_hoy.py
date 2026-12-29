@@ -162,3 +162,39 @@ def test_RF124_cerrado_se_guarda_igual_en_los_dos_almacenes(almacen_contrato, ah
     t = a.anotar_contacto(e["id"], ANA, ahora, fecha=ahora, de="cliente")
     assert t["cerrado"] is None
     assert a.actualizar_contacto(e["id"], t["id"], {"cerrado": ahora})["cerrado"] == ahora
+
+
+@pytest.mark.parametrize("accion, datos", [("vino", {"fecha": HOY}), ("agendar", {"fecha": "2026-11-10", "hora": "10:30"})])
+def test_RF124_sin_consultorios_en_el_horario_no_se_borra_el_de_la_cita(hacer, almacen, ahora, accion, datos):
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    c = almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": ahora - timedelta(hours=2), "fin": ahora - timedelta(hours=1), "sede": "INCOR",
+                               "estado": "confirmada"}, ahora)
+    hacer(accion, cita=c["id"], **datos)
+    assert almacen.cita(1, c["id"])["sede"] == "INCOR"
+
+
+def test_RF124_la_encuesta_no_sale_pasados_los_siete_dias_justos(almacen, servicios, activa, ahora):  # noqa: F811
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    almacen.agregar(1, ANA, "user", "hola", ahora)
+    antes = ahora - timedelta(days=7, hours=3)
+    almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": antes, "fin": antes + timedelta(hours=1), "estado": "atendida",
+                           "avisos": {"encuesta": True}}, ahora)
+    assert servicios.enviar_avisos(activa, ahora) == []
+
+
+def test_RF124_dos_citas_el_mismo_dia_se_marcan_por_separado(hacer, almacen, ahora):
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    a, b = (almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": ahora - timedelta(hours=h), "fin": ahora - timedelta(hours=h - 1),
+                                   "estado": "confirmada"}, ahora) for h in (5, 2))
+    hacer("vino", cita=a["id"], fecha=HOY)
+    hacer("vino", cita=b["id"], fecha=HOY)
+    hacer("vino", cita=b["id"], fecha=HOY)
+    assert [c["estado"] for c in citas_de(almacen, ANA)] == ["atendida", "atendida"]
+
+
+def test_RF124_al_quitarlo_su_cita_por_confirmar_tampoco_sale(hacer, almacen, activa, ahora):
+    t = pide_cita(almacen, ANA, "Ana Paz", ahora)
+    A.cita_de_pedido(almacen, activa, ANA, PEDIDO, ahora, ZONA)
+    hacer("quitar", contacto=t["id"])
+    p = P.lista(almacen, activa, ahora, ZONA)
+    assert p["escribir"] == [] and p["confirmar"] == []

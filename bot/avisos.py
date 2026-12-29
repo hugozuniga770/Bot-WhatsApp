@@ -33,6 +33,7 @@ CONFIG_POR_DEFECTO = {
     "copias": "",              # v3.19: otras personas que reciben los avisos de pacientes: «Nombre | número | a quién llamar»
 }
 VENTANA = timedelta(hours=23, minutes=30)  # margen antes de las 24 h de Meta
+DIAS_ENCUESTA = 7  # v3.41: si vino hace más, ya no se le pregunta cómo le fue
 HORARIO_AMABLE = (time(7, 30), time(21, 30))  # avisos que no dependen de la hora de la cita
 TIPOS = ("confirmacion", "dia", "hora", "despues", "no_asistio", "cancelada")
 
@@ -304,7 +305,7 @@ def que_toca(cita: dict, cfg: dict, ahora: datetime, zona: str) -> list[str]:
             toca.append("despues")
     elif cita["estado"] == "atendida":  # v3.41: solo si la dueña tocó «Ya vino»
         if (cita.get("avisos") or {}).get("encuesta") and not hecho("despues") and amable \
-                and ahora >= cita["inicio"] + timedelta(hours=1):
+                and timedelta(hours=1) <= ahora - cita["inicio"] <= timedelta(days=DIAS_ENCUESTA):
             toca.append("despues")
     elif cita["estado"] == "no_asistio":
         if not hecho("no_asistio") and not hecho("despues") and reciente and amable:
