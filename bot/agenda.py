@@ -350,7 +350,7 @@ def _cita_de_acompanante(almacen, empresa: dict, cita: dict, telefono: str, otra
     almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
 
 
-# ------------------------------------------------------------------ v3.40: «Ya la agendé» y «Ya vino», desde «Hoy»
+# ------------------------------------------------------------------ v3.41: «Ya la agendé» y «Ya vino», desde «Hoy»
 DIAS_ENCUESTA = 7  # si vino hace más, ya no se le pregunta cómo le fue
 
 

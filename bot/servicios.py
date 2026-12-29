@@ -40,6 +40,9 @@ AVISO_PACIENTE = {
     "tu": "¡Qué gusto saludarte! 💜 Perfecto, {dueno} se va a comunicar directamente contigo por aquí.",
 }
 AVISO_DUENO_PACIENTE = "🔔 {cliente} dice que ya es paciente o que ya habló contigo. El bot ya no le responde: escríbele tú."
+# v3.40: si nadie le contesta en unos minutos, sigue el bot
+AVISO_DUENO_SIGUE = "🔔 El cliente {cliente} necesita atención personal: escríbele tú. Si nadie le contesta en {minutos} minutos, sigue el bot."
+AVISO_DUENO_PACIENTE_SIGUE = "🔔 {cliente} dice que ya es paciente o que ya habló contigo: escríbele tú. Si nadie le contesta en {minutos} minutos, sigue el bot."
 
 # Resultados posibles de atender(); sirven para los logs y para los tests.
 DUPLICADO = "duplicado"
@@ -343,8 +346,10 @@ class Servicios:
         whatsapp = self._whatsapp_de(empresa, msg.numero, ahora)
         usa_agenda = reservas.activo(empresa) and canal == "whatsapp"
         # v3.10: dijo que ya es paciente o que ya habló con la dueña: aviso fijo y el bot no vuelve a escribir
-        if rafaga.get("paciente"):
-            return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
+        # v3.40: a la paciente ya se le avisó y nadie siguió: la atiende el bot, sin volver a decirle lo mismo
+        avisada = canal == "whatsapp" and bool(empresa.get("retomar_siempre")) and (bool(rafaga.get("retomado")) or self._ya_se_le_aviso(empresa, msg.numero))
+        if rafaga.get("paciente") and not avisada:
+            return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora, rafaga)
         # v3.16: respuesta a un aviso de cita («Sí asistí», «Necesito reprogramar», «sin recordatorios»…)
         if rafaga["tipos"] == ["text"] and canal == "whatsapp":
             resultado = self._respuesta_a_aviso(empresa, msg, whatsapp, ahora)
@@ -379,6 +384,8 @@ class Servicios:
         automaticas = []  # v3.36: lo que WhatsApp contestó solo a este mensaje va aparte, para que la charla termine en la persona
         while historial and historial[-1]["role"] == "assistant" and historial[-1]["content"].startswith(retomar.PREFIJO):
             automaticas.insert(0, historial.pop()["content"][len(retomar.PREFIJO):])
+        if rafaga.get("retomado") and historial and historial[-1]["role"] == "assistant":
+            historial = [*historial, {"role": "user", "content": retomar.NADIE_SIGUIO}]  # v3.40: Claude contesta a la persona, no a lo que ya se le dijo
         anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
         imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"][-MAX_FOTOS_CLAUDE:], ahora) if rafaga["fotos"] else []
         imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
@@ -422,7 +429,7 @@ class Servicios:
                 # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                     + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.instrucciones(bool(reserva), con_cita) if con_pagina else "") + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.instrucciones(bool(reserva), con_cita) if con_pagina else "") + quien_escribe(tarjeta, dueno) + (retomar.NOTA_PACIENTE if avisada else "") + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
                 herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion) \
                     + ([pagina.herramienta(empresa, bool(reserva))] if con_pagina else [])
                 respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
@@ -448,8 +455,8 @@ class Servicios:
         if rafaga.get("retomado") and retomar.NADA in respuesta.texto:
             return VACIO  # v3.36: lo último era un «gracias»: no hace falta contestar
         texto, es_paciente = reglas.separar_paciente(respuesta.texto)
-        if es_paciente:
-            return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora)
+        if es_paciente and not (avisada and texto):
+            return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora, rafaga)
         texto, pide_humano = reglas.separar_marca(texto)
         if permitidos is not None:
             texto = self._con_precios_de_la_lista(empresa, texto, permitidos, historial, ahora)
@@ -514,8 +521,9 @@ class Servicios:
             # que el admin copia para borrar los datos si esa persona lo pide (BOT-RF-20, C-20).
             quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
             self._almacen.registrar_evento(eid, "derivado", f"Chat {quien} pasado a {empresa.get('dueno_nombre') or 'la dueña'}.", ahora)
-            self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO.format(
-                cliente=reglas.etiqueta_contacto(msg.numero), horas=horas), msg.numero, ahora)
+            sigue = self._esperar_a_la_duena(empresa, msg, rafaga, ahora)
+            self._avisar_del_paciente(empresa, whatsapp, (AVISO_DUENO_SIGUE if sigue else AVISO_DUENO).format(
+                cliente=reglas.etiqueta_contacto(msg.numero), horas=horas, minutos=retomar.minutos(empresa)), msg.numero, ahora)
             self._notificar_paciente(empresa, tarjeta, msg.numero, "quiere hablar contigo")
             return DERIVADO
 
@@ -562,8 +570,12 @@ class Servicios:
         if actual is None or actual < hasta:
             self._almacen.pausar(eid, numero, hasta)
 
+    def _ya_se_le_aviso(self, empresa: dict, numero: str) -> bool:
+        aviso = AVISO_PACIENTE[reglas.trato(empresa)].format(dueno=empresa.get("dueno_nombre") or "la dueña")
+        return any(m["role"] == "assistant" and m["content"] == aviso for m in self._almacen.historial(empresa["id"], numero))
+
     def _cerrar_paciente(self, empresa: dict, msg: MensajeEntrante, whatsapp, tarjeta: dict | None, canal: str,
-                         ahora: datetime) -> str:
+                         ahora: datetime, rafaga: dict | None = None) -> str:
         """v3.10: ya es paciente (o ya habló con la dueña): se le dice que ella le escribe, el chat queda en
         pausa «para siempre» (se reactiva borrando el chat en el panel) y se avisa a la dueña."""
         eid = empresa["id"]
@@ -580,10 +592,12 @@ class Servicios:
             except Exception:
                 log.exception("No se pudo marcar la tarjeta como paciente")
         quien = f"...{msg.numero[-4:]}" if canal == "whatsapp" else f"de {reglas.NOMBRES_CANAL[canal]} {msg.numero}"
-        self._almacen.registrar_evento(eid, "derivado", f"Chat {quien}: dice que ya es paciente. Pasó a {dueno} y el bot ya no "
-                                       "le responde (para que vuelva a responder, borra ese chat en el panel).", ahora)
-        self._avisar_del_paciente(empresa, whatsapp, AVISO_DUENO_PACIENTE.format(
-            cliente=reglas.etiqueta_contacto(msg.numero)), msg.numero, ahora)
+        sigue = self._esperar_a_la_duena(empresa, msg, rafaga, ahora)
+        self._almacen.registrar_evento(eid, "derivado", f"Chat {quien}: dice que ya es paciente. Pasó a {dueno} y " + (
+            f"el bot sigue si nadie le contesta en {retomar.minutos(empresa)} minutos." if sigue else
+            "el bot ya no le responde (para que vuelva a responder, borra ese chat en el panel)."), ahora)
+        self._avisar_del_paciente(empresa, whatsapp, (AVISO_DUENO_PACIENTE_SIGUE if sigue else AVISO_DUENO_PACIENTE).format(
+            cliente=reglas.etiqueta_contacto(msg.numero), minutos=retomar.minutos(empresa)), msg.numero, ahora)
         self._notificar_paciente(empresa, tarjeta, msg.numero, "dice que ya es tu paciente")
         return PACIENTE
 
@@ -1397,7 +1411,7 @@ class Servicios:
             empresa = self._refrescar_plantillas(empresa, whatsapp, ahora)
         for cita in self._almacen.citas(eid, ahora - timedelta(days=agenda_negocio.DIAS_ENCUESTA + 1), ahora + timedelta(days=15)):
             if cita["inicio"] < ahora - timedelta(days=3) and cita["estado"] != "atendida":
-                continue  # v3.40: de las más viejas solo interesa «Ya vino»
+                continue  # v3.41: de las más viejas solo interesa «Ya vino»
             tipos = avisos.que_toca(cita, cfg, ahora, self._zona)
             if not tipos:
                 continue
@@ -1474,7 +1488,7 @@ class Servicios:
             while vieja := self._almacen.seguimiento_abierto(eid, numero, encuesta.ABIERTOS, ahora - encuesta.VIGENCIA):
                 self._almacen.actualizar_seguimiento(eid, vieja["id"], {"paso": "fin"}, ahora)
             s = self._almacen.crear_seguimiento(eid, cita["paciente_id"], cita["id"], "asistio", ahora)
-            if cita["estado"] == "atendida":  # v3.40: la dueña ya dijo que vino; no se pierde lo que haya anotado
+            if cita["estado"] == "atendida":  # v3.41: la dueña ya dijo que vino; no se pierde lo que haya anotado
                 self._almacen.actualizar_seguimiento(eid, s["id"], {"paso": "asistio", "asistio": True}, ahora)
             elif s["creada"] != ahora:  # la cita se movió después de una encuesta anterior: se pregunta de nuevo
                 self._almacen.actualizar_seguimiento(eid, s["id"], encuesta.NUEVA, ahora)
@@ -1612,15 +1626,30 @@ class Servicios:
         marca, hasta = r["pausas"].get(numero), self._almacen.pausado_hasta(eid, numero)
         return bool(marca and hasta) and datetime.fromisoformat(marca) == hasta
 
+    @staticmethod
+    def _es_del_equipo(empresa: dict, numero: str) -> bool:
+        return numero in {empresa.get("dueno_numero"), pendientes.numero_de_la_duena(empresa), *(c["numero"] for c in avisos.copias(empresa))}
+
+    def _puede_seguir(self, empresa: dict, r: dict, numero: str) -> bool:
+        """Si el bot puede retomar un chat callado: contestaron a mano o, con «retomar_siempre» (v3.40), también si se lo pasó a la dueña o
+        es paciente antiguo."""
+        return self._callado_a_mano(r, empresa["id"], numero) or bool(empresa.get("retomar_siempre")) and not self._es_del_equipo(empresa, numero)
+
+    def _esperar_a_la_duena(self, empresa: dict, msg: MensajeEntrante, rafaga: dict | None, ahora: datetime) -> bool:
+        """El bot acaba de decirle que le va a escribir una persona: si nadie lo hace, sigue él. Una vez; después, solo si vuelve a escribir."""
+        if not empresa.get("retomar_siempre") or not self._puede_descansar or rafaga is None or rafaga.get("retomado"):
+            return False
+        return self._dejar_pendiente(empresa, msg, ahora, rafaga) == PENDIENTE
+
     def _dejar_pendiente(self, empresa: dict, msg: MensajeEntrante, ahora: datetime, rafaga: dict | None = None) -> str:
-        """Escribió con el chat callado: si fue porque contestaron a mano, se guarda por si nadie sigue. Se llama con el candado del chat."""
+        """Escribió con el chat callado: si el bot puede seguir, se guarda por si nadie contesta. Se llama con el candado del chat."""
         eid, espera = empresa["id"], retomar.minutos(empresa)
         ve_video = msg.tipo == "video" and bool(msg.media_id) and self._transcriptor_de(empresa) is not None
         if not espera or reglas.canal_de(msg.numero) != "whatsapp" or msg.tipo == "sticker" or reglas.entrada_de(msg.tipo, msg.texto) is None:
             return PAUSADO
         with self._lock_de(eid, "retomar"):
             r = retomar.estado(self._almacen.empresa(eid))
-            if not self._callado_a_mano(r, eid, msg.numero):
+            if not self._puede_seguir(empresa, r, msg.numero):
                 return PAUSADO
             nuevo = msg.numero not in r["esperando"]
             r["esperando"][msg.numero] = retomar.con_mensaje(r["esperando"].get(msg.numero), msg, rafaga or retomar.rafaga_de(msg, ve_video),
@@ -1662,7 +1691,7 @@ class Servicios:
             if not ya and (not minutos or ahora - datetime.fromisoformat(espera["primero"]) < timedelta(minutes=minutos)):
                 return None
             pausado = reglas.esta_pausado(self._almacen.pausado_hasta(eid, numero), ahora)
-            if pausado and not self._callado_a_mano(r, eid, numero) or not self._lo_atiende_el_bot(empresa, numero):
+            if pausado and not self._puede_seguir(empresa, r, numero) or not self._lo_atiende_el_bot(empresa, numero):
                 self.olvidar_pendiente(eid, numero, ahora)
                 return PAUSADO
             if ahora - datetime.fromisoformat(espera["ultimo"]) >= descanso.VENTANA:
@@ -1683,8 +1712,10 @@ class Servicios:
             # Sigue pendiente hasta que se conteste: si se corta aquí o no hay saldo, se prueba de nuevo sin repetir la charla
             espera.update(msg=asdict(msg), sin_anotar=[])
             self._guardar_pendiente(eid, numero, espera, ahora)
-            espera.update(retomado=True, charla=(retomar.NOTA_DEMORA if espera.get("demora") else retomar.NOTA) + espera.get("charla", ""))
             tarjeta = self._almacen.contacto_por_numero(eid, numero)
+            pasado = pausado and not self._callado_a_mano(r, eid, numero) and not retomar.contesto_a_mano(tarjeta or {})
+            nota = retomar.NOTA_DEMORA if espera.get("demora") else retomar.NOTA_PASADO if pasado else retomar.NOTA
+            espera.update(retomado=True, charla=nota + espera.get("charla", ""))
             if empresa.get("descansar") and self._puede_descansar and self._dejar_en_espera(empresa, msg, espera, tarjeta, ahora):
                 self._almacen.pausar(eid, numero, ahora)  # WhatsApp no entrega: contesta cuando vuelva
                 self._sacar_pendiente(eid, numero, ahora)
@@ -1697,7 +1728,7 @@ class Servicios:
                 self._almacen.registrar_evento(eid, "derivado", f"No se pudo contestar a {reglas.etiqueta_contacto(numero)}: "
                                                "escríbele tú desde el celular.", ahora)
             if resultado in (RESPONDIDO, RAPIDA):
-                if self._callado_a_mano(r, eid, numero):
+                if self._puede_seguir(empresa, r, numero):
                     self._almacen.pausar(eid, numero, ahora)
                 self._almacen.registrar_evento(eid, "aviso", f"Nadie le había contestado a ...{numero[-4:]}: el bot siguió la conversación.", ahora)
         log.info("[%s] nadie siguió con %s: %s", empresa.get("slug"), ocultar_numero(numero), resultado)
@@ -1717,14 +1748,19 @@ class Servicios:
                 log.exception("No se pudo seguir la charla con %s", ocultar_numero(numero))
 
     def _rescatar(self, eid: int, ahora: datetime) -> None:
-        """Una sola vez, al publicar la v3.36: vuelve a hablar donde se calló por una respuesta automática y contesta a quien espera."""
+        """Una sola vez, al publicar la v3.36 y la v3.40: vuelve a hablar donde se calló por una respuesta automática y contesta a quien espera."""
         with self._lock_de(eid, "retomar"):
             empresa = self._almacen.empresa(eid)
             r, horas, sueltos = retomar.estado(empresa), float(empresa.get("pausa_horas") or 12), 0
+            siempre = bool(empresa.get("retomar_siempre"))
             for numero, hasta in self._almacen.pausas_activas(eid, ahora).items():
                 tarjeta = self._almacen.contacto_por_numero(eid, numero) or {}
-                if hasta > reglas.fin_de_pausa(ahora, horas) or reglas.canal_de(numero) != "whatsapp" or numero in r["esperando"] \
-                        or not retomar.contesto_a_mano(tarjeta):
+                if reglas.canal_de(numero) != "whatsapp" or numero in r["esperando"]:
+                    continue
+                if hasta > reglas.fin_de_pausa(ahora, horas) or not retomar.contesto_a_mano(tarjeta):  # se lo pasó a la dueña, o es paciente
+                    if siempre and not self._es_del_equipo(empresa, numero) and self._lo_atiende_el_bot(empresa, numero) \
+                            and (espera := retomar.rescate(tarjeta, ahora, pasado=not retomar.contesto_a_mano(tarjeta))):
+                        r["esperando"][numero] = espera
                     continue
                 if retomar.callado_por_automatica(tarjeta, hasta, horas):
                     self._almacen.pausar(eid, numero, ahora)

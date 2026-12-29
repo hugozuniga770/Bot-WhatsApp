@@ -1,4 +1,4 @@
-"""v3.40: comentario, «Ya la agendé» y «Ya vino» desde «Hoy». Requisito BOT-RF-124."""
+"""v3.41: comentario, «Ya la agendé» y «Ya vino» desde «Hoy». Requisito BOT-RF-124."""
 from datetime import timedelta
 
 import pytest

@@ -180,7 +180,7 @@ CREATE INDEX IF NOT EXISTS contactos_por_fecha ON contactos (empresa_id, ultimo_
 -- v3.6: el pedido de cita que anotó el bot (lo confirma la dueña)
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido TEXT NOT NULL DEFAULT '';
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido_fecha TIMESTAMPTZ;
--- v3.40: cuándo la dueña cerró ese pendiente en «Hoy»
+-- v3.41: cuándo la dueña cerró ese pendiente en «Hoy»
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS cerrado TIMESTAMPTZ;
 -- v3.8.5: lo que costó cada día en USD, calculado con el precio del modelo de cada llamada
 ALTER TABLE uso ADD COLUMN IF NOT EXISTS costo NUMERIC(14, 6) NOT NULL DEFAULT 0;

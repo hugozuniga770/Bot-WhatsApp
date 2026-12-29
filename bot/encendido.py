@@ -22,6 +22,7 @@ PREGUNTAS = "v3.35"  # después: la dueña le pregunta al bot por su agenda
 CALLADOS = "v3.36"  # después: que nadie quede callado
 MANDAR = "v3.39"  # después: mandar a la página web y reservar ahí
 DIAS = "v3.39.1"  # después: los días de cada consultorio, dichos por Hugo el 28/12/2026
+SIEMPRE = "v3.40"  # después: seguir también con pacientes y con los chats que pasó a la dueña
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
@@ -145,6 +146,16 @@ def encender(almacen, ahora: datetime) -> list[int]:
         almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), DIAS], **({"agenda": {**agenda, "turnos": turnos}} if turnos else {})}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "La agenda ya tiene Top Center de lunes a sábado y CIES los lunes, miércoles y viernes, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s: horario=%s", DIAS, e["id"], [(t.get("dia"), t.get("desde"), t.get("hasta"), t.get("sede")) for t in turnos])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or SIEMPRE in (e.get("encendidos") or []):
+            continue
+        minutos = e.get("retomar_min") or RETOMAR_MIN
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), SIEMPRE], "retomar_siempre": True,
+                                             "retomar_min": minutos, "rescatar": True}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", f"Si nadie contesta en {minutos} minutos, el bot sigue también con las pacientes y con los chats "
+                                 "que le pasó a la doctora, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s", SIEMPRE, e["id"])
         hechos.append(e["id"])
     return sorted(set(hechos))
 

@@ -218,7 +218,7 @@ def hoy():
 @negocio.post("/hoy/<accion>")
 @requiere_usuario
 def resolver(accion):
-    """v3.40: lo que la dueña resuelve desde «Hoy»: «Ya la agendé», «Ya vino», un comentario, o quitarlo de la lista."""
+    """v3.41: lo que la dueña resuelve desde «Hoy»: «Ya la agendé», «Ya vino», un comentario, o quitarlo de la lista."""
     _solo_si_activo()
     c = ctx()
     eid, ahora, form = g.empresa["id"], c.ahora(), request.form
@@ -534,7 +534,7 @@ def cliente(cid):
     pausa = c.almacen.pausado_hasta(eid, actual["numero"])
     tarjeta["pausado_hasta"] = pausa if reglas.esta_pausado(pausa, c.ahora()) else None
     paciente = c.almacen.paciente_por_telefono(eid, actual["numero"])
-    return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS)
+    return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS, e=g.empresa)
 
 
 @negocio.post("/clientes/<int:cid>/reactivar")

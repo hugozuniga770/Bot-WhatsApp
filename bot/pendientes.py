@@ -26,7 +26,7 @@ CONFIG_POR_DEFECTO = {
 }
 DIAS_PEDIDO = 7          # en la pantalla; los más viejos siguen en Clientes → Pidieron cita
 DIAS_SIN_RESPUESTA = 3
-DIAS_SIN_CERRAR = 14     # v3.40: hasta cuándo se pregunta qué pasó con quien solo quedó «Ya le confirmé»
+DIAS_SIN_CERRAR = 14     # v3.41: hasta cuándo se pregunta qué pasó con quien solo quedó «Ya le confirmé»
 VIGENCIA_RECORDATORIO = timedelta(hours=24)  # más viejo que esto, no se recuerda uno por uno: va en el resumen
 HORARIO = (time(8, 0), time(21, 0))
 MANANA = (time(8, 0), time(11, 0))   # cuándo sale el resumen de hoy
@@ -61,7 +61,7 @@ def _ya_le_escribio(tarjeta: dict) -> bool:
 
 
 def _cerrado(tarjeta: dict) -> bool:
-    """v3.40: la dueña ya lo resolvió en «Hoy» y la persona no volvió a escribir."""
+    """v3.41: la dueña ya lo resolvió en «Hoy» y la persona no volvió a escribir."""
     return bool(tarjeta.get("cerrado")) and (tarjeta["ultimo_de"] != "cliente" or tarjeta["ultimo_contacto"] <= tarjeta["cerrado"])
 
 
@@ -75,7 +75,7 @@ def _base(t: dict) -> dict:
 
 
 def sin_cerrar(almacen, empresa: dict, ahora: datetime) -> list[dict]:
-    """v3.40: los que pidieron cita y quedaron solo como «Ya le confirmé» (antes no había otra opción): no tienen una cita
+    """v3.41: los que pidieron cita y quedaron solo como «Ya le confirmé» (antes no había otra opción): no tienen una cita
     anotada, así que no les llegan ni los recordatorios ni la encuesta. Falta decir si vinieron o para cuándo quedaron."""
     eid, desde = empresa["id"], ahora - timedelta(days=DIAS_SIN_CERRAR)
     con_cita = {c.get("paciente_telefono") for c in almacen.citas(eid, desde, ahora + timedelta(days=60))

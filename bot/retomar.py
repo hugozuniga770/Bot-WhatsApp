@@ -31,6 +31,15 @@ NOTA = ("\n\n# Ojo\nEn este chat alguien del negocio contestó a mano y después
         f"el chat a una persona. Si lo último no espera respuesta (un «ok», un «gracias», una despedida), contesta solo {NADA}\n")
 NOTA_DEMORA = ("\n\n# Ojo\nEsta persona escribió hace unas horas y solo le llegó una respuesta automática: nadie le contestó de verdad. Discúlpate "
                "por la demora en pocas palabras y contesta lo que preguntó, sin repetir la respuesta automática.\n")
+NOTA_PASADO = ("\n\n# Ojo\nA esta persona se le dijo que alguien del negocio le iba a escribir, y pasaron varios minutos sin que nadie le conteste. "
+               "Sigue tú: discúlpate por la espera en pocas palabras y ayúdala con lo que sí sabes (precios, consultorios, horarios, reservar). No le "
+               "digas otra vez que la pasas con alguien ni que ya le van a escribir. Si lo que pide solo lo puede "
+               "resolver una persona (un resultado, algo que hablaron entre ellas), dile que lo verá en cuanto pueda y ofrece lo que sí puedes hacer. "
+               "Si cuenta un dolor o una molestia, no des un diagnóstico ni cambies lo que le indicaron; si parece grave, que vaya a emergencias. "
+               f"Si no puedes agregar nada útil, contesta solo {NADA}\n")
+NOTA_PACIENTE = (f"\n\n# Si ya es paciente, en este chat\nEn este chat no vale la regla de contestar solo con {reglas.MARCA_PACIENTE}: ya se le avisó "
+                 "a la doctora y ahora atiendes tú. No escribas esa marca: contesta lo que pregunta, como a cualquier persona.\n")
+NADIE_SIGUIO = "[Pasaron unos minutos y nadie del negocio le contestó]"
 DESDE_EL_CELULAR = "desde el WhatsApp Business]"  # cómo se guarda una respuesta a mano que no es texto
 
 
@@ -95,16 +104,17 @@ def solo_automatica(tarjeta: dict, chat: list[tuple[str, str, datetime]]) -> boo
         and (contesto_a_mano(tarjeta) or texto.endswith(DESDE_EL_CELULAR))
 
 
-def rescate(tarjeta: dict, ahora: datetime, automatica: bool = False) -> dict | None:
+def rescate(tarjeta: dict, ahora: datetime, automatica: bool = False, pasado: bool = False) -> dict | None:
     """Lo que escribió y nadie le contestó, sacado de su tarjeta. None si no espera nada. `automatica`: solo le contestó una respuesta
-    automática, que no cuenta."""
+    automática, que no cuenta. `pasado`: lo último fue el bot diciéndole que le iban a escribir, y tampoco cuenta."""
+    no_cuenta = "negocio" if automatica else "bot" if pasado else ""
     ultimo, lineas = tarjeta.get("ultimo_contacto"), tarjeta.get("extracto") or []
-    if tarjeta.get("ultimo_de") != "cliente" and not automatica or not ultimo or ahora - ultimo >= descanso.VENTANA:
+    if tarjeta.get("ultimo_de") != "cliente" and not no_cuenta or not ultimo or ahora - ultimo >= descanso.VENTANA:
         return None
     dichas = [i for i, (quien, _) in enumerate(lineas) if quien != "cliente"]
-    if automatica and dichas:  # pueden ser varias seguidas
+    if no_cuenta and dichas:  # pueden ser varias seguidas
         final = dichas[-1]
-        while dichas and dichas[-1] == final and lineas[final][0] == "negocio":
+        while dichas and dichas[-1] == final and lineas[final][0] == no_cuenta:
             dichas.pop()
             final -= 1
     corte = dichas[-1] + 1 if dichas else 0
