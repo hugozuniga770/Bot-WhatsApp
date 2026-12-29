@@ -168,3 +168,64 @@ def test_RF123_se_enciende_en_sentirse_unica(almacen, empresa, ahora):
     encender(almacen, ahora)
     e = almacen.empresa(1)
     assert reserva_web.activa(e) and reserva_web.confirma_sola(e, "TOP CENTER") and not reserva_web.confirma_sola(e, "INCOR")
+
+
+# ------------------------------------------------------------------ el pago de quien reservó en la página
+def _foto(mensaje, texto=""):
+    m = mensaje(tipo="image")
+    return m.__class__(m.id, m.numero, "image", texto, "M1")
+
+
+def _cita(almacen):
+    return almacen.citas_de_paciente(1, almacen.paciente_por_telefono(1, CLIENTE)["id"])[0]
+
+
+@pytest.mark.parametrize("sede, estado, dice", [("TOP CENTER", "confirmada", "sigue agendada"), ("INCOR", "por_confirmar", "te confirmamos la cita")])
+def test_RF123_el_comprobante_queda_por_revisar_y_la_cita_no_cambia(api, app, almacen, whatsapp, mensaje, ahora, sede, estado, dice):
+    from bot import reservas
+    from test_reservas import _sesion
+    servicios, web = app.extensions["bot"].servicios, app.test_client()
+    api({**DATOS, "turno": turno(api, sede)})
+    servicios.atender(almacen.empresa(1), _foto(mensaje), ahora)
+    c = _cita(almacen)
+    assert c["estado"] == estado and c["comprobante_id"] and reservas.pago_por_revisar(c)
+    assert any(dice.casefold() in t.casefold().replace("su cita", "tu cita").replace("le confirmamos", "te confirmamos") for n, t in whatsapp.enviados if n == CLIENTE)
+    csrf = _sesion(web, almacen, almacen.empresa(1), ahora)
+    assert "Ana Pérez" in web.get("/negocio/pagos").get_data(as_text=True) and "Aprobar pago" in web.get(f"/negocio/citas/{c['id']}").get_data(as_text=True)
+    # Rechazado: se pide otra foto y la cita no se cancela sola
+    web.post(f"/negocio/citas/{c['id']}/rechazar", data={"csrf": csrf})
+    c = _cita(almacen)
+    assert c["estado"] == estado and not c["reserva_vence"] and not c["comprobante_id"] and reservas.espera_comprobante(c)
+    servicios.atender(almacen.empresa(1), _foto(mensaje, "ya pagué"), ahora)
+    web.post(f"/negocio/citas/{c['id']}/aprobar", data={"csrf": csrf, "monto": "125"})
+    c = _cita(almacen)
+    assert (c["estado"], c["adelanto"]) == (estado, 125.0) and not reservas.pago_por_revisar(c) and not reservas.espera_comprobante(c)
+
+
+def test_RF123_una_foto_con_una_pregunta_no_es_el_comprobante(api, app, almacen, mensaje, ahora):
+    api({**DATOS, "turno": turno(api)})
+    app.extensions["bot"].servicios.atender(almacen.empresa(1), _foto(mensaje, "¿Qué me recomiendas para esta mancha?"), ahora)
+    assert not _cita(almacen)["comprobante_id"]
+
+
+def test_RF123_el_pedido_del_chat_se_cierra_solo_si_queda_confirmada(api, almacen):
+    tarjeta = almacen.contacto_por_numero(1, CLIENTE)
+    almacen.actualizar_contacto(1, tarjeta["id"], {"pedido": "Ana: facial"})
+    api({**DATOS, "turno": turno(api, "INCOR")})
+    assert almacen.contacto(1, tarjeta["id"])["pedido"]
+    api({**DATOS, "turno": turno(api), "cambiar": True})
+    assert not almacen.contacto(1, tarjeta["id"])["pedido"]
+
+
+def test_RF123_si_su_cita_se_cancelo_puede_reservar_otra(api, app, almacen, whatsapp, asistente, mensaje, ahora, config):
+    servicios = app.extensions["bot"].servicios
+    servicios._firmar = lambda t: firma_de(config.secret_key, t)
+    asistente.respuestas = ["Ya tienes tu cita.", "Claro, elige tu hora."]
+    almacen.agregar(1, CLIENTE, "user", "Hola", ahora)
+    api({**DATOS, "turno": turno(api)})
+    antes = len(whatsapp.enlaces)
+    servicios.atender(almacen.empresa(1), mensaje("quiero agendar una cita"), ahora)
+    assert len(whatsapp.enlaces) == antes  # ya tiene una
+    almacen.actualizar_cita(1, _cita(almacen)["id"], {"estado": "cancelada"}, ahora)
+    servicios.atender(almacen.empresa(1), mensaje("quiero agendar otra cita"), ahora + timedelta(minutes=5))
+    assert whatsapp.enlaces[antes:] and "/reservar?r=" in whatsapp.enlaces[-1][3]

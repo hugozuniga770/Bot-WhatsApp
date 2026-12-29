@@ -70,7 +70,7 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
     ignorados = reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
     # Los pagos se miran con las mismas fechas que la pestaña Pagos: el de ayer sigue faltando revisar
     pagos = [c for c in almacen.citas(eid, ahora - timedelta(days=2), ahora + timedelta(days=reservas.DIAS_A_MIRAR + 2))
-             if c["estado"] == "por_revisar"]
+             if reservas.pago_por_revisar(c)]
     por_confirmar = [c for c in citas if c["estado"] == "por_confirmar" and c["fin"] > ahora]
 
     escribir = []

@@ -19,6 +19,7 @@ SIN_ESPERA = timedelta(0)  # la web ofrece cualquier hora que todavía no empez�
 INTENTOS, CADA = 6, timedelta(hours=1)
 NOTA = "[Reservó en la página web]"
 
+_PAGO = re.compile(r"\b(?:pag\w*|comprobante|transfer\w*|deposit\w*|qr|adelanto|listo)\b")
 _MENSAJE = re.compile(r"soy (?P<nombre>[^\n]{2,80}?)\. Vi la p[áa]gina web y quiero reservar:(?P<lista>.*?)\n\s*Sede: (?P<sede>[^\n]+?)\.\s*\n"
                       r"\s*D[íi]a y hora: [^\n(]*\((?P<fecha>\d{2}/\d{2}/\d{4})\) a las (?P<hora>\d{2}:\d{2})", re.S | re.I)
 
@@ -69,6 +70,17 @@ def cita_en_curso(almacen, empresa_id: int, numero: str, ahora: datetime) -> dic
     p = almacen.paciente_por_telefono(empresa_id, numero)
     futuras = [c for c in almacen.citas_de_paciente(empresa_id, p["id"]) if c["estado"] in agenda.ACTIVAS and c["inicio"] > ahora] if p else []
     return min(futuras, key=lambda c: c["inicio"], default=None)
+
+
+def por_pagar(almacen, empresa_id: int, numero: str, ahora: datetime) -> dict | None:
+    """La reserva de la página a la que se le mandó el QR y todavía no mandó el comprobante."""
+    cita = cita_en_curso(almacen, empresa_id, numero, ahora)
+    return cita if cita and reservas.espera_comprobante(cita) else None
+
+
+def parece_comprobante(tipo: str, texto: str) -> bool:
+    """Una foto con un mensaje que no habla del pago («¿qué me recomiendas para esto?») no es el comprobante."""
+    return tipo in ("image", "document") and (not texto.strip() or bool(_PAGO.search(reglas._plano(texto))))
 
 
 def para_mostrar(cita: dict, zona: str) -> dict:
@@ -133,9 +145,10 @@ def guardar(almacen, empresa: dict, numero: str, p: dict, ahora: datetime, zona:
             servicio = f"{servicio} · para {completo}"  # el mismo teléfono, otra persona: la ficha no cambia de nombre
         minutos = int((empresa.get("agenda") or {}).get("duracion") or reglas.DURACION_POR_DEFECTO)
         pagado = bool(actual and (actual["adelanto"] or actual["comprobante_id"]))
+        pago = (actual or {}).get("avisos", {}).get("pago", "")
         precio = reservas.precio_valoracion(empresa, sede)
         datos = {"inicio": inicio, "fin": inicio + timedelta(minutes=minutos), "sede": sede, "servicio": servicio[:120],
-                 "avisos": {"para": inicio.isoformat(), "enviados": {}, "respuesta": "", "hora_del_paciente": True}}
+                 "avisos": {"para": inicio.isoformat(), "enviados": {}, "respuesta": "", "hora_del_paciente": True, **({"pago": pago} if pago else {})}}
         if not pagado:
             datos["estado"] = "confirmada" if confirma_sola(empresa, sede) else agenda.POR_CONFIRMAR
             datos["adelanto_pedido"] = reservas.adelanto_de(empresa, precio) if nuevo and precio else 0

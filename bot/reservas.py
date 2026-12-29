@@ -123,6 +123,20 @@ def reserva_activa(almacen, empresa_id: int, numero: str, ahora: datetime):
     return min(futuras, key=lambda c: c["inicio"]) if futuras else None
 
 
+def pago_por_revisar(cita: dict) -> bool:
+    """Llegó un comprobante y falta mirarlo. v3.39: las de la página web guardan el pago aparte y no pierden su estado."""
+    return cita["estado"] == "por_revisar" or _pago_web(cita) == "revisar"
+
+
+def espera_comprobante(cita: dict) -> bool:
+    """v3.39: reservó en la página, se le mandó el QR y todavía no mandó el comprobante."""
+    return _pago_web(cita) == "esperando"
+
+
+def _pago_web(cita: dict) -> str:
+    return (cita.get("avisos") or {}).get("pago", "") if cita["estado"] in ("confirmada", "por_confirmar") else ""
+
+
 def es_paciente_nuevo(almacen, empresa_id: int, paciente) -> bool:
     if not paciente:
         return True

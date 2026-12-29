@@ -95,6 +95,10 @@ RESPUESTA_COMPROBANTE = {
     "usted": "¡Gracias, {nombre}! Recibimos su comprobante. Lo revisamos y le confirmamos la cita del {dia} a las {hora} en {sede} por este chat.",
     "tu": "¡Gracias, {nombre}! Recibimos tu comprobante. Lo revisamos y te confirmamos la cita del {dia} a las {hora} en {sede} por este chat.",
 }
+RESPUESTA_COMPROBANTE_AGENDADA = {  # v3.39: reservó en la página y su cita ya estaba agendada
+    "usted": "¡Gracias, {nombre}! Recibimos su comprobante y lo revisamos. Su cita sigue agendada: {dia} a las {hora} en {sede}.",
+    "tu": "¡Gracias, {nombre}! Recibimos tu comprobante y lo revisamos. Tu cita sigue agendada: {dia} a las {hora} en {sede}.",
+}
 RESPUESTA_COMPROBANTE_ERROR = {
     "usted": "No pude abrir el archivo 😕 ¿Me lo reenvía como foto, por favor?",
     "tu": "No pude abrir el archivo 😕 ¿Me lo reenvías como foto, por favor?",
@@ -270,7 +274,7 @@ class Servicios:
 
             whatsapp = self._whatsapp(empresa)
             usa_agenda = reservas.activo(empresa) and canal == "whatsapp"
-            if msg.tipo in ("image", "document") and msg.media_id and usa_agenda:
+            if msg.tipo in ("image", "document") and msg.media_id and canal == "whatsapp" and (usa_agenda or reserva_web.activa(empresa)):
                 resultado = self._recibir_comprobante(empresa, msg, whatsapp, ahora)
                 if resultado:
                     return resultado
@@ -353,6 +357,7 @@ class Servicios:
                 return RESPONDIDO  # si no se pudo (se llenó, ya tenía cita), lo resuelve Claude
         reserva = {"nombre": pagina.RESERVAR, "ruta": enlace, "palabras": []} if canal == "whatsapp" and (
             enlace := reserva_web.ruta(self._firmar, empresa, tarjeta)) else None
+        con_cita = not reserva or reserva_web.cita_en_curso(self._almacen, eid, msg.numero, ahora) is not None
         # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
         if rafaga["tipos"] == ["text"] and not msg.anuncio:
             fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
@@ -360,7 +365,7 @@ class Servicios:
                 fija = None  # v3.36: la contesta Claude, que manda el consultorio con su mapa
             if fija:
                 fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
-                parte = pagina.que_mandar(empresa, msg.texto, fija, self._almacen.historial(eid, msg.numero), reserva) if canal == "whatsapp" else None
+                parte = pagina.que_mandar(empresa, msg.texto, fija, self._almacen.historial(eid, msg.numero), reserva, con_cita) if canal == "whatsapp" else None
                 envio, dicho = pagina.mandar(whatsapp, msg.numero, empresa, fija, parte, True) if parte else (whatsapp.enviar_texto(msg.numero, fija), fija)
                 if envio:
                     self._almacen.agregar(eid, msg.numero, "assistant", dicho, ahora)
@@ -417,7 +422,7 @@ class Servicios:
                 # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                     + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.instrucciones(bool(reserva)) if con_pagina else "") + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.instrucciones(bool(reserva), con_cita) if con_pagina else "") + quien_escribe(tarjeta, dueno) + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
                 herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion) \
                     + ([pagina.herramienta(empresa, bool(reserva))] if con_pagina else [])
                 respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
@@ -457,7 +462,7 @@ class Servicios:
         if con_pagina and texto and not pide_humano and not de_la_web:
             # v3.37: preguntó por precios, tratamientos o reservas y Claude no mandó la página: va igual, una vez por charla
             preguntado = " ".join(rafaga.get("textos") or [msg.texto])
-            de_la_web = [p for p in [pagina.que_mandar(empresa, preguntado, texto, historial, reserva)] if p]
+            de_la_web = [p for p in [pagina.que_mandar(empresa, preguntado, texto, historial, reserva, con_cita)] if p]
         if pide_humano or (notas and not texto):
             de_la_web = []
         if notas and not texto:
@@ -1203,6 +1208,9 @@ class Servicios:
         cita, c = r["cita"], reserva_web.para_mostrar(r["cita"], self._zona)
         reserva_web.anotar_correo(self._almacen, eid, numero, pedido["correo"])
         confirmada = cita["estado"] != agenda_negocio.POR_CONFIRMAR
+        tarjeta = self._almacen.contacto_por_numero(eid, numero)
+        if confirmada and tarjeta and tarjeta.get("pedido"):
+            self._almacen.actualizar_contacto(eid, tarjeta["id"], {"pedido": ""})  # lo que pidió por el chat ya quedó resuelto
         cuando = f"{c['dia']} a las {c['hora']}"
         self._almacen.registrar_evento(eid, "reserva", f"{'Reserva' if r['nueva'] else 'Cambio de cita'} desde la página web: {cita['paciente_nombre']}, {cuando} en {c['sede']}"
                                        f"{'' if confirmada else ' (por confirmar)'}.{' Aceptó los términos.' if acepto else ''}", ahora)
@@ -1243,6 +1251,7 @@ class Servicios:
             foto = whatsapp.enviar_imagen(numero, f"{self._url_base}/pago/{empresa['slug']}/qr?v={qr}", "QR para pagar")
             if foto:
                 notas.append("[Mandaste el QR de pago]")
+                self._almacen.actualizar_cita(eid, cita["id"], {"avisos": {**estado, "pago": "esperando"}}, ahora)
             else:
                 self._almacen.registrar_evento(eid, "error", f"No se pudo mandar el QR a {cita['paciente_nombre']} (código {foto.codigo}).", ahora)
         self._almacen.agregar(eid, numero, "assistant", " ".join(notas), ahora)
@@ -1312,7 +1321,10 @@ class Servicios:
         """Una foto o PDF de alguien con una reserva por pagar: se guarda y pasa a 'por revisar'."""
         eid = empresa["id"]
         cita = reservas.reserva_activa(self._almacen, eid, msg.numero, ahora)
+        web = None
         if not cita or cita["estado"] not in ("pendiente_pago", "por_revisar"):
+            web = cita = reserva_web.por_pagar(self._almacen, eid, msg.numero, ahora) if reserva_web.parece_comprobante(msg.tipo, msg.texto) else None
+        if not cita:
             return None  # no hay nada que pagar: se responde como siempre
         ok, datos = whatsapp.descargar_media(msg.media_id)
         if not ok:
@@ -1326,10 +1338,13 @@ class Servicios:
             whatsapp.enviar_texto(msg.numero, RESPUESTA_COMPROBANTE_TIPO[reglas.trato(empresa)])
             return COMPROBANTE_FALLIDO
         archivo_id = self._almacen.guardar_archivo(eid, "comprobante", tipo, contenido, ahora)
-        cita = self._almacen.actualizar_cita(eid, cita["id"], {"estado": "por_revisar", "comprobante_id": archivo_id}, ahora)
+        # v3.39: la reserva de la página sigue confirmada (o por confirmar) mientras se revisa el pago
+        cambio = {"avisos": {**avisos.estado_avisos(cita), "pago": "revisar"}} if web else {"estado": "por_revisar"}
+        cita = self._almacen.actualizar_cita(eid, cita["id"], {**cambio, "comprobante_id": archivo_id}, ahora)
         r = reservas.resumen(cita, self._zona)
         primer_nombre = (cita["paciente_nombre"] or "").split(" ")[0] or "gracias"
-        texto = RESPUESTA_COMPROBANTE[reglas.trato(empresa)].format(nombre=primer_nombre, dia=r["dia"], hora=r["hora"], sede=r["sede"])
+        respuesta = RESPUESTA_COMPROBANTE_AGENDADA if web and cita["estado"] == "confirmada" else RESPUESTA_COMPROBANTE
+        texto = respuesta[reglas.trato(empresa)].format(nombre=primer_nombre, dia=r["dia"], hora=r["hora"], sede=r["sede"])
         self._almacen.agregar(eid, msg.numero, "user", "[Mandó la foto del comprobante de pago]", ahora)
         if whatsapp.enviar_texto(msg.numero, texto):
             self._almacen.agregar(eid, msg.numero, "assistant", texto, ahora)

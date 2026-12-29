@@ -62,11 +62,13 @@ def parte_de(empresa: dict, nombre: str, reserva: dict | None = None) -> dict:
     return next(iter(nombradas(empresa, nombre)), partes(empresa)[0])
 
 
-def que_mandar(empresa: dict, pregunto: str, respuesta: str, historial: list[dict], reserva: dict | None = None) -> dict | None:
-    """La parte que va con esta respuesta aunque Claude no la haya pedido: una vez por charla y solo si viene al caso."""
+def que_mandar(empresa: dict, pregunto: str, respuesta: str, historial: list[dict], reserva: dict | None = None,
+               con_cita: bool = True) -> dict | None:
+    """La parte que va con esta respuesta aunque Claude no la haya pedido: una vez por charla y solo si viene al caso.
+    `con_cita`: todavía tiene una cita por delante; si ya pasó o se canceló, puede volver a reservar."""
     plano = reglas._plano(pregunto)
     del_bot = [m["content"] for m in historial if m["role"] == "assistant"]
-    if not activa(empresa) or _URGENTE.search(plano) or any(YA_RESERVO in x for x in del_bot):
+    if not activa(empresa) or _URGENTE.search(plano) or con_cita and any(YA_RESERVO in x for x in del_bot):
         return None
     if reserva and _QUIERE_CITA.search(plano) and not any(NOTA in x for x in del_bot[-1:]):
         return reserva  # quiere su cita: aunque el enlace ya esté más arriba en la charla
@@ -119,12 +121,14 @@ def herramienta(empresa: dict, con_reserva: bool = False) -> dict:
     }
 
 
-def instrucciones(con_reserva: bool = False) -> str:
-    return _GENERAL + (_RESERVA if con_reserva else "")
+def instrucciones(con_reserva: bool = False, con_cita: bool = False) -> str:
+    return _GENERAL + (_RESERVA + (_CON_CITA if con_cita else _SIN_CITA) if con_reserva else "")
 
 
 _GENERAL = ("- El negocio tiene página web. Usa enviar_pagina para que la persona vea ahí los tratamientos, los precios y las horas libres. El botón va "
             "pegado a tu respuesta: escribe la respuesta igual y di en pocas palabras qué va a ver. No escribas la dirección ni digas que no hay página.\n")
 _RESERVA = (f"- Para agendar, lo primero es enviar_pagina con la parte «{RESERVAR}»: la persona elige ahí el día y la hora, pone su nombre y la cita entra sola a "
             "la agenda; el resumen y el QR le llegan después por este chat. No le pidas esos datos aquí ni inventes horas libres. Si prefiere hacerlo por el chat, o la "
-            "página no le funciona, sigue tú como siempre. Si en el historial dice «[Reservó en la página web]», ya tiene su cita: no la anotes de nuevo.\n")
+            "página no le funciona, sigue tú como siempre.\n")
+_CON_CITA = "- Esta persona ya tiene una cita por delante en la agenda: no la anotes de nuevo.\n"
+_SIN_CITA = "- Esta persona no tiene ninguna cita por delante, aunque el historial diga que reservó antes: si quiere otra, manda la página.\n"
