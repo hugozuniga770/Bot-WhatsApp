@@ -526,7 +526,7 @@ class Servicios:
         items = [i for i in (e.get("items") or []) if isinstance(i, dict)]
         dicho = "\n".join(str(x or "") for x in (e.get("texto"), *(e.get("opciones") or []), e.get("titulo"), e.get("pie"),
                                                  *(v for i in items for v in (i.get("nombre"), i.get("detalle")))))
-        columna = "\n".join(f"Bs {n}" for i in items for n in re.findall(r"\d[\d.,]*\d|\d", str(i.get("precio") or "")))
+        columna = "\n".join(precios.con_moneda(str(i.get("precio") or "")) for i in items)
         return precios.fuera_de_lista(f"{dicho}\n{columna}", permitidos)
 
     def _con_precios_de_la_lista(self, empresa: dict, texto: str, permitidos: set, historial: list, ahora: datetime) -> str:
