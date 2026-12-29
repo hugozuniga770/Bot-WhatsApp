@@ -6,6 +6,7 @@ del panel de administración).
 """
 from datetime import date, datetime, timedelta
 from functools import wraps
+from zoneinfo import ZoneInfo
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, session,
                    url_for)
@@ -197,10 +198,65 @@ def hoy():
     _solo_si_activo()
     c = ctx()
     p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
-    abiertas = c.almacen.solicitudes(g.empresa["id"], None, S.ABIERTAS)
+    eid = g.empresa["id"]
+    abiertas = c.almacen.solicitudes(eid, None, S.ABIERTAS)
+    sin_cerrar = P.sin_cerrar(c.almacen, g.empresa, c.ahora())
+    en_curso: dict = {}  # la cita que ya tiene cada persona de la lista: «Ya la agendé» la mueve
+    for x in c.almacen.citas(eid, c.ahora() - timedelta(days=1), c.ahora() + timedelta(days=60)):
+        en_curso.setdefault(x.get("paciente_telefono"), []).append(x)
+    for i in p["escribir"]:
+        i["sede"] = A.leer_pedido_guardado(i["pedido"], A.sedes(g.empresa))["sede"]
+        i["en_curso"] = i["cita"] or A.cita_en_curso(en_curso.get(i["numero"], []), c.ahora())
+    comentarios = {x["paciente_telefono"]: (c.almacen.contacto_por_numero(eid, x["paciente_telefono"]) or {}).get("notas") or ""
+                   for x in [*p["confirmar"], *p["citas"]] if x.get("paciente_telefono")}
     return render_template("negocio/hoy.html", p=p, dia=_hoy(), sin_escribir=[i for i in p["escribir"] if not i["escrito"]],
                            escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas), con_solicitudes="solicitudes" in W.visibles(g.empresa),
+                           sin_cerrar=sin_cerrar, comentarios=comentarios, sedes=A.sedes(g.empresa), encuesta=P.config(g.empresa)["automatico"],
                            clave_push=c.notificador.clave_publica)
+
+
+@negocio.post("/hoy/<accion>")
+@requiere_usuario
+def resolver(accion):
+    """v3.41: lo que la dueña resuelve desde «Hoy»: «Ya la agendé», «Ya vino», un comentario, o quitarlo de la lista."""
+    _solo_si_activo()
+    c = ctx()
+    eid, ahora, form = g.empresa["id"], c.ahora(), request.form
+    cita = _cita_o_404(int(form["cita"])) if form.get("cita", "").isdigit() else None
+    numero = (cita or {}).get("paciente_telefono") or ""
+    tarjeta = _contacto_o_404(int(form["contacto"])) if form.get("contacto", "").isdigit() else \
+        c.almacen.contacto_por_numero(eid, numero) if numero else None
+    if not cita and not tarjeta:
+        abort(404)
+    nombre = cita["paciente_nombre"] if cita else K.nombre_de(tarjeta) or telefono(tarjeta["numero"])
+    if not cita and accion in ("agendar", "vino") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
+        cita = A.cita_en_curso(c.almacen.citas_de_paciente(eid, paciente["id"]), ahora)
+    volver = redirect(url_for(".hoy"))
+    if accion == "comentario":
+        if not tarjeta and not numero:
+            abort(404)
+        tarjeta = tarjeta or c.almacen.anotar_contacto(eid, numero, ahora)
+        texto = S.limpiar(form.get("comentario", ""))[:2000]
+        c.almacen.actualizar_contacto(eid, tarjeta["id"], {"notas": texto})
+        flash(f"Comentario de {nombre} {'guardado' if texto else 'borrado'}.", "ok")
+    elif accion == "quitar":
+        A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
+        flash(f"{nombre} ya no sale en la lista.", "ok")
+    elif accion in ("agendar", "vino"):
+        hacer = A.agendar_desde_hoy if accion == "agendar" else A.vino_desde_hoy
+        nueva, errores = hacer(c.almacen, g.empresa, tarjeta, cita, nombre, form, ahora, _zona())
+        if errores:
+            flash(f"{nombre}: {' '.join(errores.values())}", "error")
+            return volver
+        dia = R.texto_dia(nueva["inicio"], _zona())
+        if accion == "agendar":
+            flash(f"La cita de {nombre} quedó para el {dia} a las {nueva['inicio'].astimezone(ZoneInfo(_zona())):%H:%M}.", "ok")
+        else:
+            pronto = P.config(g.empresa)["automatico"] and ahora - nueva["inicio"] <= timedelta(days=A.DIAS_ENCUESTA)
+            flash(f"Anotado: {nombre} vino el {dia}." + (" El bot le pregunta cómo le fue." if pronto else ""), "ok")
+    else:
+        abort(404)
+    return volver
 
 
 @negocio.route("/preguntar", methods=["GET", "POST"])
@@ -501,7 +557,7 @@ def reactivar_bot(cid):
 def pedido_listo(cid):
     """La dueña ya confirmó (o descartó) el pedido de cita: deja de salir como pendiente."""
     actual = _contacto_o_404(cid)
-    ctx().almacen.actualizar_contacto(g.empresa["id"], cid, {"pedido": ""})
+    A.cerrar_pendiente(ctx().almacen, g.empresa["id"], actual, ctx().ahora())
     flash(f"Pedido de {K.nombre_de(actual) or telefono(actual['numero'])} marcado como atendido.", "ok")
     destino = request.form.get("volver") or ""
     return redirect(destino if destino.startswith(("/negocio/clientes", "/negocio/hoy")) else url_for(".clientes", etapa="pedidos"))

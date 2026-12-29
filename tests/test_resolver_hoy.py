@@ -1,0 +1,200 @@
+"""v3.41: comentario, «Ya la agendé» y «Ya vino» desde «Hoy». Requisito BOT-RF-124."""
+from datetime import timedelta
+
+import pytest
+
+from bot import agenda as A
+from bot import pendientes as P
+from bot import reglas
+from bot.reglas import EcoDelNegocio
+from test_hoy_y_solicitudes import (ANA, LUIS, PEDIDO, ZONA, app, entrar, notificador, pide_cita, servicios,  # noqa: F401
+                                    WhatsAppConPlantillas)
+
+HOY = "2026-11-07"
+
+
+@pytest.fixture
+def whatsapp():
+    w = WhatsAppConPlantillas()
+    w.enviar_botones = lambda numero, texto, botones: w.enviar_texto(numero, texto)
+    return w
+
+
+@pytest.fixture
+def activa(almacen, empresa, ahora):
+    return almacen.actualizar_empresa(empresa["id"], {"recordatorios": {"activo": True, "automatico": True}, "avisos": {"activo": True},
+                                                      "agenda": {"duracion": 60, "cupos": 6, "turnos": []}}, ahora)
+
+
+@pytest.fixture
+def hacer(app, almacen, activa, ahora):  # noqa: F811
+    web, csrf, _ = entrar(app, almacen, activa, ahora)
+
+    def _hacer(accion, **datos):
+        r = web.post(f"/negocio/hoy/{accion}", data={"csrf": csrf, **datos}, follow_redirects=True)
+        return r.get_data(as_text=True) if r.status_code == 200 else r.status_code
+    _hacer.web = web
+    return _hacer
+
+
+def citas_de(almacen, telefono):
+    p = almacen.paciente_por_telefono(1, telefono)
+    return almacen.citas_de_paciente(1, p["id"]) if p else []
+
+
+def test_RF124_el_comentario_queda_en_la_tarjeta_y_no_cierra_el_pendiente(hacer, almacen, activa, ahora):
+    t = pide_cita(almacen, ANA, "Ana", ahora)
+    html = hacer("comentario", contacto=t["id"], comentario="Viaja, <b>vuelve</b> en enero")
+    assert "Viaja, &lt;b&gt;vuelve&lt;/b&gt; en enero</p>" in html
+    assert almacen.contacto(1, t["id"])["notas"].startswith("Viaja") and len(P.lista(almacen, activa, ahora, ZONA)["escribir"]) == 1
+    hacer("comentario", contacto=t["id"], comentario="")
+    assert almacen.contacto(1, t["id"])["notas"] == ""
+
+
+def test_RF124_comentar_una_cita_de_quien_nunca_escribio(hacer, almacen, ahora):
+    p = almacen.crear_paciente(1, "Luis Roca", LUIS, ahora)
+    c = almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": ahora, "fin": ahora + timedelta(hours=1), "estado": "confirmada"}, ahora)
+    assert "Llega tarde</p>" in hacer("comentario", cita=c["id"], comentario="Llega tarde")
+    assert almacen.contacto_por_numero(1, LUIS)["notas"] == "Llega tarde"
+
+
+def test_RF124_ya_la_agende_deja_la_cita_confirmada_y_le_avisa(hacer, almacen, servicios, whatsapp, activa, ahora):  # noqa: F811
+    t = pide_cita(almacen, ANA, "Ana Paz", ahora)
+    almacen.agregar(1, ANA, "user", "quiero cita", ahora)
+    assert "quedó para el" in hacer("agendar", contacto=t["id"], fecha="2026-11-10", hora="10:30", sede="Top Center")
+    [c] = citas_de(almacen, ANA)
+    assert (c["estado"], c["sede"], c["servicio"], c["inicio"]) == \
+        ("confirmada", "Top Center", "valoración", reglas.momento_local(reglas.dia_local(ahora, ZONA) + timedelta(days=3), "10:30", ZONA))
+    assert P.lista(almacen, activa, ahora, ZONA)["escribir"] == [] and P.sin_cerrar(almacen, activa, ahora) == []
+    assert [x[1] for x in servicios.enviar_avisos(activa, ahora)] == ["confirmacion"] and whatsapp.enviados[-1][0] == ANA
+
+
+def test_RF124_agendar_mueve_la_que_ya_tenia_y_no_la_duplica(hacer, almacen, activa, ahora):
+    t = pide_cita(almacen, ANA, "Ana Paz", ahora)
+    A.cita_de_pedido(almacen, activa, ANA, PEDIDO, ahora, ZONA)
+    hacer("agendar", contacto=t["id"], fecha="2026-11-10", hora="10:30")
+    hacer("agendar", contacto=t["id"], fecha="2026-11-12", hora="11:00")
+    [c] = citas_de(almacen, ANA)
+    assert c["estado"] == "confirmada" and c["inicio"].isoformat().startswith("2026-11-12T") and c["servicio"] == "incontinencia"
+
+
+def test_RF124_agendar_no_acepta_una_fecha_pasada_ni_vacia(hacer, almacen, ahora):
+    t = pide_cita(almacen, ANA, "Ana", ahora)
+    assert "ya pasaron" in hacer("agendar", contacto=t["id"], fecha="2026-11-01", hora="10:30")
+    assert "Elige el día" in hacer("agendar", contacto=t["id"], fecha="", hora="")
+    assert citas_de(almacen, ANA) == [] and almacen.contacto(1, t["id"])["pedido"]
+
+
+def test_RF124_ya_vino_manda_la_encuesta_una_sola_vez(hacer, almacen, servicios, whatsapp, activa, mensaje, ahora):  # noqa: F811
+    t = pide_cita(almacen, ANA, "Ana Paz", ahora)
+    almacen.agregar(1, ANA, "user", "quiero cita", ahora)
+    assert "cómo le fue" in hacer("vino", contacto=t["id"], fecha=HOY)
+    hacer("vino", contacto=t["id"], fecha=HOY)  # tocó dos veces
+    [c] = citas_de(almacen, ANA)
+    assert c["estado"] == "atendida" and servicios.enviar_avisos(activa, ahora) == []
+    luego = ahora + timedelta(hours=1, minutes=1)
+    assert [x[1] for x in servicios.enviar_avisos(activa, luego)] == ["despues"]
+    assert servicios.enviar_avisos(activa, luego + timedelta(minutes=15)) == []
+    servicios.atender(activa, mensaje("Sí asistí", numero=ANA), luego + timedelta(minutes=20))
+    servicios.atender(activa, mensaje("5", numero=ANA), luego + timedelta(minutes=21))
+    [s] = almacen.seguimientos(1)
+    assert (s["asistio"], s["nota"]) == (True, 5) and almacen.cita(1, c["id"])["estado"] == "atendida"
+
+
+def test_RF124_ya_vino_hace_unos_dias_tambien_y_hace_mucho_no(hacer, almacen, servicios, activa, ahora):  # noqa: F811
+    a, b = pide_cita(almacen, ANA, "Ana", ahora - timedelta(days=6)), pide_cita(almacen, LUIS, "Luis", ahora - timedelta(days=13))
+    for n in (ANA, LUIS):
+        almacen.agregar(1, n, "user", "hola", ahora)
+    assert "cómo le fue" in hacer("vino", contacto=a["id"], fecha="2026-11-02")
+    hacer("vino", contacto=b["id"], fecha="2026-10-27")
+    assert [(x[0], x[1]) for x in servicios.enviar_avisos(activa, ahora)] == [(citas_de(almacen, ANA)[0]["id"], "despues")]
+
+
+def test_RF124_ya_vino_no_toca_la_proxima_cita(hacer, almacen, ahora):
+    t = pide_cita(almacen, ANA, "Ana", ahora)
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    prox = almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": ahora + timedelta(days=5), "fin": ahora + timedelta(days=5, hours=1),
+                                  "estado": "confirmada"}, ahora)
+    hacer("vino", contacto=t["id"], fecha=HOY)
+    assert almacen.cita(1, prox["id"])["estado"] == "confirmada" and sorted(c["estado"] for c in citas_de(almacen, ANA)) == ["atendida", "confirmada"]
+
+
+def test_RF124_marcar_atendida_en_la_ficha_no_manda_encuesta_sola(almacen, servicios, activa, ahora):  # noqa: F811
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    antes = ahora - timedelta(hours=5)
+    almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": antes, "fin": antes + timedelta(hours=1), "estado": "atendida"}, ahora)
+    assert servicios.enviar_avisos(activa, ahora) == []
+
+
+def test_RF124_los_que_quedaron_como_ya_le_confirme_se_pueden_resolver(hacer, almacen, activa, ahora):
+    t = pide_cita(almacen, ANA, "Ana", ahora - timedelta(days=3))
+    almacen.actualizar_contacto(1, t["id"], {"pedido": ""})  # como lo dejaba el botón de antes
+    pide_cita(almacen, LUIS, "Luis", ahora)
+    assert [i["nombre"] for i in P.sin_cerrar(almacen, activa, ahora)] == ["Ana"]
+    assert "¿qué pasó?" in hacer.web.get("/negocio/hoy").get_data(as_text=True)
+    hacer("quitar", contacto=t["id"])
+    assert P.sin_cerrar(almacen, activa, ahora) == []
+
+
+def test_RF124_quien_espera_sale_al_resolverlo_y_vuelve_si_escribe(hacer, almacen, servicios, activa, ahora):  # noqa: F811
+    servicios.registrar_eco(activa, EcoDelNegocio("e1", ANA, "text", "Hola Ana"), ahora - timedelta(minutes=30))
+    t = almacen.anotar_contacto(1, ANA, ahora, fecha=ahora - timedelta(minutes=5), de="cliente")
+    ver = lambda: len(P.lista(almacen, activa, ahora, ZONA)["escribir"])  # noqa: E731
+    assert ver() == 1
+    hacer("quitar", contacto=t["id"])
+    assert ver() == 0
+    almacen.anotar_contacto(1, ANA, ahora, fecha=ahora + timedelta(minutes=1), de="cliente")
+    assert ver() == 1
+
+
+def test_RF124_no_se_toca_lo_de_otro_negocio(hacer, almacen, ahora):
+    otra = almacen.crear_empresa("Otra", "otra", ahora)
+    t = almacen.anotar_contacto(otra["id"], ANA, ahora, fecha=ahora, de="cliente")
+    p = almacen.crear_paciente(otra["id"], "Ana", ANA, ahora)
+    c = almacen.crear_cita(otra["id"], {"paciente_id": p["id"], "inicio": ahora, "fin": ahora, "estado": "confirmada"}, ahora)
+    for accion in ("comentario", "agendar", "vino", "quitar"):
+        assert hacer(accion, contacto=t["id"]) == 404 and hacer(accion, cita=c["id"]) == 404 and hacer(accion) == 404
+
+
+def test_RF124_cerrado_se_guarda_igual_en_los_dos_almacenes(almacen_contrato, ahora):
+    a = almacen_contrato
+    e = a.crear_empresa("Uno", "uno", ahora)
+    t = a.anotar_contacto(e["id"], ANA, ahora, fecha=ahora, de="cliente")
+    assert t["cerrado"] is None
+    assert a.actualizar_contacto(e["id"], t["id"], {"cerrado": ahora})["cerrado"] == ahora
+
+
+@pytest.mark.parametrize("accion, datos", [("vino", {"fecha": HOY}), ("agendar", {"fecha": "2026-11-10", "hora": "10:30"})])
+def test_RF124_sin_consultorios_en_el_horario_no_se_borra_el_de_la_cita(hacer, almacen, ahora, accion, datos):
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    c = almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": ahora - timedelta(hours=2), "fin": ahora - timedelta(hours=1), "sede": "INCOR",
+                               "estado": "confirmada"}, ahora)
+    hacer(accion, cita=c["id"], **datos)
+    assert almacen.cita(1, c["id"])["sede"] == "INCOR"
+
+
+def test_RF124_la_encuesta_no_sale_pasados_los_siete_dias_justos(almacen, servicios, activa, ahora):  # noqa: F811
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    almacen.agregar(1, ANA, "user", "hola", ahora)
+    antes = ahora - timedelta(days=7, hours=3)
+    almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": antes, "fin": antes + timedelta(hours=1), "estado": "atendida",
+                           "avisos": {"encuesta": True}}, ahora)
+    assert servicios.enviar_avisos(activa, ahora) == []
+
+
+def test_RF124_dos_citas_el_mismo_dia_se_marcan_por_separado(hacer, almacen, ahora):
+    p = almacen.crear_paciente(1, "Ana", ANA, ahora)
+    a, b = (almacen.crear_cita(1, {"paciente_id": p["id"], "inicio": ahora - timedelta(hours=h), "fin": ahora - timedelta(hours=h - 1),
+                                   "estado": "confirmada"}, ahora) for h in (5, 2))
+    hacer("vino", cita=a["id"], fecha=HOY)
+    hacer("vino", cita=b["id"], fecha=HOY)
+    hacer("vino", cita=b["id"], fecha=HOY)
+    assert [c["estado"] for c in citas_de(almacen, ANA)] == ["atendida", "atendida"]
+
+
+def test_RF124_al_quitarlo_su_cita_por_confirmar_tampoco_sale(hacer, almacen, activa, ahora):
+    t = pide_cita(almacen, ANA, "Ana Paz", ahora)
+    A.cita_de_pedido(almacen, activa, ANA, PEDIDO, ahora, ZONA)
+    hacer("quitar", contacto=t["id"])
+    p = P.lista(almacen, activa, ahora, ZONA)
+    assert p["escribir"] == [] and p["confirmar"] == []

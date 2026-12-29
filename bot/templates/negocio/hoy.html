@@ -2,10 +2,40 @@
 {% from "_macros.html" import notificaciones, pregunta_agenda %}
 {% block titulo %}Hoy · {{ g.empresa.nombre }}{% endblock %}
 {% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% endblock %}
+{% macro ocultos(campo, id) %}<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="{{ campo }}" value="{{ id }}">{% endmacro %}
+{% macro elegir_sede(elegida) %}{% if sedes %}
+<label>Consultorio <select name="sede" required>{% if elegida not in sedes %}<option value="{{ elegida }}">{{ elegida or 'Elige' }}</option>{% endif %}{% for s in sedes %}<option {% if s == elegida %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>{% endif %}{% endmacro %}
+{# v3.41: lo que se resuelve sin salir de «Hoy». `campo` es «contacto» o «cita» #}
+{% macro resolver(campo, id, comentario, cita, con_comentario=True, sede='') %}
+<div class="resolver">
+  {% if comentario %}<p class="comentario texto-pedido">{{ comentario }}</p>{% endif %}
+  <details name="r-{{ campo }}-{{ id }}"><summary class="boton">{{ 'Cambiar su cita' if cita and cita.estado != 'por_confirmar' else 'Ya la agendé' }}</summary>
+    <form method="post" action="{{ url_for('negocio.resolver', accion='agendar') }}">{{ ocultos(campo, id) }}
+      {% if cita and cita.estado != 'por_confirmar' %}<p>Ahora está para el {{ cita.inicio | dia_local | dia_largo }} a las {{ cita.inicio | hora }}. ¿Para cuándo queda?</p>{% endif %}
+      <div class="fila-doble"><label>Día <input type="date" name="fecha" min="{{ dia.isoformat() }}" required></label>
+        <label>Hora <input type="time" name="hora" step="300" required></label></div>
+      {{ elegir_sede(cita.sede if cita and cita.sede else sede) }}
+      <button class="boton principal" type="submit">Guardar la cita</button>
+    </form></details>
+  <details name="r-{{ campo }}-{{ id }}"><summary class="boton">Ya vino</summary>
+    <form method="post" action="{{ url_for('negocio.resolver', accion='vino') }}">{{ ocultos(campo, id) }}
+      <label>¿Qué día vino? <input type="date" name="fecha" value="{{ dia.isoformat() }}" max="{{ dia.isoformat() }}" required></label>
+      {{ elegir_sede(cita.sede if cita and cita.sede else sede) }}
+      {% if encuesta %}<p class="suave chico">El bot le pregunta cómo le fue.</p>{% endif %}
+      <button class="boton principal" type="submit">Anotar que vino</button>
+    </form></details>
+  {% if con_comentario %}<details name="r-{{ campo }}-{{ id }}"><summary class="boton">Comentario</summary>
+    <form method="post" action="{{ url_for('negocio.resolver', accion='comentario') }}">{{ ocultos(campo, id) }}
+      <label>Comentario <span class="ayuda">Solo lo ven tú y tu asistente.</span>
+        <textarea name="comentario" rows="3" maxlength="2000">{{ comentario }}</textarea></label>
+      <button class="boton principal" type="submit">Guardar comentario</button>
+    </form></details>{% endif %}
+</div>
+{% endmacro %}
 {% macro persona(i) %}
 <li class="{{ 'urgente' if not i.escrito }}">
   <strong>{{ i.nombre }}</strong>
-  <p>{% if i.tipo == 'pedido' %}Pidió cita {{ hace(i.desde) }}{% if i.cita %}, anotada para el {{ i.cita.inicio | dia_local | dia_largo }} a las {{ i.cita.inicio | hora }}{% if i.cita.sede %} en {{ i.cita.sede }}{% endif %}{% endif %}.{% elif i.escrito %}Te respondió {{ hace(i.desde) }}.{% else %}Quiere hablar contigo. Última vez: {{ hace(i.desde) }}.{% endif %}</p>
+  <p>{% if i.tipo in ('pedido', 'cerrado') %}Pidió cita {{ hace(i.desde) }}{% if i.cita %}, anotada para el {{ i.cita.inicio | dia_local | dia_largo }} a las {{ i.cita.inicio | hora }}{% if i.cita.sede %} en {{ i.cita.sede }}{% endif %}{% endif %}.{% elif i.escrito %}Te respondió {{ hace(i.desde) }}.{% else %}Quiere hablar contigo. Última vez: {{ hace(i.desde) }}.{% endif %}</p>
   <div class="acciones">
     {% if i.es_telefono %}
     <a class="boton principal" href="{{ (escribirle(i.cita) if i.cita else '') or 'https://wa.me/' ~ i.numero }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
@@ -13,15 +43,13 @@
     {% endif %}
     {% if i.cita %}
     <a class="boton texto" href="{{ url_for('negocio.cita', cid=i.cita.id) }}">Ver y confirmar</a>
-    {% elif i.tipo == 'pedido' %}
-    <form method="post" action="{{ url_for('negocio.pedido_listo', cid=i.id) }}">
-      <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="volver" value="{{ url_for('negocio.hoy') }}">
-      <button class="boton texto" type="submit">Ya le confirmé</button>
-    </form>
     {% else %}
     <a class="boton texto" href="{{ url_for('negocio.cliente', cid=i.id) }}">Ver tarjeta</a>
     {% endif %}
   </div>
+  {{ resolver('contacto', i.id, i.comentario, i.en_curso, sede=i.sede) }}
+  <form method="post" action="{{ url_for('negocio.resolver', accion='quitar') }}">{{ ocultos('contacto', i.id) }}
+    <button class="boton texto chico" type="submit">Quitar de la lista</button></form>
 </li>
 {% endmacro %}
 {% block contenido %}
@@ -47,7 +75,8 @@
         {% set wa = escribirle(c) %}{% if wa %}<a class="boton principal" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
         <a class="boton" href="tel:+{{ c.paciente_telefono }}">Llamar</a>{% endif %}
         <a class="boton texto" href="{{ url_for('negocio.cita', cid=c.id) }}">Ver y confirmar</a>
-      </div></li>
+      </div>
+      {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono) }}</li>
     {% endfor %}
   </ul>
 </section>
@@ -64,16 +93,25 @@
 <section class="seccion" aria-labelledby="t-citas">
   <h2 id="t-citas">Citas de hoy</h2>
   {% if p.citas %}
-  <ul class="agenda">
+  <ul class="agenda citas-hoy">
     {% for c in p.citas %}
     <li class="cita {{ c.estado }}"><a href="{{ url_for('negocio.cita', cid=c.id) }}">
       <time datetime="{{ c.inicio.isoformat() }}">{{ c.inicio | hora }}</time>
       <span class="quien"><strong>{{ c.paciente_nombre }}</strong><span class="suave chico">{{ c.servicio or 'Sin detalle' }}{% if c.sede %} · {{ c.sede }}{% endif %}</span></span>
-      <span class="estado-cita">{{ c.estado | estado_cita }}</span></a></li>
+      <span class="estado-cita">{{ c.estado | estado_cita }}</span></a>
+      {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono) }}</li>
     {% endfor %}
   </ul>
   {% else %}<p class="suave">Hoy no tienes citas.</p>{% endif %}
 </section>
+
+{% if sin_cerrar %}
+<section class="seccion" aria-labelledby="t-cerrar">
+  <h2 id="t-cerrar">Ya les confirmaste: ¿qué pasó?</h2>
+  <p class="suave">Quedaron con «Ya le confirmé», sin una cita anotada. Di si vinieron o para cuándo las agendaste.</p>
+  <ul class="pendientes">{% for i in sin_cerrar %}{{ persona(i) }}{% endfor %}</ul>
+</section>
+{% endif %}
 
 {% if escritos %}
 <section class="seccion" aria-labelledby="t-escritos">

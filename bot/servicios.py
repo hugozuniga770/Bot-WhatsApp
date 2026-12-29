@@ -1409,7 +1409,9 @@ class Servicios:
         if cfg["plantillas"]:
             whatsapp = self._whatsapp(empresa)
             empresa = self._refrescar_plantillas(empresa, whatsapp, ahora)
-        for cita in self._almacen.citas(eid, ahora - timedelta(days=3), ahora + timedelta(days=15)):
+        for cita in self._almacen.citas(eid, ahora - timedelta(days=agenda_negocio.DIAS_ENCUESTA + 1), ahora + timedelta(days=15)):
+            if cita["inicio"] < ahora - timedelta(days=3) and cita["estado"] != "atendida":
+                continue  # v3.41: de las más viejas solo interesa «Ya vino»
             tipos = avisos.que_toca(cita, cfg, ahora, self._zona)
             if not tipos:
                 continue
@@ -1486,7 +1488,9 @@ class Servicios:
             while vieja := self._almacen.seguimiento_abierto(eid, numero, encuesta.ABIERTOS, ahora - encuesta.VIGENCIA):
                 self._almacen.actualizar_seguimiento(eid, vieja["id"], {"paso": "fin"}, ahora)
             s = self._almacen.crear_seguimiento(eid, cita["paciente_id"], cita["id"], "asistio", ahora)
-            if s["creada"] != ahora:  # la cita se movió después de una encuesta anterior: se pregunta de nuevo
+            if cita["estado"] == "atendida":  # v3.41: la dueña ya dijo que vino; no se pierde lo que haya anotado
+                self._almacen.actualizar_seguimiento(eid, s["id"], {"paso": "asistio", "asistio": True}, ahora)
+            elif s["creada"] != ahora:  # la cita se movió después de una encuesta anterior: se pregunta de nuevo
                 self._almacen.actualizar_seguimiento(eid, s["id"], encuesta.NUEVA, ahora)
         return anotar(ahora.isoformat())
 

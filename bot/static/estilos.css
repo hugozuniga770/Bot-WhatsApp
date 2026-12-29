@@ -351,3 +351,15 @@ img.comprobante.qr { max-width: 220px; }
 .pregunta-agenda label { font-weight: 600; }
 .pregunta-agenda .boton { justify-self: start; }
 .respuesta-agenda { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* v3.41: agendar, anotar que vino y comentar sin salir de «Hoy» */
+.resolver { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+.resolver > .comentario { flex-basis: 100%; margin: 0; padding: .5rem .7rem; border-left: 3px solid var(--tajibo); background: var(--hundido); }
+.resolver > details[open] { flex-basis: 100%; }
+.resolver > details > summary { display: inline-flex; align-items: center; list-style: none; padding: .4rem .9rem; }
+.resolver > details > summary::-webkit-details-marker { display: none; }
+.resolver > details[open] > summary { border-color: var(--tajibo); }
+.resolver label { margin-top: .7rem; }
+.resolver form .boton { margin-top: .8rem; }
+.citas-hoy li.cita { flex-direction: column; padding-bottom: .7rem; }
+.citas-hoy .resolver { margin-top: .2rem; }

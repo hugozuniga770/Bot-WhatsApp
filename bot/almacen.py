@@ -180,6 +180,8 @@ CREATE INDEX IF NOT EXISTS contactos_por_fecha ON contactos (empresa_id, ultimo_
 -- v3.6: el pedido de cita que anotó el bot (lo confirma la dueña)
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido TEXT NOT NULL DEFAULT '';
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS pedido_fecha TIMESTAMPTZ;
+-- v3.41: cuándo la dueña cerró ese pendiente en «Hoy»
+ALTER TABLE contactos ADD COLUMN IF NOT EXISTS cerrado TIMESTAMPTZ;
 -- v3.8.5: lo que costó cada día en USD, calculado con el precio del modelo de cada llamada
 ALTER TABLE uso ADD COLUMN IF NOT EXISTS costo NUMERIC(14, 6) NOT NULL DEFAULT 0;
 -- v3.26: lo que cada negocio le pide a quien administra el bot
@@ -241,9 +243,9 @@ EDITABLES_PACIENTE = ("nombre", "telefono", "sin_recordatorios")
 CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nombre_perfil", "en_agenda", "etapa",
                    "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto", "primer_contacto",
                    "ultimo_contacto", "ultimo_de", "mensajes", "por_clasificar", "clasificado", "creado",
-                   "pedido", "pedido_fecha")
+                   "pedido", "pedido_fecha", "cerrado")
 EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto",
-                      "por_clasificar", "clasificado", "pedido", "pedido_fecha")
+                      "por_clasificar", "clasificado", "pedido", "pedido_fecha", "cerrado")
 CAMPOS_SOLICITUD = ("id", "empresa_id", "autor", "texto", "urgente", "origen", "estado", "respuesta", "creada", "actualizada")
 CAMPOS_SUSCRIPCION = ("id", "empresa_id", "usuario_id", "endpoint", "datos", "creada")
 CAMPOS_SEGUIMIENTO = ("id", "empresa_id", "paciente_id", "cita_id", "paso", "asistio", "nota", "comentario", "motivo", "alerta",
