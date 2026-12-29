@@ -331,6 +331,9 @@ def _mantener_despierto(url_publica: str, cada_segundos: int = 600):
             log.warning("No se pudo visitar /salud para mantener despierto el bot: %s", e.__class__.__name__)
 
 
+AL_ARRANCAR = 120  # segundos: cuando Render ya apagó la versión anterior
+
+
 def _tareas_de_fondo(contexto, cada_minutos: int | None = None, vigilante=None):
     """Todas las tareas que tocan la base, juntas y cada 15 minutos (v3.21, C-47), para que Neon pueda dormir:
     liberar reservas vencidas (v3.1), ordenar tarjetas y aprender de la dueña (v3.5, v3.7), mandar los avisos
@@ -346,9 +349,25 @@ def _tareas_de_fondo(contexto, cada_minutos: int | None = None, vigilante=None):
 
     cada = (cada_minutos or vigilancia.minutos_tareas()) * 60
     vigilante = vigilante or vigilancia.VigilanteNeon()
+    time.sleep(AL_ARRANCAR)
+    _retomar_chats(contexto)
     while True:
         time.sleep(cada)
         _una_vuelta(contexto, vigilante)
+
+
+def _retomar_chats(contexto) -> None:
+    """v3.40: al reiniciar se pierden los avisos de «nadie contestó»: se revisa enseguida, sin esperar los 15 minutos."""
+    try:
+        empresas = [e for e in contexto.almacen.empresas() if e.get("estado") in ("activa", "revision") and e.get("retomar_min")]
+    except Exception:
+        log.exception("No se pudieron leer las empresas al arrancar")
+        return
+    for empresa in empresas:
+        try:
+            contexto.servicios.revisar_pendientes(empresa, contexto.ahora())
+        except Exception:
+            log.exception("Error al revisar los chats que nadie siguió")
 
 
 def _una_vuelta(contexto, vigilante) -> None:
