@@ -170,6 +170,21 @@ def test_RF123_se_enciende_en_sentirse_unica(almacen, empresa, ahora):
     assert reserva_web.activa(e) and reserva_web.confirma_sola(e, "TOP CENTER") and not reserva_web.confirma_sola(e, "INCOR")
 
 
+def test_RF123_los_dias_que_dijo_hugo_se_agregan_una_sola_vez(almacen, empresa, ahora):
+    turnos = [{"dia": d, "desde": "18:30", "hasta": "22:00", "sede": "TOP CENTER"} for d in (0, 2, 4, 5)] + \
+             [{"dia": d, "desde": "10:30", "hasta": "12:00", "sede": "INCOR"} for d in (0, 2, 4)]
+    almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA, "sedes_info": SEDES, "agenda": {"turnos": turnos, "cupos": 5, "cerrados": ["06-25"]}}, ahora)
+    encender(almacen, ahora)
+    a = almacen.empresa(1)["agenda"]
+    dias = lambda sede: [(t["dia"], t["desde"], t["hasta"]) for t in a["turnos"] if t["sede"] == sede]  # noqa: E731
+    assert dias("TOP CENTER") == [(d, "18:30", "22:00") for d in range(6)] and dias("INCOR") == [(d, "10:30", "12:00") for d in (0, 2, 4)]
+    assert dias("CIES") == [(d, "08:00", "10:00") for d in (0, 2, 4)] and a["cupos"] and "06-25" in a["cerrados"]
+    # Si después los cambian en el panel, manda el panel
+    almacen.actualizar_empresa(1, {"agenda": {**a, "turnos": turnos}}, ahora)
+    encender(almacen, ahora)
+    assert almacen.empresa(1)["agenda"]["turnos"] == turnos
+
+
 # ------------------------------------------------------------------ el pago de quien reservó en la página
 def _foto(mensaje, texto=""):
     m = mensaje(tipo="image")

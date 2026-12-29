@@ -21,6 +21,7 @@ DESCANSO = "v3.34"  # después: no gastar en Claude mientras WhatsApp no entrega
 PREGUNTAS = "v3.35"  # después: la dueña le pregunta al bot por su agenda
 CALLADOS = "v3.36"  # después: que nadie quede callado
 MANDAR = "v3.39"  # después: mandar a la página web y reservar ahí
+DIAS = "v3.39.1"  # después: los días de cada consultorio, dichos por Hugo el 28/12/2026
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
@@ -136,7 +137,28 @@ def encender(almacen, ahora: datetime) -> list[int]:
         almacen.registrar_evento(e["id"], "aviso", "El bot ya manda a la página web a quien pregunta por precios, tratamientos o reservas, y lo que reservan ahí entra directo a la agenda, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", MANDAR, e["id"])
         hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or DIAS in (e.get("encendidos") or []):
+            continue
+        agenda = e.get("agenda") or {}
+        turnos = con_los_dias(agenda.get("turnos") or [])
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), DIAS], **({"agenda": {**agenda, "turnos": turnos}} if turnos else {})}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "La agenda ya tiene Top Center de lunes a sábado y CIES los lunes, miércoles y viernes, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s: horario=%s", DIAS, e["id"], [(t.get("dia"), t.get("desde"), t.get("hasta"), t.get("sede")) for t in turnos])
+        hechos.append(e["id"])
     return sorted(set(hechos))
+
+
+def con_los_dias(turnos: list[dict]) -> list[dict]:
+    """Solo agrega lo que falta: Top Center de lunes a sábado, con las horas que ya tiene, y CIES lunes, miércoles y viernes de 08:00 a 10:00."""
+    de = lambda clave: [t for t in turnos if clave in str(t.get("sede") or "").casefold()]  # noqa: E731
+    top = de("top center")
+    if not top:
+        return turnos  # no es el horario que conocemos: no se toca
+    nuevos = [{**top[0], "dia": d} for d in range(6) if d not in {t["dia"] for t in top}]
+    if not de("cies"):
+        nuevos += [{"dia": d, "desde": "08:00", "hasta": "10:00", "sede": "CIES"} for d in (0, 2, 4)]
+    return sorted([*turnos, *nuevos], key=lambda t: (t["dia"], t["desde"]))
 
 
 def _primera_tanda(almacen, ahora: datetime) -> list[int]:
