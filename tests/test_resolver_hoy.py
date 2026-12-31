@@ -279,7 +279,7 @@ def test_RF126_quien_pide_que_le_llamen_sigue_ahi_aunque_el_bot_le_conteste(hace
     [i] = P.lista(almacen, activa, ahora + timedelta(days=2), ZONA)["escribir"]
     assert (i["numero"], i["escrito"], i["desde"]) == (m.numero, False, ahora) and m.numero not in almacen.pausas_activas(1, ahora)
     html = ver(hacer)
-    assert "Llámales ahora" in html and "Pidió que le llames. Dijo: «¿Me puede llamar la doctora?»" in html
+    assert "Urgente: llámales" in html and "Pidió que le llames. Dijo: «¿Me puede llamar la doctora?»" in html
     assert html.index(f'"boton principal" href="tel:+{m.numero}"') < html.index(f"https://wa.me/{m.numero}")
     hacer("agendar", contacto=i["id"], fecha="2026-11-10", hora="10:30", volver="/negocio/pendientes")
     t = almacen.contacto(1, i["id"])
@@ -299,7 +299,7 @@ def test_RF126_quien_quiere_venir_y_no_dijo_dia(hacer, almacen, activa, ahora):
     [i] = P.sin_dia(almacen, activa, ahora, set())
     assert i["numero"] == ANA and "quiero una cita" in i["motivo"]
     html = ver(hacer)
-    assert "Quieren venir: falta acordar el día" in html and "no quedó en ningún día" in html
+    assert "Pendientes: falta acordar el día" in html and "no quedó en ningún día" in html
     hacer("quitar", contacto=i["id"])
     assert P.sin_dia(almacen, activa, ahora, set()) == []
     almacen.anotar_contacto(1, ANA, ahora, fecha=ahora + timedelta(minutes=5), de="cliente", lineas_despues=[("cliente", "Gracias")])

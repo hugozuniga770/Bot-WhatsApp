@@ -106,7 +106,7 @@ def test_RF129_le_habla_por_la_app_y_ella_contesta_ahi(app, almacen, servicios, 
     servicios.enviar_recordatorios(por_app, bo("2026-11-07 17:30"))
     assert not a_la_duena(whatsapp)
     titulo, texto, enlace = notificador.enviadas[-1][1:]
-    assert titulo == "¿Cómo quedó Ana Paz?" and enlace == "/negocio/preguntar" and "5 de 5" not in texto  # con el celular bloqueado no se ve el detalle
+    assert titulo == "¿Cómo quedó Ana Paz?" and enlace == "/negocio/avisos/1" and "5 de 5" not in texto  # con el celular bloqueado no se ve el detalle
     asistente.respuestas = [dice({"n": 1, "sesiones": 5, "cada_dias": 7, "cobrado": 250, "pago": "qr"})]
     servicios.conversar(almacen.empresa(1), "5 más, cada semana, 250 por QR", bo("2026-11-07 18:00"))
     assert seguimiento(almacen, a)["faltan"] == 5 and almacen.cita(1, a["id"])["cobrado"] == 250 and not whatsapp.enviados

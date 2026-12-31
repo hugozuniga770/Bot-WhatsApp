@@ -1,65 +1,8 @@
 {% extends "negocio/_base.html" %}
-{% from "negocio/_resolver.html" import persona, resolver with context %}
 {% block titulo %}Pendientes · {{ g.empresa.nombre }}{% endblock %}
 {% block contenido %}
 <p><a href="{{ url_for('negocio.hoy') }}">Volver a Hoy</a></p>
 <h1>Pendientes</h1>
-
 {% if not (llamar or por_venir or p.confirmar or p.pagos or sin_cerrar or escritos) %}<p class="suave">Nadie está esperando tu respuesta.</p>{% endif %}
-
-{% if llamar %}
-<section class="seccion" aria-labelledby="t-llamar">
-  <h2 id="t-llamar">Llámales ahora</h2>
-  <p class="suave">Pidieron hablar contigo o el bot no pudo resolverlo.</p>
-  <ul class="pendientes">{% for i in llamar %}{{ persona(i) }}{% endfor %}</ul>
-</section>
-{% endif %}
-
-{% if por_venir %}
-<section class="seccion" aria-labelledby="t-venir">
-  <h2 id="t-venir">Quieren venir: falta acordar el día</h2>
-  <ul class="pendientes">{% for i in por_venir %}{{ persona(i) }}{% endfor %}</ul>
-</section>
-{% endif %}
-
-{% if p.confirmar %}
-<section class="seccion" aria-labelledby="t-confirmar">
-  <h2 id="t-confirmar">Citas por confirmar</h2>
-  <ul class="pendientes">
-    {% for c in p.confirmar %}
-    <li><strong>{{ c.paciente_nombre }}</strong>
-      <p>{% if sin_dia(c) %}No dijo qué día{% else %}{{ c.inicio | dia_local | dia_largo | capitalize }} a las {{ c.inicio | hora }}{% endif %}{% if c.sede %} en {{ c.sede }}{% endif %}.</p>
-      <div class="acciones">
-        {% set wa = escribirle(c) %}{% if wa %}<a class="boton principal" href="tel:+{{ c.paciente_telefono }}">Llamar</a>
-        <a class="boton" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>{% endif %}
-        <a class="boton texto" href="{{ url_for('negocio.cita', cid=c.id) }}">Ver y confirmar</a>
-      </div>
-      {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono) }}</li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{% if p.pagos and not g.sin_dinero %}
-<section class="seccion" aria-labelledby="t-pagos">
-  <h2 id="t-pagos">Pagos por revisar</h2>
-  <ul class="eventos">{% for c in p.pagos %}
-    <li><a href="{{ url_for('negocio.cita', cid=c.id) }}">{{ c.paciente_nombre }}: {{ c.adelanto_pedido | bs }}</a></li>{% endfor %}</ul>
-</section>
-{% endif %}
-
-{% if sin_cerrar %}
-<section class="seccion" aria-labelledby="t-cerrar">
-  <h2 id="t-cerrar">Ya les confirmaste: ¿qué pasó?</h2>
-  <p class="suave">Quedaron con «Ya le confirmé», sin una cita anotada. Di si vinieron o para cuándo las agendaste.</p>
-  <ul class="pendientes">{% for i in sin_cerrar %}{{ persona(i) }}{% endfor %}</ul>
-</section>
-{% endif %}
-
-{% if escritos %}
-<section class="seccion" aria-labelledby="t-escritos">
-  <h2 id="t-escritos">Ya les escribiste, falta cerrar</h2>
-  <ul class="pendientes">{% for i in escritos %}{{ persona(i) }}{% endfor %}</ul>
-</section>
-{% endif %}
+{% include "negocio/_pendientes.html" %}
 {% endblock %}

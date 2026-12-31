@@ -9,10 +9,10 @@ import re
 import threading
 import time
 from dataclasses import asdict, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
+from . import (aprendizaje, audios, avisos, bandeja, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, ordenes, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from . import pagina, reserva_chat, reserva_web
@@ -161,8 +161,9 @@ class Servicios:
 
     def __init__(self, almacen, fabrica_whatsapp, fabrica_asistente, zona_horaria="America/La_Paz", url_base="",
                  fabrica_clasificador=None, firmar=None, espera_rafaga=(0.0, 0.0), dormir=None,
-                 fabrica_economica=None, notificador=None, fabrica_transcriptor=None, fabrica_agenda=None, programar=None):
+                 fabrica_economica=None, notificador=None, fabrica_transcriptor=None, fabrica_agenda=None, programar=None, fabrica_ordenes=None, reloj=None):
         self._almacen = almacen
+        self._reloj = reloj or (lambda: datetime.now(timezone.utc))
         self._url_base = (url_base or "").rstrip("/")
         self._whatsapp = fabrica_whatsapp
         self._asistente = fabrica_asistente
@@ -171,7 +172,9 @@ class Servicios:
         # v3.8.3: aprender de las respuestas de la dueña va con el modelo económico (con el mismo manual)
         self._economica = fabrica_economica or fabrica_asistente
         self._agenda = fabrica_agenda or self._economica  # v3.35: contesta a la dueña sobre su agenda
+        self._ordena = fabrica_ordenes or self._agenda  # v3.46: además hace lo que le pide, en «Mi bot»
         self._pedidas: dict[int, list[datetime]] = {}  # cuándo preguntó cada negocio en la última hora
+        self._dictados: dict[int, list[datetime]] = {}  # y cuándo le habló al micrófono
         self._transcriptor = fabrica_transcriptor  # v3.30: pasa los audios a texto (None si el negocio no tiene clave)
         # v3.6: firma las direcciones de las imágenes que arma el bot (/img/<slug>/<id>?f=…)
         self._firmar = firmar
@@ -716,9 +719,34 @@ class Servicios:
             return False
 
     # ------------------------------------------------------------------ avisos a la dueña y solicitudes (v3.26)
-    def notificar(self, empresa: dict | None, titulo: str, texto: str, enlace: str = pendientes.ENLACE) -> int:
-        """Notificación del panel en los celulares del negocio (o del administrador, con `None`)."""
+    def notificar(self, empresa: dict | None, titulo: str, texto: str, enlace: str = pendientes.ENLACE, numeros=(), citas=()) -> int:
+        """Notificación del panel en los celulares del negocio (o del administrador, con `None`).
+        `numeros` y `citas`: de quién habla, para abrir a esa persona al tocarla."""
+        enlace = self._a_la_bandeja(empresa, titulo, texto, enlace, numeros, citas)
         return notificaciones.avisar(self._almacen, self._notificador, empresa["id"] if empresa else None, titulo, texto, enlace)
+
+    def _a_la_bandeja(self, empresa: dict | None, titulo: str, texto: str, enlace: str, numeros=(), citas=(), privado: bool = False) -> str:
+        """v3.46: guarda el aviso en la app y devuelve a dónde lleva la notificación. Si falla, la notificación sale igual."""
+        if not empresa or not pendientes.config(empresa)["por_app"]:
+            return enlace
+        try:
+            with self._lock_de(empresa["id"], "bandeja"):
+                ahora = self._reloj()
+                antes = (self._almacen.empresa(empresa["id"]) or {}).get("bandeja") or []
+                nueva = bandeja.con_uno_mas(antes, titulo, texto, enlace, ahora, numeros, citas, privado)
+                self._almacen.actualizar_empresa(empresa["id"], {"bandeja": nueva}, ahora)
+            return bandeja.enlace_de(nueva[-1])
+        except Exception:
+            log.exception("No se pudo guardar en la app una notificación de %s", empresa.get("slug"))
+            return enlace
+
+    def leer_avisos(self, empresa: dict, usuario_id: int, ids: list[int], ahora: datetime, leidos: bool = True) -> None:
+        """Los marca como leídos por esta persona, o los devuelve a los pendientes."""
+        with self._lock_de(empresa["id"], "bandeja"):
+            avisos_ = (self._almacen.empresa(empresa["id"]) or {}).get("bandeja") or []
+            if any(a["id"] in ids and (usuario_id in a["vistos"]) != leidos for a in avisos_):
+                self._almacen.actualizar_empresa(empresa["id"], {"bandeja": [
+                    {**a, "vistos": [u for u in a["vistos"] if u != usuario_id] + [usuario_id] * leidos} if a["id"] in ids else a for a in avisos_]}, ahora)
 
     def _marcar_llamada(self, empresa: dict, numero: str, motivo: str, ahora: datetime, dicho: str = "") -> None:
         """v3.43: queda en «Pendientes», con el motivo, hasta que la dueña lo resuelva. Si falla, la charla sigue igual."""
@@ -727,7 +755,7 @@ class Servicios:
         try:
             tarjeta = self._almacen.anotar_contacto(empresa["id"], numero, ahora)
             desde = tarjeta.get("llamar")
-            if not desde or ahora - desde > timedelta(hours=24):  # si insiste el mismo día, no se le recuerda dos veces a la dueña
+            if not desde or agenda_negocio.ya_le_llamo(tarjeta) or ahora - desde > timedelta(hours=24):  # si insiste el mismo día, no se le recuerda dos veces a la dueña
                 desde = ahora
             dicho = reglas.recortar(dicho, pendientes.LARGO_MOTIVO)
             self._almacen.actualizar_contacto(empresa["id"], tarjeta["id"], {"llamar": desde, "llamar_por": f"{motivo}. Dijo: «{dicho}»" if dicho else f"{motivo}."})
@@ -737,7 +765,7 @@ class Servicios:
     def _notificar_paciente(self, empresa: dict, tarjeta: dict | None, numero: str, que: str) -> None:
         if pendientes.config(empresa)["activo"]:
             nombre = clientes.nombre_de(tarjeta or {}) or reglas.etiqueta_contacto(numero)
-            self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.", pendientes.ENLACE_PENDIENTES)
+            self.notificar(empresa, f"{nombre} {que}", "El bot ya no le responde: escríbele o llama lo antes posible.", pendientes.ENLACE_PENDIENTES, [numero])
 
     def _mandar_respaldo(self, empresa: dict, whatsapp, numero: str, tipo: str, params: list[str]) -> bool:
         """El último dato de la plantilla es el texto: si no entra en una, va en varias (la lista de la mañana puede ser larga)."""
@@ -772,10 +800,10 @@ class Servicios:
 
     def enviar_recordatorios(self, empresa: dict, ahora: datetime) -> list[tuple[str, str]]:
         """Los recordatorios a la dueña que tocan en esta vuelta. Los corre la tarea de fondo."""
-        cfg, largos = pendientes.config(empresa), {}
-        hechos = pendientes.recordar(self._almacen, empresa, ahora, self._zona, largos)
+        cfg, largos, de_quien = pendientes.config(empresa), {}, {}
+        hechos = pendientes.recordar(self._almacen, empresa, ahora, self._zona, largos, de_quien)
         for titulo, texto in hechos:
-            self.notificar(empresa, titulo, texto, pendientes.enlace_de(titulo, reglas.dia_local(ahora, self._zona)))
+            self.notificar(empresa, titulo, texto, pendientes.enlace_de(titulo, reglas.dia_local(ahora, self._zona)), **de_quien.get(titulo, {}))
             if cfg["whatsapp"]:
                 self._escribir_a_la_duena(empresa, largos.get(titulo) or f"🔔 {titulo}. {texto}", ahora)
             else:
@@ -783,7 +811,7 @@ class Servicios:
         if citas := pendientes.sin_saber_si_vinieron(self._almacen, empresa, ahora, self._zona):
             texto = encuesta.texto_vinieron(citas, self._zona, ahora)
             self.notificar(empresa, "¿Vinieron tus pacientes?" if len(citas) > 1 else "¿Vino tu paciente?", texto,
-                           preguntas.ENLACE if cfg["por_app"] and empresa.get("preguntas_duena") else pendientes.ENLACE)
+                           preguntas.ENLACE if cfg["por_app"] and empresa.get("preguntas_duena") else pendientes.ENLACE, citas=[c["id"] for c in citas])
             self._escribir_a_la_duena(empresa, texto, ahora)
             self._almacen.actualizar_empresa(empresa["id"], {"pregunta_duena": {"citas": [c["id"] for c in citas], "fecha": ahora.isoformat()}}, ahora)
             hechos.append(("¿Vinieron?", texto))
@@ -920,7 +948,7 @@ class Servicios:
             return bool(aviso)
         return True
 
-    def conversar(self, empresa: dict, texto: str, ahora: datetime, de_la_duena: bool = True) -> None:
+    def conversar(self, empresa: dict, texto: str, ahora: datetime, de_la_duena: bool = True, quien: str = "") -> None:
         """Lo que escriben en el chat de la app: contesta lo que preguntó el bot, pide un cambio, anota un consejo o pregunta por la agenda.
         La asistente solo pregunta por la agenda."""
         eid, texto = empresa["id"], texto.strip()[:preguntas.LARGO]
@@ -935,13 +963,15 @@ class Servicios:
                     nuevos, respuesta = consejos.anotar(empresa.get("consejos") or "", *dicho)
                     self._almacen.actualizar_empresa(eid, {"consejos": nuevos}, ahora)
                     hecho = buzon.enviar_texto(numero, respuesta)
-                else:
+                elif not (ordenes.activas(empresa) and ordenes.es_para_hacer(empresa, texto, ahora)):  # v3.46: un pedido no es la respuesta a lo que el bot preguntó
                     hecho = self._respuesta_de_sesiones(empresa, msg, ahora, buzon) or self._respuesta_de_la_duena(empresa, msg, ahora, buzon)
+                    if hecho and ordenes.activas(empresa) and buzon.textos and buzon.textos[-1].startswith(sesiones.NO_ENTENDI.split("{")[0]):
+                        hecho = False  # no era eso: que lo vea quien también hace
             if hecho:
                 self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto, "privado": True},
                                        *({"de": "bot", "texto": t, "privado": True} for t in buzon.textos))
                 return
-        if not self.preguntar(empresa, texto, ahora):
+        if not self.preguntar(empresa, texto, ahora, de_la_duena, quien, en_la_app=True):
             self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto}, {"de": "bot", "texto": preguntas.NO_ENTENDI})
 
     def _escribir_a_la_duena(self, empresa: dict, texto: str, ahora: datetime, aviso: tuple[str, str] | None = None) -> bool:
@@ -1035,7 +1065,7 @@ class Servicios:
     def _alertar(self, empresa: dict, s: dict, numero: str, ahora: datetime) -> None:
         """Nota baja o una molestia: que la dueña lo llame hoy."""
         self._almacen.registrar_evento(empresa["id"], "derivado", f"{s['paciente_nombre']} necesita que lo llames: mira su historial.", ahora)
-        self.notificar(empresa, f"Llama a {s['paciente_nombre']}", "Respondió la encuesta y necesita que le hables.")
+        self.notificar(empresa, f"Llama a {s['paciente_nombre']}", "Respondió la encuesta y necesita que le hables.", numeros=[numero])
         self._escribir_a_la_duena(empresa, f"⚠️ Llama hoy a {s['paciente_nombre']} 👉 {reglas.etiqueta_contacto(numero)}. "
                                   f"Después de su cita {encuesta.resumen(s) or 'contó que algo no estuvo bien'}.", ahora)
 
@@ -1104,7 +1134,7 @@ class Servicios:
             whatsapp.enviar_texto(msg.numero, "Escríbelo todo en un mensaje que empiece así: «Solicitud: quiero que…».")
             return SOLICITUD
         s = self.crear_solicitud(empresa, empresa.get("dueno_nombre") or "La dueña", pedido, False, origen, ahora)
-        whatsapp.enviar_texto(msg.numero, f"✅ Anotado: es tu solicitud n.º {s['id']}. En tu panel, en «Pedir un cambio», ves cuándo está lista.")
+        whatsapp.enviar_texto(msg.numero, f"✅ Anotado: es tu solicitud n.º {s['id']}. En tu panel, en «Pedir un cambio», ves cuándo está resuelta.")
         return SOLICITUD
 
     def crear_solicitud(self, empresa: dict, autor: str, texto: str, urgente: bool, origen: str, ahora: datetime) -> dict:
@@ -1117,6 +1147,14 @@ class Servicios:
         if numero and numero != empresa.get("dueno_numero"):
             self._escribir_con_respaldo(empresa, numero, f"📝 {titulo}: {cuerpo}", "tecnico", ["Hugo", f"{titulo}: {cuerpo}"], ahora)
         return s
+
+    def avisar_de_la_solicitud(self, empresa: dict, solicitud: dict, ahora: datetime) -> None:
+        """El negocio se entera de cómo va lo que pidió. v3.46: de noche no suena, queda en los avisos de la app."""
+        titulo, texto = solicitudes.texto_de_estado(solicitud)
+        if pendientes.config(empresa)["por_app"] and not avisos.en_horario_amable(ahora, self._zona):
+            self._a_la_bandeja(empresa, titulo, texto, solicitudes.ENLACE_NEGOCIO)
+        else:
+            self.notificar(empresa, titulo, texto, solicitudes.ENLACE_NEGOCIO)
 
     def _avisar_al_dueno(self, empresa: dict, whatsapp, clave: str, texto: str, ahora: datetime) -> None:
         dueno = empresa.get("dueno_numero")
@@ -1259,7 +1297,7 @@ class Servicios:
                 notas=(f" Nota: {p['notas']}." if p["notas"] else "") + (f" {con[0].upper()}{con[1:]}." if con else "")) + ultima, numero, ahora)
             if pendientes.config(empresa)["activo"]:
                 atendidas = self._almacen.citas_por_telefono(eid, ahora).get(numero, {}).get("atendidas", 0)
-                self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas), enlace=pendientes.ENLACE_PENDIENTES)
+                self.notificar(empresa, *pendientes.texto_paciente_nuevo(p["nombre"], p["preferencia"], p["sede"], not atendidas), enlace=pendientes.ENLACE_PENDIENTES, numeros=[numero])
             notas.append(f"[Anotaste el pedido de cita: {texto}]")
             quien = empresa.get("dueno_nombre") or "la dueña"
             return {"ok": True, "registrado": True,
@@ -1404,7 +1442,7 @@ class Servicios:
                                       + ("Ya está en la agenda." if confirmada else "Falta que la confirmes."), numero, ahora)
             if pendientes.config(empresa)["activo"]:
                 self.notificar(empresa, f"{'Reserva' if r['nueva'] else 'Cambio de cita'}: {cita['paciente_nombre']}",
-                               f"{cuando} en {c['sede']}. {'Ya está en la agenda.' if confirmada else 'Falta que la confirmes.'}")
+                               f"{cuando} en {c['sede']}. {'Ya está en la agenda.' if confirmada else 'Falta que la confirmes.'}", citas=[cita["id"]])
         except Exception:
             log.exception("[%s] No se pudo avisar de una reserva de la web", empresa.get("slug"))
         return {"ok": True, "cita": c, "confirmada": confirmada, "whatsapp": llego}
@@ -1530,7 +1568,7 @@ class Servicios:
         self._almacen.registrar_evento(eid, "comprobante", f"Comprobante de {cita['paciente_nombre']} por revisar ({r['dia']} {r['hora']}).", ahora)
         if pendientes.config(empresa)["activo"]:
             self.notificar(empresa, f"Comprobante de {cita['paciente_nombre']}", f"Revisa el pago de la cita del {r['dia']} a las {r['hora']}.",
-                           pendientes.ENLACE_PENDIENTES)
+                           pendientes.ENLACE_PENDIENTES, citas=[cita["id"]])
         aviso = reglas.normalizar_numero(reservas.cobro(empresa)["aviso_numero"])
         if aviso and aviso != msg.numero:
             envio = whatsapp.enviar_texto(aviso, AVISO_COMPROBANTE.format(
@@ -1975,8 +2013,11 @@ class Servicios:
             return NOTA
         return PREGUNTA if self._notificar_a_la_duena(empresa, turno["pregunta"], turno["respuesta"]) else PREGUNTA_SIN_CELULAR
 
-    def preguntar(self, empresa: dict, texto: str, ahora: datetime) -> dict | None:
-        """{«pregunta», «respuesta», «personas», «fecha»}, y queda guardada para verla en el panel. None: no era una pregunta."""
+    def preguntar(self, empresa: dict, texto: str, ahora: datetime, duena: bool = True, quien: str = "", en_la_app: bool = False,
+                  de: tuple[dict | None, dict | None] | None = None) -> dict | None:
+        """{«pregunta», «respuesta», «personas», «hechos», «fecha»}, y queda guardada para verla en el panel. None: no era una pregunta.
+        v3.46: `en_la_app`, si el negocio lo activó, también hace lo que le piden. `duena`: False si escribe la asistente.
+        `de`: (tarjeta, cita) de la persona desde la que escribe, en «Avisos»."""
         eid, texto = empresa["id"], " ".join(texto.split())[:preguntas.LARGO]
         with self._guardia:
             ultimas = [m for m in self._pedidas.get(eid, []) if ahora - m < timedelta(hours=1)]
@@ -1985,26 +2026,66 @@ class Servicios:
             self._pedidas[eid] = [*ultimas, ahora]
         with self._lock_de(eid, "preguntas"):
             empresa = self._almacen.empresa(eid)
-            consulta = preguntas.Consulta(self._almacen, empresa, ahora, self._zona)
+            hace = en_la_app and ordenes.activas(empresa)
+            consulta = ordenes.Ordenes(
+                self._almacen, empresa, ahora, self._zona, quien, duena,
+                lambda pedido, urgente: self.crear_solicitud(empresa, quien or empresa.get("dueno_nombre") or "La dueña", solicitudes.limpiar(pedido), urgente, "panel", ahora),
+            ) if hace else preguntas.Consulta(self._almacen, empresa, ahora, self._zona)
+            extra = preguntas.ahora_es(ahora, self._zona) + (f"\n\n{ordenes.contexto(empresa, ahora, duena)}" if hace else "")
+            if hace and de:
+                extra += f"\n\n{consulta.enfocar(*de)}"
+                texto = f"Sobre {de[1]['paciente_nombre'] if de[1] else clientes.nombre_de(de[0]) or reglas.etiqueta_contacto(de[0]['numero'])}: {texto}"
+            respuesta = ""
             try:
-                r = self._agenda(empresa).responder(preguntas.historial(empresa, texto, ahora), extra_sistema=preguntas.ahora_es(ahora, self._zona),
-                                                    herramientas=preguntas.HERRAMIENTAS, ejecutar=consulta.ejecutar)
+                asistente = self._ordena(empresa) if hace else self._agenda(empresa)
+                r = asistente.responder(preguntas.historial(empresa, texto, ahora, duena), extra_sistema=extra, ejecutar=consulta.ejecutar,
+                                        herramientas=ordenes.herramientas(empresa, duena) if hace else preguntas.HERRAMIENTAS)
+                self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), r.entrada, r.salida, getattr(r, "costo", None))
+                respuesta = r.texto.replace("**", "").strip()
             except Exception:
                 log.exception("No se pudo contestar una pregunta de la dueña de %s", empresa.get("slug"))
-                self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto}, {"de": "bot", "texto": preguntas.FALLO})
-                return {"pregunta": texto, "respuesta": preguntas.FALLO, "personas": [], "fecha": ahora.isoformat()}
-            self._almacen.sumar_uso(eid, reglas.dia_local(ahora, self._zona), r.entrada, r.salida, getattr(r, "costo", None))
-            respuesta = r.texto.replace("**", "").strip()
-            if preguntas.no_es_pregunta(respuesta):
+                if not (hace and consulta.hechos):
+                    self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto}, {"de": "bot", "texto": preguntas.FALLO})
+                    return {"pregunta": texto, "respuesta": preguntas.FALLO, "personas": [], "hechos": [], "fecha": ahora.isoformat()}
+            hechos, privado = (consulta.hechos, consulta.privado) if hace else ([], False)
+            if preguntas.no_es_pregunta(respuesta) and not hechos:
                 return None
-            turno = {"pregunta": texto, "respuesta": respuesta or preguntas.FALLO, "personas": consulta.personas(respuesta), "fecha": ahora.isoformat()}
-            self._almacen.actualizar_empresa(eid, {"preguntas": [*(empresa.get("preguntas") or []), turno][-preguntas.TURNOS:]}, ahora)
-            self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto}, {"de": "bot", "texto": turno["respuesta"], "personas": turno["personas"]})
+            if hace:
+                respuesta = consulta.respuesta(respuesta) if respuesta and not preguntas.no_es_pregunta(respuesta) else consulta.si_se_corto() if hechos else ""
+            turno = {"pregunta": texto, "respuesta": respuesta or preguntas.FALLO, "personas": consulta.personas(respuesta), "hechos": hechos,
+                     "fecha": ahora.isoformat(), **({"privado": True} if privado else {})}
+            self._almacen.actualizar_empresa(eid, {"preguntas": [*(self._almacen.empresa(eid).get("preguntas") or []), turno][-preguntas.TURNOS:]}, ahora)
+            self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto, "privado": privado},
+                                   {"de": "bot", "texto": turno["respuesta"], "personas": turno["personas"], "privado": privado, **({"hechos": hechos} if hace else {})})
         return turno
+
+    def puede_oir(self, empresa: dict) -> bool:
+        """Si el negocio tiene la clave para pasar la voz a texto."""
+        return self._transcriptor_de(empresa) is not None
+
+    def dictado(self, empresa: dict, datos: bytes, mime: str, ahora: datetime) -> str | None:
+        """v3.46: lo que dijo la dueña en el micrófono de «Mi bot», con sus signos. «»: no se entendió. None: van demasiados en una hora.
+        El audio no se guarda."""
+        eid, transcriptor = empresa["id"], self._transcriptor_de(empresa)
+        with self._guardia:
+            ultimas = [m for m in self._dictados.get(eid, []) if ahora - m < timedelta(hours=1)]
+            if len(ultimas) >= preguntas.POR_HORA_VOZ:
+                return None
+            self._dictados[eid] = [*ultimas, ahora]
+        if not transcriptor or not datos:
+            return ""
+        try:
+            pista = ordenes.pista(self._almacen, empresa, ahora)
+            dicho = transcriptor.texto(datos, mime, modelo=audios.MODELO_FINO, pista=pista)[:preguntas.LARGO]
+            return "" if dicho and dicho in pista else dicho  # con un audio en silencio, Whisper repite la pista
+        except Exception:
+            log.exception("Falló un dictado de %s", empresa.get("slug"))
+            return ""
 
     def _notificar_a_la_duena(self, empresa: dict, titulo: str, texto: str) -> int:
         """Solo a los celulares de la dueña: lo que ella pregunta no le suena a la asistente."""
-        return notificaciones.avisar(self._almacen, self._notificador, empresa["id"], titulo, texto, preguntas.ENLACE, rol="dueno")
+        enlace = self._a_la_bandeja(empresa, titulo, texto, preguntas.ENLACE, privado=True)
+        return notificaciones.avisar(self._almacen, self._notificador, empresa["id"], titulo, texto, enlace, rol="dueno")
 
     # ------------------------------------------------------------ aprender de la dueña (v3.7)
     def _anotar_aprendizaje(self, empresa: dict, eco: EcoDelNegocio, ahora: datetime) -> None:

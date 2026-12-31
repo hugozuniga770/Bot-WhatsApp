@@ -27,7 +27,8 @@ El panel tiene, en cada empresa, una lista de **Puesta en marcha** (BOT-RF-31) q
 8. **Opcional, su app** (v3.45):
    - en el detalle de la empresa, sección **Logo y colores de su panel y su app**, sube su logo. De ahí salen los dos colores y el ícono; se pueden cambiar a mano;
    - en iPhone ya se puede instalar desde `/app/<negocio>`;
-   - para Android, copia una carpeta en `empresas/` del repositorio `app-negocios`, firma el APK, guárdalo como `bot/static/app/<negocio>.apk` y agrega su firma en `bot/app_android.py`.
+   - para Android, copia una carpeta en `empresas/` del repositorio `app-negocios`, firma el APK, guárdalo como `bot/static/app/<negocio>.apk` y agrega su firma en `bot/app_android.py`;
+   - para que «Mi bot» también agende y anote (v3.46), marca **En ese chat del panel, el bot también hace lo que le pide**. Usa Sonnet: unos 2 a 3 centavos de dólar por mensaje.
 
 ## Antes de tener clientes reales: los límites de lo gratis
 

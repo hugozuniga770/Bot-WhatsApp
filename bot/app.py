@@ -529,6 +529,12 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             s = secretos_de(empresa, cifrador)
             return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO, sistema(empresa), max_tokens=1500, razonar=False)
 
+        def fabrica_ordenes(empresa):
+            # v3.46: «Mi bot» hace lo que la dueña le cuenta. Solo este chat va con Sonnet (pedido de Hugo)
+            from .ordenes import MODELO, VUELTAS, sistema
+            s = secretos_de(empresa, cifrador)
+            return Asistente(s["anthropic_key"], MODELO, sistema(empresa), max_tokens=3000, vueltas=VUELTAS)
+
         def fabrica_transcriptor(empresa):
             from .audios import Transcriptor
             clave = cifrador.descifrar(empresa.get("groq_key_cif", ""))
@@ -549,7 +555,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
                               fabrica_clasificador=fabrica_clasificador, fabrica_economica=fabrica_economica,
                               firmar=lambda texto: firma_de(config.secret_key, texto),
                               espera_rafaga=ESPERA_RAFAGA, notificador=notificador, fabrica_transcriptor=fabrica_transcriptor,
-                              fabrica_agenda=fabrica_agenda, programar=programar)
+                              fabrica_agenda=fabrica_agenda, programar=programar, fabrica_ordenes=fabrica_ordenes, reloj=reloj)
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)

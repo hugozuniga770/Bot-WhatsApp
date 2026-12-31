@@ -28,6 +28,7 @@ DOMINGOS = ("Domingos: en el horario dice que no se atiende, y es así, salvo qu
 DIAS = "v3.39.1"  # después: los días de cada consultorio, dichos por Hugo el 28/12/2026
 SIEMPRE = "v3.40"  # después: seguir también con pacientes y con los chats que pasó a la dueña
 APP = "v3.45"  # después: la app con sus colores, y hablarle a la dueña por ahí
+ORDENES = "v3.46"  # después: «Mi bot» hace lo que la dueña le cuenta
 COLORES = {"activa": True, "fondo": "#3a2a22", "acento": "#e9822a", "letras": "elegante", "logo": "sentirse-unica"}  # los de sentirse-unica.com
 CHAT = "v3.47"  # después: agendar por el chat a quien no se registra en la página (Hugo, 31/12/2026)
 RETOMAR_MIN = 10
@@ -180,6 +181,13 @@ def encender(almacen, ahora: datetime) -> list[int]:
                                              "recordatorios": {**(e.get("recordatorios") or {}), "por_app": True}}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "El panel ya tiene los colores del negocio, y a la dueña el bot le habla por la app si tiene las notificaciones activadas, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", APP, e["id"])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or ORDENES in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), ORDENES], "ordenes_duena": True}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "«Mi bot» ya hace lo que la dueña le pide o le cuenta: agenda, cancela y anota quién vino, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s: micrófono=%s", ORDENES, e["id"], bool(e.get("groq_key_cif")))
         hechos.append(e["id"])
     for e in almacen.empresas():
         if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or CHAT in (e.get("encendidos") or []):

@@ -3,6 +3,10 @@
 {% set dentro = g.get('usuario') and not g.usuario.debe_cambiar %}
 <header class="barra">
   <a class="marca" href="{{ url_for('negocio.inicio') }}">{% if marca and marca.logo %}<img src="{{ marca.logo }}" alt="{{ marca.nombre }}">{% else %}{{ g.empresa.nombre if g.get('empresa') else 'Agenda del negocio' }}{% endif %}</a>
+  {% if dentro and avisos_nuevos is not none %}
+  {% from "negocio/_iconos.html" import icono %}
+  <a class="campana" href="{{ url_for('negocio.avisos') }}" aria-label="Avisos{% if avisos_nuevos %}: {{ avisos_nuevos }} por leer{% endif %}" {% if request.endpoint in ('negocio.avisos', 'negocio.aviso') %}aria-current="page"{% endif %} data-campana>{{ icono('campana') }}<span class="contador" aria-hidden="true" {% if not avisos_nuevos %}hidden{% endif %}>{{ avisos_nuevos }}</span></a>
+  {% endif %}
   {% if g.get('usuario') and not (marca and dentro) %}
   <form class="en-linea" method="post" action="{{ url_for('negocio.salir') }}">
     <input type="hidden" name="csrf" value="{{ csrf() }}">

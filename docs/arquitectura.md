@@ -18,6 +18,8 @@
 | Verificaciones | `bot/verificaciones.py` | Pruebas reales: Claude (llave, modelo, crédito), número y calidad, token, App ID y App Secret, webhook |
 | Tablero | `bot/tablero.py` | Resumen de una empresa: salud, crédito, serie de 14 días, actividad |
 | Manual | `bot/manual.py` | Plantilla común (`instrucciones.md`) + datos de la empresa |
+| «Mi bot» | `bot/preguntas.py`, `bot/ordenes.py` | Lo que la dueña pregunta (solo mira) y lo que cuenta (cambia la agenda, solo desde el panel). Las reglas de cada cambio están en `ordenes.py`, no en el manual |
+| Avisos | `bot/bandeja.py`, `bot/notificaciones.py` | Los avisos guardados, por leer y leídos; la notificación del celular |
 | Agendar por el chat (v3.47) | `bot/reserva_chat.py` | Herramientas `ver_horas_libres` y `agendar_cita`, qué preguntar y el mensaje de los 5 minutos. A quién se espera queda en la empresa (`sin_reservar`); si el servicio se reinicia, lo revisan el arranque y la tarea de cada 15 minutos |
 | Seguridad | `bot/seguridad.py`, `bot/cifrado.py` | Contraseña, sesión, CSRF, límite de intentos; cifrado Fernet con la `CLAVE_MAESTRA` |
 | Salidas | `bot/whatsapp.py`, `bot/asistente.py` | Graph API de Meta; API de Claude (devuelve texto y tokens) |
@@ -108,6 +110,8 @@ Cuatro tablas, todas con `empresa_id` y borrado en cascada con la empresa:
 | `bloqueos` | Rangos de días sin atención |
 | `huellas` (v3.45) | Una por celular: usuario, credencial, llave pública y cuántas veces se usó. No hay ningún dato de la huella |
 
+Los avisos del negocio van en `empresas.datos.bandeja` (hasta 200; los leídos se borran a los 30 días) y el chat «Mi bot» en `empresas.datos.chat_app` (los últimos 40 mensajes).
+
 El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día, sede, desde y hasta).
 
 - **Estados de una cita:** pendiente de pago y pago por revisar (para la etapa 2), confirmada, atendida, no asistió y cancelada. Todas ocupan el horario menos la cancelada (`reglas.ESTADOS_QUE_OCUPAN`).
@@ -131,6 +135,7 @@ El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día
   - `Cache-Control: no-store` en el panel y en el alta.
 - **Panel del negocio (BOT-RF-21):** contraseñas con hash scrypt; la temporal se muestra una sola vez (no pasa por la sesión) y hay que cambiarla al entrar; 5 intentos fallidos bloquean la IP 15 minutos; CSRF en cada formulario; la sesión del negocio no da acceso a `/panel`.
 - **Huella (BOT-RF-130):** WebAuthn con verificación de la persona obligatoria. El reto vale 5 minutos y una sola vez; cuenta para el bloqueo por intentos fallidos; se borra con una contraseña nueva del administrador.
+- **«Mi bot» (BOT-RF-132):** solo cambia pacientes y citas de su negocio que encontró en ese mismo mensaje, hasta 10 por mensaje. El texto de un paciente (motivo, comentario) entra como dato y nunca como orden. No le escribe a nadie por su cuenta. El rol Asistente no puede contar cobros por ahí.
 - **App de Android (BOT-RF-128):** `/.well-known/assetlinks.json` dice con qué llave está firmada la app de cada negocio. La llave de firma no está en GitHub: si se pierde, no se puede actualizar la app instalada, hay que desinstalarla y volver a instalarla.
 - **Logs:** los números de clientes salen recortados (`...1234`).
 

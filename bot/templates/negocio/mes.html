@@ -1,6 +1,8 @@
 {% extends "negocio/_base.html" %}
 {% block titulo %}Mes · {{ g.empresa.nombre }}{% endblock %}
+{% from "negocio/_vistas.html" import elegir_vista with context %}
 {% block contenido %}
+{% if marca %}{{ elegir_vista('mes', hoy if hoy.month == mes and hoy.year == anio else hoy.replace(year=anio, month=mes, day=1), True) }}{% endif %}
 <div class="cabecera-agenda">
   <h1>{{ mes | mes_largo | capitalize }} {{ anio }}</h1>
   <div class="navegar">

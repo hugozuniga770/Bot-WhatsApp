@@ -3,7 +3,7 @@
 {% block contenido %}
 <p><a href="{{ url_for('negocio.hoy') }}">Volver a Hoy</a></p>
 <h1>Pedir un cambio</h1>
-<p class="suave">Cuenta con tus palabras qué quieres que haga el bot, la página o este panel. No escribas datos de pacientes: lo de una persona va en «Hoy», en su «Comentario».</p>
+<p class="suave">Cuenta con tus palabras qué quieres que haga el bot, la página o este panel. {% if hace_cosas %}Si es de una paciente (una cita, un comentario, si vino), díselo a <a href="{{ url_for('negocio.preguntar') }}">Mi bot</a>, que lo hace en el momento.{% else %}No escribas datos de pacientes: lo de una persona va en «Hoy», en su «Comentario».{% endif %}</p>
 <form method="post">
   <input type="hidden" name="csrf" value="{{ csrf() }}">
   <div class="campo {% if error %}con-error{% endif %}">
@@ -15,17 +15,24 @@
   <div class="acciones"><button class="boton principal" type="submit" data-ocupado="Enviando…">Enviar solicitud</button></div>
 </form>
 
-<section class="seccion" aria-labelledby="t-mias">
-  <h2 id="t-mias">Lo que pediste</h2>
-  {% if solicitudes %}
-  <ul class="pendientes">
-    {% for s in solicitudes %}
+{% macro pedido(s) %}
     <li><strong>N.º {{ s.id }}</strong> <span class="etiqueta {{ {'lista': 'activa', 'en_marcha': 'revision'}.get(s.estado, '') }}">{{ estados[s.estado] }}</span>{% if s.urgente %} <span class="etiqueta">Urgente</span>{% endif %}
       <p class="texto-pedido">{{ s.texto }}</p>
       {% if s.respuesta %}<p class="texto-pedido"><strong>Respuesta:</strong> {{ s.respuesta }}</p>{% endif %}
-      <p class="suave chico">Pedido {{ hace(s.creada) }} por {{ s.autor }}</p></li>
-    {% endfor %}
+      <p class="suave chico">Pedido {{ hace(s.creada) }} por {{ s.autor }}</p>{{ caller() if caller }}</li>
+{% endmacro %}
+<section class="seccion" aria-labelledby="t-mias">
+  <h2 id="t-mias">Lo que pediste</h2>
+  {% if abiertas %}
+  <ul class="pendientes">{% for s in abiertas %}{% call pedido(s) %}
+      <form method="post" action="{{ url_for('negocio.solicitud_resuelta', sid=s.id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
+        <button class="boton texto chico" type="submit">Ya está resuelto</button></form>{% endcall %}{% endfor %}
   </ul>
-  {% else %}<p class="suave">Todavía no pediste nada.</p>{% endif %}
+  {% else %}<p class="suave">{{ 'No tienes pedidos sin resolver.' if cerradas else 'Todavía no pediste nada.' }}</p>{% endif %}
 </section>
+{% if cerradas %}
+<details class="seccion ya-resueltos"><summary>Ya resueltos <span class="contador">{{ cerradas | length }}</span></summary>
+  <ul class="pendientes">{% for s in cerradas %}{{ pedido(s) }}{% endfor %}</ul>
+</details>
+{% endif %}
 {% endblock %}
