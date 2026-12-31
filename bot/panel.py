@@ -214,6 +214,7 @@ def guardar_atencion(eid):
         cambios["web_url"] = web
     cambios["web_sugerir"] = f.get("web_sugerir") == "1"
     cambios["web_reservar"] = f.get("web_reservar") == "1"
+    cambios["agendar_chat"] = f.get("agendar_chat") == "1"
     cambios["web_confirma"] = " ".join(f.get("web_confirma", "").split())[:200]
     cambios["web_partes"] = f.get("web_partes", "").strip()[:2000]
     if cambios["web_sugerir"] and not cambios.get("web_url", empresa.get("web_url")):

@@ -66,7 +66,8 @@ Todo lo que suena en el celular queda también aquí, y al tocar la notificació
 - **Por leer** y **Leídos:** al abrir un aviso pasa a «Leídos», y ahí se queda 30 días. El que no se abre sigue en «Por leer».
 
 En cada persona está qué quiere, **Llamar**, **Escribirle** y **¿En qué quedaron?**, que es «Mi bot» en chiquito: se le cuenta ahí mismo,
-sin decir el nombre, y si quedó resuelto sale de la lista. **Ya le llamé** la quita de Urgente. En **Más opciones** siguen los botones de antes.
+sin decir el nombre, y si quedó resuelto sale de la lista. **Ya le llamé** la pasa de Urgente a Pendientes hasta que
+acuerden un día. En **Más opciones** siguen los botones de antes.
 
 ## Agenda
 

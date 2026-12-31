@@ -243,12 +243,25 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.47: agendar por el chat (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **927 passed**, 30 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #27, commit `58fa80c`) | **957 passed**, 0 saltadas |
+| Conversación real con Claude y WhatsApp | **Pendiente:** los tests usan respuestas escritas de antemano, así que no muestran cómo suena Claude al preguntar |
+| En vivo (Render) | **Pendiente** |
+
+| Requisito | Tests (`test_reserva_chat.py`) |
+|---|---|
+| BOT-RF-140 | `test_RF140_agenda_en_el_chat_y_manda_un_solo_resumen`, `test_RF140_en_los_demas_queda_por_confirmar_aunque_lo_nombren_distinto`, `test_RF140_no_anota_sin_el_si_ni_una_hora_que_no_existe`, `test_RF140_el_apellido_y_el_correo_no_se_exigen`, `test_RF140_si_ya_tiene_cita_la_cambia_y_no_la_duplica`, `test_RF140_ofrece_la_pagina_una_sola_vez`, `test_RF140_a_los_5_minutos_pregunta_una_vez`, `test_RF140_no_pregunta_si_ya_reservo_o_lo_atiende_ella`, `test_RF140_no_pregunta_si_el_chat_esta_callado`, `test_RF140_si_sigue_la_charla_no_pregunta_dos_veces`, `test_RF140_la_tarea_de_fondo_pregunta_si_hubo_un_reinicio`, `test_RF140_a_quien_pregunta_tratamientos_le_va_la_pagina_sin_reservar`, `test_RF140_apagado_sigue_como_antes`, `test_RF140_se_enciende_en_sentirse_unica` |
+
 ## v3.46: «Mi bot» que hace, voz y avisos (31/12/2026)
 
 | Corrida | Resultado |
 |---|---|
-| Entorno de armado, sin base (memoria) | **957 passed**, 30 saltadas (las de PostgreSQL) |
-| GitHub Actions, con PostgreSQL (PR #26) | **Pendiente:** confirmar al subir |
+| Entorno de armado, sin base (memoria), junto con la v3.47 | **981 passed**, 30 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #26) | En verde: es condición para unir |
 | Navegador de celular (Pixel 5), con datos inventados, un micrófono simulado y respuestas fijas de Claude y de Groq | Contarle en una persona que ya quedó y que salga de la lista, grabar, «Leerlo antes», enviar, ver lo que quedó hecho, abrir un aviso, Día, Semana y Mes, y los pedidos resueltos. Sin errores en la consola y sin desbordes a lo ancho |
 | Con Claude y Groq de verdad | **Pendiente:** se prueba al publicar |
 | La voz de la dueña en su celular | **Pendiente** |
@@ -259,7 +272,7 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | BOT-RF-133 (`test_ordenes.py`) | `test_RF133_lo_que_dice_vuelve_escrito_y_no_se_guarda`, `test_RF133_en_silencio_no_inventa_y_explica`, `test_RF133_acepta_un_dictado_largo_de_iphone_y_corta_el_abuso`, `test_RF133_el_boton_sale_solo_con_la_clave` |
 | BOT-RF-134 (`test_bandeja.py`) | `test_RF134_la_notificacion_abre_a_la_persona_con_lo_que_quiere`, `test_RF134_al_abrirlo_queda_leido_y_los_demas_siguen_por_leer`, `test_RF134_el_que_no_es_de_nadie_queda_leido_y_sigue_a_su_pantalla`, `test_RF134_la_asistente_no_ve_los_de_la_duena_ni_los_da_por_leidos`, `test_RF134_los_leidos_se_van_al_mes_y_los_no_leidos_se_quedan`, `test_RF134_sin_la_app_todo_sigue_igual`, `test_RF134_la_lista_de_la_manana_y_vinieron_llevan_a_cada_paciente` |
 | BOT-RF-135 (`test_bandeja.py`) | `test_RF135_una_sola_pantalla_con_lo_urgente_arriba`, `test_RF135_quien_ya_sale_arriba_no_se_repite_en_por_leer` |
-| BOT-RF-136 (`test_ordenes.py`) | `test_RF136_se_le_cuenta_en_que_quedaron_y_sale_de_la_lista`, `test_RF136_si_falta_algo_pregunta_y_sigue_en_la_lista`, `test_RF136_ya_le_llame`, `test_RF136_nadie_toca_a_personas_de_otro_negocio` |
+| BOT-RF-136 (`test_ordenes.py`) | `test_RF136_se_le_cuenta_en_que_quedaron_y_sale_de_la_lista`, `test_RF136_si_falta_algo_pregunta_y_sigue_en_la_lista`, `test_RF136_ya_le_llame`, `test_RF136_a_quien_ya_llamo_no_se_lo_recuerda_y_si_pide_otra_vez_es_urgente`, `test_RF136_si_ya_tiene_cita_la_llamada_la_resuelve`, `test_RF136_nadie_toca_a_personas_de_otro_negocio` |
 | BOT-RF-137 (`test_bandeja.py`) | `test_RF137_lo_resuelto_queda_aparte_y_lo_puede_marcar_ella`, `test_RF137_no_marca_pedidos_de_otro_negocio`, `test_RF137_de_noche_no_suena_y_queda_en_los_avisos` |
 | BOT-RF-138 (`test_bandeja.py`) | `test_RF138_dia_semana_y_mes_juntos_con_cuantas_citas_hay`, `test_RF138_sin_marca_el_menu_sigue_igual` |
 

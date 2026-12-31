@@ -170,6 +170,7 @@
       <input name="web_url" type="url" inputmode="url" placeholder="https://minegocio.com" value="{{ e.web_url or '' }}"></label>
     <label><input type="checkbox" name="web_sugerir" value="1" {{ 'checked' if e.web_sugerir }}> Mandar a la página a quien pregunta por precios, tratamientos o reservas: un botón pegado a la respuesta, una vez por charla</label>
     <label><input type="checkbox" name="web_reservar" value="1" {{ 'checked' if e.web_reservar }}> Reservar en la página, directo a la agenda: el bot le manda a cada persona su enlace a /reservar, y al terminar le escribe con el resumen, el mapa y el QR de Cobros</label>
+    <label><input type="checkbox" name="agendar_chat" value="1" {{ 'checked' if e.agendar_chat }}> Agendar por el chat: el bot pregunta de a poco lo que falta y anota la cita en la agenda. Si además se reserva en la página, se la ofrece una vez y, si a los 5 minutos no reservó, le ofrece hacerlo por el chat</label>
     <label>Consultorios donde esa reserva queda confirmada sola, separados por comas (los demás, «Por confirmar»)
       <input name="web_confirma" type="text" placeholder="Top Center" value="{{ e.web_confirma or '' }}"></label>
     <label>Partes de la página, una por línea (la primera es la general)

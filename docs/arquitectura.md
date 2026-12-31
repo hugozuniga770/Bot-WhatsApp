@@ -20,6 +20,7 @@
 | Manual | `bot/manual.py` | Plantilla común (`instrucciones.md`) + datos de la empresa |
 | «Mi bot» | `bot/preguntas.py`, `bot/ordenes.py` | Lo que la dueña pregunta (solo mira) y lo que cuenta (cambia la agenda, solo desde el panel). Las reglas de cada cambio están en `ordenes.py`, no en el manual |
 | Avisos | `bot/bandeja.py`, `bot/notificaciones.py` | Los avisos guardados, por leer y leídos; la notificación del celular |
+| Agendar por el chat (v3.47) | `bot/reserva_chat.py` | Herramientas `ver_horas_libres` y `agendar_cita`, qué preguntar y el mensaje de los 5 minutos. A quién se espera queda en la empresa (`sin_reservar`); si el servicio se reinicia, lo revisan el arranque y la tarea de cada 15 minutos |
 | Seguridad | `bot/seguridad.py`, `bot/cifrado.py` | Contraseña, sesión, CSRF, límite de intentos; cifrado Fernet con la `CLAVE_MAESTRA` |
 | Salidas | `bot/whatsapp.py`, `bot/asistente.py` | Graph API de Meta; API de Claude (devuelve texto y tokens) |
 
