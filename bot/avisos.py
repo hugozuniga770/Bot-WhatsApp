@@ -179,16 +179,18 @@ ESPERA = {"dia": {"asistira", "reprogramar"}, "hora": {"asistira", "reprogramar"
 
 # ------------------------------------------------------------------ sedes: cómo llegar
 def leer_sedes(texto: str) -> list[dict]:
-    """Una sede por línea: «Nombre | otros nombres, separados, por comas | dirección | cómo llegar | mapa»."""
+    """Una sede por línea: «Nombre | otros nombres, separados, por comas | dirección | cómo llegar | mapa | aviso».
+
+    v3.49: el aviso es opcional y va siempre que se manda esa sede (por ejemplo, que el local de al lado no es del negocio)."""
     sedes = []
     for linea in (texto or "").splitlines():
         partes = [p.strip() for p in linea.split("|")]
         if not partes[0] or partes[0].startswith("#"):
             continue
-        partes += [""] * (5 - len(partes))
+        partes += [""] * (6 - len(partes))
         alias = [a.strip() for a in partes[1].split(",") if a.strip()]
         sedes.append({"nombre": partes[0], "alias": alias, "direccion": partes[2], "indicaciones": partes[3],
-                      "mapa": partes[4]})
+                      "mapa": partes[4], "aviso": partes[5]})
     return sedes
 
 
@@ -211,7 +213,7 @@ def con_mapa(empresa: dict) -> list[dict]:
 
 def texto_ubicacion(sede: dict) -> str:
     return "\n".join(x for x in (f"📍 {sede['nombre']}", sede["direccion"] if sede["direccion"] != sede["nombre"] else "",
-                                 sede["indicaciones"], sede["mapa"]) if x)
+                                 sede["indicaciones"], sede["aviso"], sede["mapa"]) if x)
 
 
 _PIDE_UBICACION = re.compile(r"\bubicacion(?:es)?\b|\bdirecci?on(?:es)?\b|\bdonde (?:es|esta|estan|queda|quedan|atiende|atienden|se encuentra|se encuentran|se ubica|se ubican|los encuentro|es el consultorio)\b"
@@ -339,6 +341,8 @@ def parametros(tipo: str, cita: dict, empresa: dict, zona: str, ahora: datetime 
     if sede_info and sede_info.get("direccion"):
         sede = f"{sede} ({sede_info['direccion']})"
     llegar = (sede_info or {}).get("indicaciones") or "La doctora te espera."
+    if sede_info and sede_info["aviso"]:
+        llegar = f"{llegar} {sede_info['aviso']}"
     mapa = (sede_info or {}).get("mapa") or "pídela respondiendo a este mensaje."
     if tipo == "confirmacion":
         return [nombre, dia, hora, sede, llegar, mapa]
