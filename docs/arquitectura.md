@@ -138,6 +138,7 @@ El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día
 | `CLAVE_MAESTRA` | Sí | Cifra las llaves de las empresas. En Render se genera sola. **Si cambia, hay que volver a cargar las llaves** |
 | `DATABASE_URL` | En Render, sí | PostgreSQL de Neon. Sin ella, todo en memoria |
 | `URL_PUBLICA` | No | Dirección pública; en Render se toma de `RENDER_EXTERNAL_URL` |
+| `DORMIR` | No | Horario en que se deja dormir al bot para no pasar las horas gratis de Render (por defecto `23:45-07:00`; `0` = nunca) |
 | `SECRET_KEY` | No | Firma de la sesión; si falta, se deriva de la `CLAVE_MAESTRA` |
 | `ZONA_HORARIA` | No (`America/La_Paz`) | Día con el que se cuenta el uso |
 | `GRAPH_VERSION` | No (`v23.0`) | Versión de la API de Meta |

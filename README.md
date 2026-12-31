@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.43
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.44
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 31/12/2026: el 30/12 Render suspendió el bot porque se acabaron las 750 horas gratis del mes, que comparten todos los servicios. Con la **v3.44**, el bot se deja dormir de 23:45 a 07:00: si alguien escribe a esa hora se despierta solo (tarda cerca de un minuto) y GitHub lo despierta cada mañana (BOT-RF-127, C-76).
 - Estado al 29/12/2026: con la **v3.43**, «Pendientes» separa a quienes piden que les llamen (o casos que el bot no resolvió) de quienes quieren venir y no dijeron qué día, con el motivo y «Llamar» como botón principal (BOT-RF-126, C-75). Con la **v3.42**, «Hoy» muestra solo a quienes vienen ese día, con flechas para ver los siguientes; quienes esperan respuesta están en «Pendientes», y cada cita se puede marcar «Canceló» o «No vino» (BOT-RF-125, C-74).
 - Estado al 28/12/2026 (noche): la **v3.41** deja resolver cada paciente desde «Hoy»: un comentario, «Ya la agendé» con el día y la hora, o «Ya vino», que manda la encuesta (BOT-RF-124, C-73).
 - Estado al 28/12/2026 (noche): con la **v3.40**, si nadie contesta en los minutos elegidos, el bot sigue también con las pacientes antiguas y con los chats que le pasó a la dueña, no solo cuando contestaron a mano (BOT-RF-118, C-71). Se activa por negocio. 847 pruebas.
@@ -159,6 +160,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-124 | **Resolver desde «Hoy»**: en cada persona se puede dejar un comentario (queda en su tarjeta), tocar «Ya la agendé» y elegir día, hora y consultorio (la cita queda confirmada, o se mueve la que tenía, y salen solos la confirmación, el recordatorio y la encuesta), tocar «Ya vino» (queda «Atendida» y se manda la encuesta una hora después, hasta 7 días atrás) o quitarla de la lista. Quien vuelve a escribir vuelve a salir. Los que habían quedado solo como «Ya le confirmé» en los últimos 14 días salen aparte, para decir qué pasó |
 | BOT-RF-125 | **«Hoy» es quien viene hoy**: la pantalla muestra solo las citas del día elegido, y con las flechas se ven los demás días. En «Pendientes» están quienes esperan respuesta, las citas por confirmar, los pagos por revisar y los que quedaron a medias; los avisos de esas personas abren esa pantalla. «Canceló» libera el horario y «No vino» aparece cuando ya pasó la hora; en los dos casos el bot le ofrece otro día, si los avisos de cita están encendidos |
 | BOT-RF-126 | **«Pendientes» para llamar**: quien pide que le llamen, dice que ya es paciente, quiere cambiar su cita o tiene un caso que el bot no resolvió queda en la lista, con el motivo y lo que escribió, hasta que la dueña lo resuelva (o 7 días), aunque el bot haya seguido la charla. También salen quienes escribieron que quieren venir y, una hora después, no quedaron en ningún día. Una cita cuyo día puso el bot no sale en «Hoy». Cada persona tiene «Llamar» primero y las mismas opciones que en «Hoy» |
+| BOT-RF-127 | **Horas gratis de Render**: de 23:45 a 07:00 el bot no se visita a sí mismo y Render lo duerme; un mensaje lo despierta y `despertar.yml` lo despierta a las 07:00 para los avisos de la mañana. Se cambia con `DORMIR` («23:45-07:00»; 0 = nunca duerme) |
 
 ## 2. Cómo funciona
 
