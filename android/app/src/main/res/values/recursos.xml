@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nombre">Mi agenda</string>
+    <color name="barra">#17302B</color>
+    <color name="barra_oscura">#0A1613</color>
+    <color name="fondo">#EEF1EC</color>
+    <color name="fondo_oscuro">#0F1F1C</color>
+    <style name="Tema" parent="android:Theme.Translucent.NoTitleBar" />
+</resources>
