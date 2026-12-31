@@ -71,12 +71,6 @@ CREATE TABLE IF NOT EXISTS uso (
     PRIMARY KEY (empresa_id, dia)
 );
 
--- v3.44: cuánto estuvo despierto el bot en el mes (las horas gratis de Render)
-CREATE TABLE IF NOT EXISTS horas_despierto (
-    mes         TEXT PRIMARY KEY,
-    segundos    BIGINT NOT NULL DEFAULT 0
-);
-
 CREATE TABLE IF NOT EXISTS actividad (
     empresa_id  INT NOT NULL REFERENCES empresas(id) ON DELETE CASCADE,
     tipo        TEXT NOT NULL,
@@ -380,7 +374,6 @@ class AlmacenMemoria:
         self._atendidos: dict[tuple, datetime] = {}
         self._uso: dict[tuple, dict] = {}
         self._actividad: dict[tuple, datetime] = {}
-        self._despierto: dict[str, int] = {}
         self._eventos: list[dict] = []
         self._usuarios: dict[int, dict] = {}
         self._pacientes: dict[int, dict] = {}
@@ -507,12 +500,6 @@ class AlmacenMemoria:
         with self._lock:
             return [dict(u) for (e, d), u in sorted(self._uso.items(), key=lambda x: x[0][1])
                     if e == empresa_id and d >= desde]
-
-    def sumar_despierto(self, mes: str, segundos: int) -> int:
-        """v3.44: suma tiempo despierto al mes («2027-01») y devuelve el total en segundos."""
-        with self._lock:
-            self._despierto[mes] = self._despierto.get(mes, 0) + int(segundos)
-            return self._despierto[mes]
 
     def marcar_actividad(self, empresa_id: int, tipo: str, ahora: datetime) -> None:
         with self._lock:
@@ -1096,12 +1083,6 @@ class AlmacenPostgres:
             (empresa_id, desde),
         )
         return [{**dict(zip(("dia", "llamadas", "entrada", "salida"), f[:4])), "costo": float(f[4] or 0)} for f in filas]
-
-    def sumar_despierto(self, mes: str, segundos: int) -> int:
-        return int(self._uno(
-            "INSERT INTO horas_despierto (mes, segundos) VALUES (%s, %s) ON CONFLICT (mes) "
-            "DO UPDATE SET segundos = horas_despierto.segundos + EXCLUDED.segundos RETURNING segundos",
-            (mes, int(segundos)))[0])
 
     def marcar_actividad(self, empresa_id: int, tipo: str, ahora: datetime) -> None:
         self._ejecutar(

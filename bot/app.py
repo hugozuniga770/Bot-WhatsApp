@@ -9,8 +9,7 @@ import logging
 import os
 import threading
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 from flask import Blueprint, Flask, abort, current_app, redirect, render_template, request, url_for
@@ -317,44 +316,15 @@ def raiz():
 
 
 # ------------------------------------------------------------------ armado
-DORMIR = "23:45-07:00"  # v3.44: de madrugada el bot se deja dormir (hora local)
-
-
-def horario_de_dormir(entorno=None) -> tuple | None:
-    """v3.44 (C-76): de qué hora a qué hora se deja dormir al bot (DORMIR=«23:45-07:00»; 0 = nunca)."""
-    texto = (os.environ if entorno is None else entorno).get("DORMIR", "").strip() or DORMIR
-    if texto == "0":
-        return None
-    try:
-        desde, hasta = (time.fromisoformat(parte.strip()) for parte in texto.split("-"))
-    except ValueError:
-        log.warning("DORMIR no se entiende (se espera «23:45-07:00»): se usa %s", DORMIR)
-        desde, hasta = (time.fromisoformat(parte) for parte in DORMIR.split("-"))
-    return desde, hasta
-
-
-def toca_dormir(hora: time, horario: tuple | None) -> bool:
-    if not horario:
-        return False
-    desde, hasta = horario
-    return desde <= hora < hasta if desde <= hasta else hora >= desde or hora < hasta
-
-
-def _mantener_despierto(url_publica: str, cada_segundos: int = 600, zona: str = "America/La_Paz", horario: tuple | None = None):
+def _mantener_despierto(url_publica: str, cada_segundos: int = 600):
     """En el plan gratis, Render duerme el bot a los 15 min sin visitas y el primer mensaje tarda
-    ~1 min. Cada 10 min el bot se visita a sí mismo por la dirección pública (v3.6). Se apaga con
-    MANTENER_DESPIERTO=0 (por ejemplo, en un plan pago, donde no hace falta).
-
-    v3.44 (C-76): de madrugada no se visita. Render da 750 horas al mes para todos los servicios juntos
-    y despierto todo el día el bot solo gasta 744: el 30/12/2026 se acabaron y Render lo suspendió.
-    Si alguien escribe de noche, Render lo despierta igual; a la mañana lo despierta GitHub (despertar.yml)."""
-    from time import sleep
+    ~50 s. Cada 10 min el bot se visita a sí mismo por la dirección pública (v3.6). Se apaga con
+    MANTENER_DESPIERTO=0 (por ejemplo, en un plan pago, donde no hace falta)."""
+    import time
 
     import requests
     while True:
-        sleep(cada_segundos)
-        if toca_dormir(datetime.now(ZoneInfo(zona)).time(), horario):
-            continue
+        time.sleep(cada_segundos)
         try:
             requests.get(f"{url_publica}/salud", timeout=20)
         except requests.RequestException as e:
@@ -379,21 +349,11 @@ def _tareas_de_fondo(contexto, cada_minutos: int | None = None, vigilante=None):
 
     cada = (cada_minutos or vigilancia.minutos_tareas()) * 60
     vigilante = vigilante or vigilancia.VigilanteNeon()
-    render = vigilancia.VigilanteRender()
     time.sleep(AL_ARRANCAR)
-    _revisar_render(contexto, render)  # aquí también: de madrugada se duerme antes de la primera vuelta
     _retomar_chats(contexto)
     while True:
         time.sleep(cada)
         _una_vuelta(contexto, vigilante)
-        _revisar_render(contexto, render)
-
-
-def _revisar_render(contexto, vigilante) -> None:
-    try:
-        vigilante.revisar(contexto, contexto.ahora())
-    except Exception:
-        log.exception("Error al contar las horas de Render")
 
 
 def _retomar_chats(contexto) -> None:
@@ -603,7 +563,6 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             log.exception("No se pudo encender lo pedido al publicar")
         threading.Thread(target=_tareas_de_fondo, args=(app.extensions["bot"],), daemon=True).start()
         if config.url_publica and os.environ.get("MANTENER_DESPIERTO", "1") != "0":
-            threading.Thread(target=_mantener_despierto, args=(config.url_publica, 600, config.zona_horaria, horario_de_dormir()),
-                             daemon=True).start()
+            threading.Thread(target=_mantener_despierto, args=(config.url_publica,), daemon=True).start()
 
     return app
