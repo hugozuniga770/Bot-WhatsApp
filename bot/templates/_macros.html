@@ -70,8 +70,8 @@
 {%- endmacro %}
 
 {# v3.45: con `sugerir`, la caja solo aparece si el celular puede y todavía no está activada #}
-{% macro activar_huella(csrf, sugerir=False) -%}
-<div class="caja" data-huella="activar" data-csrf="{{ csrf }}" data-opciones="{{ url_for('negocio.huella_opciones') }}" data-guardar="{{ url_for('negocio.activar_huella') }}"{% if sugerir %} data-sugerir hidden{% endif %}>
+{% macro activar_huella(csrf, sugerir=False, de='negocio') -%}
+<div class="caja" data-huella="activar" data-csrf="{{ csrf }}" data-opciones="{{ url_for(de ~ '.huella_opciones') }}" data-guardar="{{ url_for(de ~ '.activar_huella') }}"{% if de == 'panel' %} data-memoria="-panel"{% endif %}{% if sugerir %} data-sugerir hidden{% endif %}>
   <p><strong>Entra con tu huella o tu cara</strong><br><span class="suave">La próxima vez no escribes la contraseña. Tu huella no sale de este celular.</span></p>
   <button class="boton principal" type="button" data-tocar>Activar</button>
   {% if sugerir %}<button class="boton texto" type="button" data-despues>Ahora no</button>{% endif %}

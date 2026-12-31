@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.47
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.48
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 31/12/2026 (madrugada): con la **v3.48**, el panel del administrador también es una app, «Empresas», para iPhone y Android: negro y grises, con su ícono, menú abajo y entrada con Face ID o huella (BOT-RF-141 y 142, C-91 y C-92, D-72 a D-75). La guía está en [docs/app-panel.md](docs/app-panel.md). Los paneles de los negocios no cambian. 997 pruebas (31 más corren con PostgreSQL en GitHub). Falta probarla en el iPhone de Hugo.
 - Estado al 31/12/2026 (madrugada): con la **v3.46**, la dueña le cuenta a «Mi bot» en qué quedó con cada paciente, escribiendo o hablando, y el bot agenda, cambia, cancela o anota. Ese chat usa Sonnet; el resto sigue igual. «Pendientes» y los avisos quedan en una sola pantalla, «Avisos», con lo urgente arriba (BOT-RF-132 a 138, C-81 a C-87, D-63 a D-69). La guía está en [docs/app-negocio.md](docs/app-negocio.md). Junto con la v3.47, 981 pruebas (30 más corren con PostgreSQL en GitHub). Se enciende solo en Sentirse Única. Falta que la dueña la pruebe con su voz en su celular.
 - Estado al 31/12/2026: con la **v3.47**, el bot agenda por el chat: pregunta de a poco lo que falta y anota la cita en la agenda. La página se ofrece una vez y, si a los 5 minutos la persona no reservó, le ofrece hacerlo por ahí (BOT-RF-140, C-90). Se activa por negocio.
 - Estado al 31/12/2026: la **v3.45** convierte el panel del negocio en una app para Android y iPhone, con los colores de cada empresa, entrada con huella o cara y un chat donde el bot le habla a la dueña en vez de escribirle por WhatsApp (BOT-RF-128 a 131, C-78 a C-80, D-59 a D-62). Publicada a las 02:40. La guía está en [docs/app-negocio.md](docs/app-negocio.md) y el armado del APK, en el repositorio privado `app-negocios`. Se elige por negocio y se enciende solo en Sentirse Única. 905 pruebas (30 más corren con PostgreSQL en GitHub). Falta probarla en un Tecno y en un iPhone de verdad. La v3.44 está en otra rama, sin publicar.
@@ -174,6 +175,8 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-137 | **Pedidos resueltos**: en «Pedir un cambio», lo ya hecho pasa a «Ya resueltos», aparte y plegado, con la respuesta. Lo puede marcar el administrador o la dueña. De noche no suena: queda en los avisos |
 | BOT-RF-138 | **Agenda en el celular**: Día, Semana y Mes juntos en «Agenda», con cuántos pacientes hay cada día |
 | BOT-RF-140 | **Agendar por el chat**, por negocio: a quien quiere una cita se le ofrece la página una vez. Si sigue por el chat, el bot pregunta de a uno lo que falta (motivo, consultorio, día, hora, nombre y apellido; ni el teléfono ni el correo), ofrece solo horas libres, resume con las condiciones y, con el sí, la cita entra a la agenda igual que desde la página, con su resumen, mapa y QR. Si a los 5 minutos de recibir la página no aparece en la agenda, el bot se lo ofrece por el chat, una sola vez; no lo hace si ya se está agendando ahí, si la atiende la dueña o si WhatsApp no entrega. Lo que no entra solo (llamada, domingo, dos personas) se anota con pedir_cita |
+| BOT-RF-141 | **La app del administrador, «Empresas»**: el panel donde se manejan todas las empresas, en negro y grises, con su ícono y menú abajo. Arriba, cuántas están activas, las respuestas de hoy y las solicitudes; después, cada empresa con su ícono, su estado y sus días de crédito. Se instala desde `/app/panel`: en Android con un APK firmado y en iPhone desde Safari. Los paneles de los negocios y las páginas públicas no cambian |
+| BOT-RF-142 | **El administrador entra con Face ID o huella**, después de la primera vez con la contraseña. Se vuelve a pedir tras 12 horas sin uso. La de un negocio no abre este panel, ni al revés. «Quitarla de todos» borra las huellas y cierra la sesión en los otros aparatos donde se activó |
 
 ## 2. Cómo funciona
 
@@ -315,6 +318,7 @@ render.yaml         cómo Render crea y arranca el servicio
 - **Un solo administrador** (D-20): una contraseña para todo el panel de administración. Los negocios tienen sus propios accesos, pero solo a su agenda (BOT-RF-21).
 - **La agenda, etapa 1:** las citas las cargan la dueña o la asistente. Que el bot ofrezca turnos, cobre el 50% y avise a la asistente es la etapa 2 (D-27, D-28). Las cuentas por mes y los recordatorios, la etapa 3.
 - **Sin notas clínicas en la agenda:** solo nombre, teléfono, servicio y pagos. Los datos de salud no se guardan aquí.
+- **La app del administrador (v3.48):** falta probarla en el iPhone de Hugo, con Face ID de verdad ([guía](docs/app-panel.md)).
 - **La app (v3.45):** falta probarla en un Tecno y en un iPhone de verdad. No está en Play Store ni en la App Store, y sin internet no abre ([límites](docs/app-negocio.md#límites)).
 - **«Mi bot» que hace cosas (v3.46):** falta probarlo con la voz de la dueña en su celular. No le escribe a un paciente por ella ni cambia lo que dice el bot: eso lo manda como pedido al administrador.
 - **Decisiones y cambios:** [docs/decisiones.md](docs/decisiones.md) y [docs/cambios.md](docs/cambios.md).

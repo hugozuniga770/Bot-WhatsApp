@@ -25,7 +25,7 @@ from .formato import telefono
 from .app import ctx
 from .notificaciones import es_de, leer_suscripcion
 from .sesiones import texto_plan
-from .seguridad import Limitador, exigir_csrf, ip_cliente, token_csrf
+from .seguridad import SESION_ADMIN, Limitador, exigir_csrf, ip_cliente, renovar_sesion, token_csrf
 
 negocio = Blueprint("negocio", __name__, url_prefix="/negocio")
 
@@ -121,13 +121,8 @@ def entrar():
 
 def _abrir_sesion(usuario: dict) -> dict:
     """Deja la sesión abierta y devuelve la empresa."""
-    admin = session.get("admin")  # v3.12.1: no cierra el panel del admin en el mismo navegador
-    session.clear()
-    if admin:
-        session["admin"] = True
+    renovar_sesion(*SESION_ADMIN)
     session["usuario_id"], session["visto"] = usuario["id"], int(ctx().ahora().timestamp())
-    session.permanent = True
-    token_csrf()
     return ctx().almacen.empresa(usuario["empresa_id"])
 
 
@@ -136,28 +131,28 @@ def _siguiente(empresa: dict) -> str:
     return siguiente if siguiente.startswith("/negocio") else _portada(empresa)
 
 
-def _galleta(respuesta, nombre: str, valor: str):
-    respuesta.set_cookie(nombre, valor, max_age=400 * 86400, httponly=True, samesite="Lax", secure=ctx().config.cookie_segura, path="/negocio")
+def galleta(respuesta, nombre: str, valor: str, seccion: str = "/negocio"):
+    respuesta.set_cookie(nombre, valor, max_age=400 * 86400, httponly=True, samesite="Lax", secure=ctx().config.cookie_segura, path=seccion)
     return respuesta
 
 
 def _recordar_marca(respuesta, slug: str):
     """v3.45: para que la pantalla de entrar ya salga con los colores de su negocio."""
-    return _galleta(respuesta, marca.COOKIE, slug)
+    return galleta(respuesta, marca.COOKIE, slug)
 
 
 # ------------------------------------------------------------------ huella (v3.45)
-def _sitio() -> tuple[str, str]:
+def sitio() -> tuple[str, str]:
     """(dominio, origen) del panel. El de Render si está puesto: el navegador firma con esa dirección."""
     origen = ctx().config.url_publica or request.url_root.rstrip("/")
     return urlsplit(origen).hostname or "", origen
 
 
-def _guardar_reto(reto: str) -> None:
+def guardar_reto(reto: str) -> None:
     session["reto"] = [reto, int(ctx().ahora().timestamp())]
 
 
-def _tomar_reto() -> str:
+def tomar_reto() -> str:
     """Cada reto sirve una vez y por pocos minutos."""
     reto, desde = session.pop("reto", None) or ("", 0)
     return reto if ctx().ahora().timestamp() - desde <= huella.VIGENCIA.total_seconds() else ""
@@ -166,19 +161,19 @@ def _tomar_reto() -> str:
 @negocio.post("/huella/opciones")
 @requiere_usuario
 def huella_opciones():
-    opciones, reto = huella.para_activar(ctx().almacen, g.usuario, _sitio()[0], g.empresa.get("nombre") or "Agenda")
-    _guardar_reto(reto)
+    opciones, reto = huella.para_activar(ctx().almacen, g.usuario, sitio()[0], g.empresa.get("nombre") or "Agenda")
+    guardar_reto(reto)
     return jsonify(opciones)
 
 
 @negocio.post("/huella")
 @requiere_usuario
 def activar_huella():
-    reto = _tomar_reto()
-    if not reto or not huella.activar(ctx().almacen, g.usuario, request.get_json(silent=True), reto, *_sitio(), ctx().ahora()):
+    reto = tomar_reto()
+    if not reto or not huella.activar(ctx().almacen, g.usuario, request.get_json(silent=True), reto, *sitio(), ctx().ahora()):
         return jsonify(error="No se pudo activar la huella."), 400
     session["visto"] = int(ctx().ahora().timestamp())
-    return _galleta(jsonify(ok=True), huella.COOKIE, "1")
+    return galleta(jsonify(ok=True), huella.COOKIE, "1")
 
 
 @negocio.post("/huella/quitar")
@@ -195,24 +190,24 @@ def quitar_huella():
 @negocio.post("/huella/entrar/opciones")
 def huella_para_entrar():
     exigir_csrf()
-    opciones, reto = huella.para_entrar(_sitio()[0])
-    _guardar_reto(reto)
+    opciones, reto = huella.para_entrar(sitio()[0])
+    guardar_reto(reto)
     return jsonify(opciones)
 
 
 @negocio.post("/huella/entrar")
 def entrar_con_huella():
     exigir_csrf()
-    c, ip, reto = ctx(), ip_cliente(), _tomar_reto()
+    c, ip, reto = ctx(), ip_cliente(), tomar_reto()
     if limitador().bloqueado(ip):
         return jsonify(error="Demasiados intentos. Espera 15 minutos y vuelve a probar."), 429
-    usuario = huella.entrar(c.almacen, request.get_json(silent=True), reto, *_sitio(), c.ahora()) if reto else None
+    usuario = huella.entrar(c.almacen, request.get_json(silent=True), reto, *sitio(), c.ahora()) if reto else None
     if not usuario:
         limitador().fallo(ip)
         return jsonify(error="No reconocimos esa huella. Entra con tu contraseña."), 401
     limitador().limpiar(ip)
     empresa = _abrir_sesion(usuario)
-    return _galleta(_recordar_marca(jsonify(ir=_siguiente(empresa)), empresa["slug"]), huella.COOKIE, "1")
+    return galleta(_recordar_marca(jsonify(ir=_siguiente(empresa)), empresa["slug"]), huella.COOKIE, "1")
 
 
 # ------------------------------------------------------------------ colores de cada negocio (v3.45)

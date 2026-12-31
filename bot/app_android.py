@@ -9,6 +9,8 @@ from pathlib import Path
 CARPETA = Path(__file__).parent / "static" / "app"  # <slug>.apk
 APPS = {
     "sentirse-unica": {"paquete": "com.sentirseunica.agenda", "version": "1.0", "firmas": ["9B:A9:1E:82:8B:9A:78:6C:E8:48:06:5E:F5:2F:4A:49:02:84:6B:DA:61:BC:1E:55:EA:59:06:DA:CC:15:CB:7F"]},
+    # v3.48: la del administrador, que abre /panel. No es de ninguna empresa
+    "panel": {"paquete": "com.hugozuniga.empresas", "version": "1.0", "firmas": ["D9:BA:67:78:71:AB:D9:7B:2A:D6:AD:54:B8:DC:E3:42:6D:99:3C:31:BE:41:F1:71:49:B8:C8:2F:4E:04:44:40"]},
 }
 
 

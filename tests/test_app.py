@@ -73,9 +73,9 @@ def por_app(almacen, auto, ahora):  # noqa: F811
 # ------------------------------------------------------------------ RF-128: la app
 def test_RF128_android_reconoce_la_app_y_se_baja(app, almacen, con_marca):  # noqa: F811
     web = app.test_client()
-    [permiso] = web.get("/.well-known/assetlinks.json").json
-    assert permiso["target"]["package_name"] == "com.sentirseunica.agenda"
-    assert all(len(f.split(":")) == 32 for f in permiso["target"]["sha256_cert_fingerprints"])
+    permisos = web.get("/.well-known/assetlinks.json").json
+    assert "com.sentirseunica.agenda" in [p["target"]["package_name"] for p in permisos]
+    assert all(len(f.split(":")) == 32 for p in permisos for f in p["target"]["sha256_cert_fingerprints"])
     slug = con_marca["slug"]
     assert web.get(f"/app/{slug}.apk").status_code == 404 and web.get("/app/no-existe").status_code == 404
     pagina = web.get(f"/app/{slug}", headers={"User-Agent": "iPhone"}).text

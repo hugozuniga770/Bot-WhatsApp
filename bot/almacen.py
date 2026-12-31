@@ -213,11 +213,12 @@ CREATE TABLE IF NOT EXISTS suscripciones (
 -- v3.45: la llave pública de cada celular donde alguien activó «entrar con la huella»
 CREATE TABLE IF NOT EXISTS huellas (
     credencial    TEXT PRIMARY KEY,
-    usuario_id    INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    usuario_id    INT REFERENCES usuarios(id) ON DELETE CASCADE,
     clave_publica TEXT NOT NULL,
     usos          BIGINT NOT NULL DEFAULT 0,
     creada        TIMESTAMPTZ NOT NULL
 );
+ALTER TABLE huellas ALTER COLUMN usuario_id DROP NOT NULL;  -- v3.48: sin usuario, es del administrador
 -- v3.27: lo que cuenta el paciente después de cada cita (encuesta), su historial
 CREATE TABLE IF NOT EXISTS seguimientos (
     id          SERIAL PRIMARY KEY,
@@ -855,7 +856,7 @@ class AlmacenMemoria:
             self._suscripciones.pop(endpoint, None)
 
     # ------------------------------------------------ huellas (v3.45)
-    def guardar_huella(self, usuario_id: int, credencial: str, clave_publica: str, usos: int, ahora: datetime) -> None:
+    def guardar_huella(self, usuario_id: int | None, credencial: str, clave_publica: str, usos: int, ahora: datetime) -> None:
         with self._lock:
             self._huellas[credencial] = {"credencial": credencial, "usuario_id": usuario_id, "clave_publica": clave_publica, "usos": usos, "creada": ahora}
 
@@ -863,7 +864,7 @@ class AlmacenMemoria:
         with self._lock:
             return copy.deepcopy(self._huellas.get(credencial))
 
-    def huellas_de(self, usuario_id: int) -> list[dict]:
+    def huellas_de(self, usuario_id: int | None) -> list[dict]:
         """De la más nueva a la más vieja."""
         with self._lock:
             return sorted((dict(h) for h in self._huellas.values() if h["usuario_id"] == usuario_id), key=lambda h: h["creada"], reverse=True)
@@ -1458,7 +1459,7 @@ class AlmacenPostgres:
         self._ejecutar("DELETE FROM suscripciones WHERE endpoint = %s", (endpoint,))
 
     # ------------------------------------------------ huellas (v3.45)
-    def guardar_huella(self, usuario_id: int, credencial: str, clave_publica: str, usos: int, ahora: datetime) -> None:
+    def guardar_huella(self, usuario_id: int | None, credencial: str, clave_publica: str, usos: int, ahora: datetime) -> None:
         self._ejecutar("INSERT INTO huellas (credencial, usuario_id, clave_publica, usos, creada) VALUES (%s, %s, %s, %s, %s) "
                        "ON CONFLICT (credencial) DO UPDATE SET usuario_id = EXCLUDED.usuario_id, clave_publica = EXCLUDED.clave_publica, "
                        "usos = EXCLUDED.usos", (credencial, usuario_id, clave_publica, usos, ahora))
@@ -1467,10 +1468,10 @@ class AlmacenPostgres:
         fila = self._uno(f"SELECT {', '.join(CAMPOS_HUELLA)} FROM huellas WHERE credencial = %s", (credencial,))
         return dict(zip(CAMPOS_HUELLA, fila)) if fila else None
 
-    def huellas_de(self, usuario_id: int) -> list[dict]:
+    def huellas_de(self, usuario_id: int | None) -> list[dict]:
         """De la más nueva a la más vieja."""
         return [dict(zip(CAMPOS_HUELLA, f)) for f in
-                self._todos(f"SELECT {', '.join(CAMPOS_HUELLA)} FROM huellas WHERE usuario_id = %s ORDER BY creada DESC", (usuario_id,))]
+                self._todos(f"SELECT {', '.join(CAMPOS_HUELLA)} FROM huellas WHERE usuario_id IS NOT DISTINCT FROM %s ORDER BY creada DESC", (usuario_id,))]
 
     def anotar_uso_de_huella(self, credencial: str, usos: int) -> None:
         self._ejecutar("UPDATE huellas SET usos = %s WHERE credencial = %s", (usos, credencial))

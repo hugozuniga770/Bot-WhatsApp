@@ -7,6 +7,7 @@ Para leer el código y los `docs/` sin perderse. Si algo de aquí contradice a o
 | **Empresa** | Un negocio atendido por el bot, con sus propias llaves, número, manual y webhook (BOT-RF-12). |
 | **Slug** | El nombre de la empresa en la dirección: `Boutique Las Palmas` → `boutique-las-palmas`. |
 | **Panel** | `/panel`: donde el administrador ve y maneja todas las empresas. |
+| **Empresas** | La app del administrador: el mismo `/panel`, instalado en el celular. |
 | **Enlace de alta** | `/alta/<token>`: formulario de 6 pasos para que el dueño cargue sus datos. Sirve una vez y vence en 7 días (BOT-RF-15). |
 | **Estados** | Esperando datos (borrador), En prueba (solo le responde al dueño), Activo, Pausado (BOT-RF-18). |
 | **Verificar** | Probar de verdad cada llave contra Claude y Meta y guardar el resultado (BOT-RF-16). |

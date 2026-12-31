@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block titulo %}Agregar una empresa{% endblock %}
+{% block contenido %}
+<h1>Agregar una empresa</h1>
+<p class="suave">Te damos un enlace para que el dueño cargue sus datos desde su celular. También los puedes llenar tú.</p>
+<form method="post" action="{{ url_for('panel.nueva') }}">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <label for="nombre">Nombre del negocio</label>
+  <input id="nombre" name="nombre" type="text" required placeholder="Por ejemplo: Boutique Las Palmas">
+  <div class="acciones"><button class="boton principal" type="submit">Crear y generar enlace</button></div>
+</form>
+{% endblock %}
