@@ -12,10 +12,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
-from flask import Blueprint, Flask, abort, current_app, redirect, render_template, request, url_for
+from flask import Blueprint, Flask, abort, current_app, redirect, render_template, request, send_from_directory, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import reglas
+from . import app_android, marca, reglas
 from .almacen import BaseDeDatosNoDisponible
 from .cifrado import Cifrador, ClaveIncorrecta
 from .config import cargar
@@ -279,6 +279,40 @@ def trabajador():
     return respuesta
 
 
+@webhook.get("/.well-known/assetlinks.json")
+def enlaces_de_las_apps():
+    """v3.45: le dice a Android qué apps son dueñas de esta dirección (BOT-RF-128)."""
+    return app_android.permisos()
+
+
+@webhook.get("/marca/<slug>/<int:aid>.png")
+def imagen_de_marca(slug, aid):
+    """v3.45: el logo o el ícono en uso de ese negocio. Se ve sin entrar, así que no sirve ningún otro archivo guardado."""
+    e = ctx().almacen.empresa_por_slug(slug) or abort(404)
+    m = e.get("marca") or {}
+    if aid not in (m.get("logo_id"), m.get("icono_id")):
+        abort(404)
+    a = ctx().almacen.archivo(e["id"], aid) or abort(404)
+    r = current_app.response_class(a["datos"], mimetype="image/png")
+    r.cache_control.public, r.cache_control.max_age, r.cache_control.immutable = True, 31536000, True  # otro logo es otro número
+    return r
+
+
+@webhook.get("/app/<slug>")
+def instalar(slug):
+    """v3.45: cómo instalar la app del negocio, en Android y en iPhone."""
+    m = marca.de(ctx().almacen.empresa_por_slug(slug)) or abort(404)
+    agente = request.headers.get("User-Agent", "")
+    return render_template("instalar.html", marca=m, tonos=marca.tonos(m), fuentes_de=marca.FUENTES, apk=app_android.de(slug),
+                           celular="iphone" if "iPhone" in agente or "iPad" in agente else "android" if "Android" in agente else "")
+
+
+@webhook.get("/app/<slug>.apk")
+def bajar_app(slug):
+    a = app_android.de(slug) or abort(404)
+    return send_from_directory(app_android.CARPETA, a["archivo"], mimetype="application/vnd.android.package-archive", as_attachment=True)
+
+
 @webhook.get("/app-<cual>.webmanifest")
 def manifiesto(cual):
     """Para agregar el panel a la pantalla de inicio como una app (en iPhone hace falta para las notificaciones)."""
@@ -286,6 +320,14 @@ def manifiesto(cual):
     if cual not in inicios:
         abort(404)
     nombre, inicio = inicios[cual]
+    slug = request.args.get("negocio")
+    if cual == "negocio" and slug and (m := marca.de(ctx().almacen.empresa_por_slug(slug))):  # v3.45: con el nombre, los colores y el ícono del negocio
+        fondo, icono = marca.tonos(m)["fondo"], m["icono"] or url_for("static", filename="icono-512.png")
+        return current_app.response_class(json.dumps({
+            "name": m["nombre"], "short_name": m["nombre"], "id": inicio, "start_url": f"{inicio}?negocio={slug}", "scope": "/", "lang": "es",
+            "display": "standalone", "background_color": fondo, "theme_color": fondo,
+            "icons": [{"src": icono, "sizes": "512x512", "type": "image/png", "purpose": p} for p in ("any", "maskable")],
+        }, ensure_ascii=False), mimetype="application/manifest+json")
     return current_app.response_class(json.dumps({
         "name": nombre, "short_name": nombre, "id": inicio, "start_url": inicio, "scope": "/", "lang": "es", "display": "standalone",
         "background_color": "#EEF1EC", "theme_color": "#17302B",

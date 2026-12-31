@@ -210,6 +210,14 @@ CREATE TABLE IF NOT EXISTS suscripciones (
     datos       JSONB NOT NULL,
     creada      TIMESTAMPTZ NOT NULL
 );
+-- v3.45: la llave pública de cada celular donde alguien activó «entrar con la huella»
+CREATE TABLE IF NOT EXISTS huellas (
+    credencial    TEXT PRIMARY KEY,
+    usuario_id    INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    clave_publica TEXT NOT NULL,
+    usos          BIGINT NOT NULL DEFAULT 0,
+    creada        TIMESTAMPTZ NOT NULL
+);
 -- v3.27: lo que cuenta el paciente después de cada cita (encuesta), su historial
 CREATE TABLE IF NOT EXISTS seguimientos (
     id          SERIAL PRIMARY KEY,
@@ -241,6 +249,7 @@ CAMPOS_PACIENTE = ("id", "empresa_id", "nombre", "telefono", "creado", "sin_reco
 CAMPOS_CITA = ("id", "empresa_id", "paciente_id", "inicio", "fin", "sede", "servicio", "estado", "adelanto",
                "cobrado", "metodo_pago", "origen", "creada", "actualizada",
                "adelanto_pedido", "reserva_vence", "comprobante_id", "avisos")
+CAMPOS_HUELLA = ("credencial", "usuario_id", "clave_publica", "usos", "creada")
 EDITABLES_USUARIO = ("nombre", "rol", "clave_hash", "debe_cambiar", "activo", "ultimo_ingreso")
 EDITABLES_PACIENTE = ("nombre", "telefono", "sin_recordatorios")
 CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nombre_perfil", "en_agenda", "etapa",
@@ -382,6 +391,7 @@ class AlmacenMemoria:
         self._contactos: dict[int, dict] = {}
         self._solicitudes: dict[int, dict] = {}
         self._suscripciones: dict[str, dict] = {}
+        self._huellas: dict[str, dict] = {}
         self._seguimientos: dict[int, dict] = {}
 
     # ------------------------------------------------ empresas
@@ -843,6 +853,28 @@ class AlmacenMemoria:
     def borrar_suscripcion(self, endpoint: str) -> None:
         with self._lock:
             self._suscripciones.pop(endpoint, None)
+
+    # ------------------------------------------------ huellas (v3.45)
+    def guardar_huella(self, usuario_id: int, credencial: str, clave_publica: str, usos: int, ahora: datetime) -> None:
+        with self._lock:
+            self._huellas[credencial] = {"credencial": credencial, "usuario_id": usuario_id, "clave_publica": clave_publica, "usos": usos, "creada": ahora}
+
+    def huella(self, credencial: str) -> dict | None:
+        with self._lock:
+            return copy.deepcopy(self._huellas.get(credencial))
+
+    def huellas_de(self, usuario_id: int) -> list[dict]:
+        """De la más nueva a la más vieja."""
+        with self._lock:
+            return sorted((dict(h) for h in self._huellas.values() if h["usuario_id"] == usuario_id), key=lambda h: h["creada"], reverse=True)
+
+    def anotar_uso_de_huella(self, credencial: str, usos: int) -> None:
+        with self._lock:
+            self._huellas[credencial]["usos"] = usos
+
+    def borrar_huella(self, credencial: str) -> None:
+        with self._lock:
+            self._huellas.pop(credencial, None)
 
     # ------------------------------------------------ seguimientos: lo que cuenta el paciente después de la cita (v3.27)
     def _con_cita(self, s: dict) -> dict:
@@ -1424,6 +1456,27 @@ class AlmacenPostgres:
 
     def borrar_suscripcion(self, endpoint: str) -> None:
         self._ejecutar("DELETE FROM suscripciones WHERE endpoint = %s", (endpoint,))
+
+    # ------------------------------------------------ huellas (v3.45)
+    def guardar_huella(self, usuario_id: int, credencial: str, clave_publica: str, usos: int, ahora: datetime) -> None:
+        self._ejecutar("INSERT INTO huellas (credencial, usuario_id, clave_publica, usos, creada) VALUES (%s, %s, %s, %s, %s) "
+                       "ON CONFLICT (credencial) DO UPDATE SET usuario_id = EXCLUDED.usuario_id, clave_publica = EXCLUDED.clave_publica, "
+                       "usos = EXCLUDED.usos", (credencial, usuario_id, clave_publica, usos, ahora))
+
+    def huella(self, credencial: str) -> dict | None:
+        fila = self._uno(f"SELECT {', '.join(CAMPOS_HUELLA)} FROM huellas WHERE credencial = %s", (credencial,))
+        return dict(zip(CAMPOS_HUELLA, fila)) if fila else None
+
+    def huellas_de(self, usuario_id: int) -> list[dict]:
+        """De la más nueva a la más vieja."""
+        return [dict(zip(CAMPOS_HUELLA, f)) for f in
+                self._todos(f"SELECT {', '.join(CAMPOS_HUELLA)} FROM huellas WHERE usuario_id = %s ORDER BY creada DESC", (usuario_id,))]
+
+    def anotar_uso_de_huella(self, credencial: str, usos: int) -> None:
+        self._ejecutar("UPDATE huellas SET usos = %s WHERE credencial = %s", (usos, credencial))
+
+    def borrar_huella(self, credencial: str) -> None:
+        self._ejecutar("DELETE FROM huellas WHERE credencial = %s", (credencial,))
 
     # ------------------------------------------------ seguimientos (v3.27)
     _COLUMNAS_SEGUIMIENTO = CAMPOS_SEGUIMIENTO + ("paciente_nombre", "inicio", "sede", "servicio")

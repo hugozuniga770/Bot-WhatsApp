@@ -23,6 +23,7 @@ CONFIG_POR_DEFECTO = {
     "minutos": 60,       # cuánto puede esperar un paciente antes del recordatorio
     "automatico": False,  # v3.27: encuesta al paciente, la cita se marca sola y todo le llega a la dueña por WhatsApp
     "sesiones": False,   # v3.29: después de cada cita, preguntarle a la dueña sesiones y cobro, y avisar al paciente cuando le toca
+    "por_app": False,    # v3.45: lo que va a la dueña le llega por la app (notificación y chat) y ya no por WhatsApp
     "google": "",        # v3.27: enlace para dejar una reseña en Google (va al final de la encuesta)
 }
 DIAS_PEDIDO = 7          # en la pantalla; los más viejos siguen en Clientes → Pidieron cita
@@ -69,6 +70,7 @@ def config(empresa: dict) -> dict:
     cfg = {**CONFIG_POR_DEFECTO, **(empresa.get("recordatorios") or {})}
     cfg["automatico"] = bool(cfg["activo"] and cfg["automatico"])
     cfg["sesiones"] = bool(cfg["automatico"] and cfg["sesiones"])
+    cfg["por_app"] = bool(cfg["activo"] and cfg["por_app"])
     cfg["whatsapp"] = bool(cfg["whatsapp"] or cfg["automatico"])
     return cfg
 

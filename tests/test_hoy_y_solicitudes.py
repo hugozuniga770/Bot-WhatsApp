@@ -382,7 +382,7 @@ def test_RF93_el_admin_lo_enciende_por_negocio(admin, almacen, empresa, ahora):
     poner = lambda **d: web.post("/panel/empresas/1/recordatorios", data={"csrf": csrf, **d})  # noqa: E731
     poner(activo="1", minutos="5", numero="591 70000055")
     assert almacen.empresa(1)["recordatorios"] == {"activo": True, "whatsapp": False, "numero": "59170000055", "minutos": 15,
-                                                           "automatico": False, "sesiones": False, "google": ""}
+                                                           "automatico": False, "sesiones": False, "por_app": False, "google": ""}
     # el WhatsApp del negocio no puede escribirse a sí mismo
     almacen.actualizar_empresa(1, {"whatsapp_redes": "59170000077"}, ahora)
     poner(activo="1", whatsapp="1", numero="59170000077")

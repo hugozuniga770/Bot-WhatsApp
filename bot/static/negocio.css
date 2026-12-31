@@ -1,0 +1,80 @@
+/* v3.45: el panel con los colores del negocio. Oscuro y minimalista; los tonos salen de /negocio/marca/<negocio>.css */
+.con-marca body { font-size: 17px; padding-bottom: calc(5.2rem + env(safe-area-inset-bottom, 0px)); -webkit-tap-highlight-color: transparent; }
+.con-marca h1 { font-size: 2rem; font-weight: 600; letter-spacing: 0; text-wrap: balance; }
+.con-marca h2 { font-size: 1.35rem; font-weight: 600; }
+.con-marca :is(strong, label, time, .agenda time, details > summary) { font-weight: 600; }
+.con-marca .contenido { max-width: 720px; padding-top: 1.6rem; }
+.con-marca .barra { border-bottom: 0; padding-block: calc(.8rem + env(safe-area-inset-top, 0px)) .4rem; background: var(--fondo); }
+/* el logo siempre entero: ni estirado ni cortado, sea ancho, alto o cuadrado */
+.con-marca .marca img { display: block; height: 46px; width: auto; max-width: 62vw; object-fit: contain; object-position: left; }
+
+/* botones: los que no son el principal, casi sin peso */
+.con-marca .boton { border-radius: 12px; border: 1px solid var(--linea); background: var(--superficie); font-weight: 500; }
+.con-marca .boton:hover { border-color: var(--tinta-suave); }
+.con-marca .boton.principal, .con-marca .agenda.citas-hoy .acciones a.principal { background: var(--boton); border-color: var(--boton); color: var(--sobre-acento); font-weight: 600; }
+.con-marca .boton.principal:hover { background: var(--boton-toque); border-color: var(--boton-toque); }
+.con-marca .boton.texto { background: none; border-color: transparent; color: var(--tinta-suave); }
+.con-marca .agenda.citas-hoy .acciones a { border: 1px solid var(--linea); }
+.con-marca :is(input[type=text], input[type=password], input[type=tel], input[type=number], input[type=url], input[type=date], input[type=time], input[type=search], textarea, select) { border: 1px solid var(--linea); border-radius: 12px; }
+.con-marca :is(.contador, .mes .cuenta) { background: var(--boton); color: var(--sobre-acento); font-weight: 600; }
+.con-marca .etiqueta, .con-marca .agenda .estado-cita, .con-marca .chip-etapa { font-weight: 500; }
+
+/* listas */
+.con-marca .agenda, .con-marca .lista-simple { border-top: 0; }
+.con-marca .agenda.citas-hoy { display: grid; gap: .7rem; }
+.con-marca .agenda.citas-hoy li.cita { background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio); padding: .5rem 1rem 1rem; }
+.con-marca .agenda time { color: var(--tajibo); }
+.con-marca .agenda li a:hover { background: none; }
+.con-marca .agenda li a.wa-cita { background: none; border: 1px solid var(--linea); border-radius: 12px; color: var(--tinta); font-weight: 500; }
+.con-marca .dia-agenda.hoy h2 a { color: var(--tajibo); }
+.con-marca .mes td { background: none; }
+.con-marca .mes .hoy { outline-color: var(--tajibo); }
+.con-marca .aviso.ok { background: color-mix(in srgb, var(--ok) 10%, var(--fondo)); border-color: color-mix(in srgb, var(--ok) 45%, var(--fondo)); }
+.con-marca .aviso.error { background: color-mix(in srgb, var(--falla) 10%, var(--fondo)); border-color: color-mix(in srgb, var(--falla) 45%, var(--fondo)); }
+.con-marca img.comprobante.qr { background: #fff; }
+
+/* menú de abajo */
+.menu { position: fixed; inset: auto 0 0; z-index: 6; display: flex; justify-content: space-around; gap: .2rem; padding: .35rem .4rem calc(.35rem + env(safe-area-inset-bottom, 0px));
+  background: var(--superficie); border-top: 1px solid var(--linea); }
+.menu > a, .menu summary { position: relative; flex: 1; display: grid; justify-items: center; gap: .1rem; min-width: 3.6rem; padding: .4rem .2rem; color: var(--tinta-suave);
+  font-size: .78rem; font-weight: 500; text-decoration: none; list-style: none; cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu > details { flex: 1; }
+.menu svg { width: 1.6rem; height: 1.6rem; }
+.menu > a[aria-current=page], .menu .actual summary, .menu details[open] summary { color: var(--tajibo); }
+.menu summary .contador { position: absolute; top: 0; left: calc(50% + .5rem); }
+.menu .hoja { position: fixed; right: .6rem; bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px)); min-width: 14rem; max-height: 70vh; overflow-y: auto; display: grid; padding: .4rem;
+  background: var(--hundido); border: 1px solid var(--linea); border-radius: 16px; box-shadow: 0 12px 40px rgb(0 0 0 / .45); }
+.menu .hoja :is(a, button) { width: 100%; padding: .8rem 1rem; border: 0; border-radius: 10px; background: none; color: var(--tinta); font: 500 1rem var(--texto); text-align: left; text-decoration: none; cursor: pointer; }
+.menu .hoja a[aria-current=page] { color: var(--tajibo); }
+.menu .hoja form { border-top: 1px solid var(--linea); margin-top: .3rem; padding-top: .3rem; }
+.menu .hoja form button { color: var(--tinta-suave); }
+@media (display-mode: standalone), (display-mode: fullscreen) { [data-sin-app] { display: none !important; } }
+@media (min-width: 820px) {
+  .con-marca .barra { position: static; }
+  .con-marca body { padding-bottom: 0; }
+  .menu { position: sticky; top: 0; bottom: auto; justify-content: center; padding: .2rem 1rem; background: var(--fondo); border: 0; border-bottom: 1px solid var(--linea); }
+  .menu > a, .menu > details { flex: 0 0 auto; }
+  .menu > a, .menu summary { display: flex; align-items: center; gap: .45rem; padding: .7rem 1rem; font-size: .98rem; }
+  .menu svg { width: 1.25rem; height: 1.25rem; }
+  .menu summary .contador { position: static; }
+  .menu .hoja { position: absolute; bottom: auto; right: max(1rem, calc(50% - 22rem)); top: 100%; }
+}
+
+/* entrar e instalar */
+.logo img { display: block; width: auto; height: auto; max-width: min(260px, 72vw); max-height: 170px; margin: 0 auto 1.6rem; }
+.con-marca .entrar { margin-top: 9vh; }
+.con-huella { display: grid; gap: .5rem; margin: 1.2rem 0; }
+.con-huella[hidden] { display: none; }
+.con-huella .boton { min-height: 58px; }
+.con-huella svg { width: 1.7rem; height: 1.7rem; }
+.con-huella [data-estado] { text-align: center; }
+.entrar .acciones .boton { flex: 1; }
+.entrar form + p, .con-huella + p { margin-top: 1.2rem; }
+.con-marca .contenido > .caja { margin: 0 0 1rem; }
+.con-marca .contenido > .caja + .cabecera-agenda { margin-top: 1.4rem; }
+.con-marca .contenido > .escribir + .caja { margin-top: 1.4rem; }
+.instalar { max-width: 460px; margin: 5vh auto 0; }
+.instalar > .suave { text-align: center; margin-inline: auto; }
+.pasos { padding-left: 1.3rem; display: grid; gap: .9rem; }
+.pasos li::marker { color: var(--tajibo); font-weight: 600; }

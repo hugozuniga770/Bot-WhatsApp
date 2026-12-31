@@ -59,6 +59,8 @@ def crear_usuario(almacen, empresa_id: int, nombre: str, usuario: str, rol: str,
 def restablecer_clave(almacen, usuario_id: int) -> str:
     clave = clave_temporal()
     almacen.actualizar_usuario(usuario_id, {"clave_hash": generate_password_hash(clave), "debe_cambiar": True})
+    for h in almacen.huellas_de(usuario_id):  # v3.45: si perdió el celular, ese celular ya no entra
+        almacen.borrar_huella(h["credencial"])
     return clave
 
 

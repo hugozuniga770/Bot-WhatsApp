@@ -24,6 +24,10 @@ El panel tiene, en cada empresa, una lista de **Puesta en marcha** (BOT-RF-31) q
 5. **Opcional, si van a usar la agenda:** la dueña carga su **Horario**. Si quieren que el bot agende y cobre adelantos, configura **Pagos → Configurar cobros**.
 6. **Prueba en vivo:** el dueño le escribe al número del negocio. El bot le responde solo a él, porque la empresa está **En prueba**.
 7. **Activar para todos**, cuando la Puesta en marcha diga 5 de 5.
+8. **Opcional, su app** (v3.45):
+   - en el detalle de la empresa, sección **Logo y colores de su panel y su app**, sube su logo. De ahí salen los dos colores y el ícono; se pueden cambiar a mano;
+   - en iPhone ya se puede instalar desde `/app/<negocio>`;
+   - para Android, copia una carpeta en `empresas/` del repositorio `app-negocios`, firma el APK, guárdalo como `bot/static/app/<negocio>.apk` y agrega su firma en `bot/app_android.py`.
 
 ## Antes de tener clientes reales: los límites de lo gratis
 

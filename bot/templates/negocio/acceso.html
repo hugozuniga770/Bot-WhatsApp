@@ -1,23 +1,40 @@
 {% extends "negocio/_base.html" %}
 {% from "negocio/_campos.html" import fila %}
 {% block titulo %}{{ 'Entrar' if modo == 'entrar' else 'Tu contraseña' }} · Agenda{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='huella.js') }}" defer></script>{% endblock %}
 {% block barra %}{% if modo == 'clave' %}{{ super() }}{% endif %}{% endblock %}
 {% block contenido %}
 <div class="entrar">
 {% if modo == 'entrar' %}
-  <h1>Agenda</h1>
+  {% if marca and marca.logo %}<h1 class="logo"><img src="{{ marca.logo }}" alt="{{ marca.nombre }}"></h1>{% else %}<h1>{{ marca.nombre if marca else 'Agenda' }}</h1>{% endif %}
+  {% set con_el_dedo %}
+  <div class="con-huella" data-huella="entrar" data-csrf="{{ csrf() }}" data-opciones="{{ url_for('negocio.huella_para_entrar') }}" data-guardar="{{ url_for('negocio.entrar_con_huella', siguiente=siguiente or None) }}"{% if con_huella %} data-sola{% endif %} hidden>
+    {% from "negocio/_iconos.html" import icono %}
+    <button class="boton{% if con_huella %} principal{% endif %}" type="button" data-tocar>{{ icono('huella') }} Entrar con tu huella o tu cara</button>
+    <p class="chico" data-estado role="status"></p>
+  </div>
+  {% endset %}
+  {% if con_huella %}{{ con_el_dedo }}{% endif %}
   <p class="suave">Entra con el usuario y la contraseña que te dieron.</p>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf() }}">
     <label for="usuario">Usuario</label>
-    <input id="usuario" name="usuario" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+    <input id="usuario" name="usuario" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required{% if not con_huella %} autofocus{% endif %}>
     <label for="clave">Contraseña</label>
     <input id="clave" name="clave" type="password" autocomplete="current-password" required>
     {% if error %}<p class="error-campo">{{ error }}</p>{% endif %}
     <div class="acciones"><button class="boton principal" type="submit">Entrar</button></div>
   </form>
+  {% if not con_huella %}{{ con_el_dedo }}{% endif %}
   <p class="suave chico">¿Olvidaste la contraseña? Pide una nueva a quien administra el bot.</p>
 {% else %}
+  {% from "_macros.html" import activar_huella %}
+  {% if not g.usuario.debe_cambiar %}
+  <h1>Entrar con tu huella</h1>
+  {{ activar_huella(csrf()) }}
+  {% if huellas %}<form method="post" action="{{ url_for('negocio.quitar_huella') }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
+    <p class="suave chico">Está activada en {{ huellas }} celular{{ '' if huellas == 1 else 'es' }}. <button class="boton texto" type="submit">Quitarla de todos</button></p></form>{% endif %}
+  {% endif %}
   <h1>Tu contraseña</h1>
   <p class="suave">{% if g.usuario.debe_cambiar %}Entraste con una contraseña temporal. Elige una que solo sepas tú; desde ahora entras con esa.{% else %}Cámbiala cuando quieras.{% endif %}</p>
   <form method="post">

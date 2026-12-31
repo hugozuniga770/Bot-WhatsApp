@@ -1,9 +1,11 @@
 {% extends "negocio/_base.html" %}
-{% from "_macros.html" import notificaciones, pregunta_agenda %}
+{% from "_macros.html" import notificaciones, pregunta_agenda, activar_huella %}
 {% from "negocio/_resolver.html" import resolver with context %}
 {% block titulo %}Hoy · {{ g.empresa.nombre }}{% endblock %}
-{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% if marca %}<script src="{{ url_for('static', filename='huella.js') }}" defer></script>{% endif %}{% endblock %}
 {% block contenido %}
+{% if marca and dia == hoy %}{{ activar_huella(csrf(), True) }}
+{{ notificaciones(clave_push, url_for('negocio.notificaciones'), csrf(), 'Te avisa cuando alguien pide cita, si un paciente sigue esperando, y las citas de hoy y de mañana.', True) }}{% endif %}
 <div class="cabecera-agenda"><h1>{{ dia | dia_largo | capitalize }}</h1>
   <div class="navegar">
     <a class="boton" href="{{ url_for('negocio.hoy', d=anterior.isoformat()) }}" aria-label="Día anterior">‹</a>
@@ -32,8 +34,8 @@
 </section>
 
 {% if dia == hoy %}
-{% if g.empresa.preguntas_duena %}{{ pregunta_agenda(url_for('negocio.preguntar'), csrf()) }}{% endif %}
+{% if g.empresa.preguntas_duena and not marca %}{{ pregunta_agenda(url_for('negocio.preguntar'), csrf()) }}{% endif %}
 
-{{ notificaciones(clave_push, url_for('negocio.notificaciones'), csrf(), 'Te avisa cuando alguien pide cita, si un paciente sigue esperando, y las citas de hoy y de mañana.') }}
+{% if not marca %}{{ notificaciones(clave_push, url_for('negocio.notificaciones'), csrf(), 'Te avisa cuando alguien pide cita, si un paciente sigue esperando, y las citas de hoy y de mañana.') }}{% endif %}
 {% endif %}
 {% endblock %}

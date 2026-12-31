@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.43
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.45
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 31/12/2026: la **v3.45** convierte el panel del negocio en una app para Android y iPhone, con los colores de cada empresa, entrada con huella o cara y un chat donde el bot le habla a la dueña en vez de escribirle por WhatsApp (BOT-RF-128 a 131, C-78 a C-80, D-59 a D-62). El armado del APK está en el repositorio privado `app-negocios`. Se elige por negocio y se enciende solo en Sentirse Única. 905 pruebas (30 más corren con PostgreSQL en GitHub). Falta probarla en un Tecno y en un iPhone de verdad. La v3.44 está en otra rama, sin publicar.
 - Estado al 29/12/2026: con la **v3.43**, «Pendientes» separa a quienes piden que les llamen (o casos que el bot no resolvió) de quienes quieren venir y no dijeron qué día, con el motivo y «Llamar» como botón principal (BOT-RF-126, C-75). Con la **v3.42**, «Hoy» muestra solo a quienes vienen ese día, con flechas para ver los siguientes; quienes esperan respuesta están en «Pendientes», y cada cita se puede marcar «Canceló» o «No vino» (BOT-RF-125, C-74).
 - Estado al 28/12/2026 (noche): la **v3.41** deja resolver cada paciente desde «Hoy»: un comentario, «Ya la agendé» con el día y la hora, o «Ya vino», que manda la encuesta (BOT-RF-124, C-73).
 - Estado al 28/12/2026 (noche): con la **v3.40**, si nadie contesta en los minutos elegidos, el bot sigue también con las pacientes antiguas y con los chats que le pasó a la dueña, no solo cuando contestaron a mano (BOT-RF-118, C-71). Se activa por negocio. 847 pruebas.
@@ -159,6 +160,10 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-124 | **Resolver desde «Hoy»**: en cada persona se puede dejar un comentario (queda en su tarjeta), tocar «Ya la agendé» y elegir día, hora y consultorio (la cita queda confirmada, o se mueve la que tenía, y salen solos la confirmación, el recordatorio y la encuesta), tocar «Ya vino» (queda «Atendida» y se manda la encuesta una hora después, hasta 7 días atrás) o quitarla de la lista. Quien vuelve a escribir vuelve a salir. Los que habían quedado solo como «Ya le confirmé» en los últimos 14 días salen aparte, para decir qué pasó |
 | BOT-RF-125 | **«Hoy» es quien viene hoy**: la pantalla muestra solo las citas del día elegido, y con las flechas se ven los demás días. En «Pendientes» están quienes esperan respuesta, las citas por confirmar, los pagos por revisar y los que quedaron a medias; los avisos de esas personas abren esa pantalla. «Canceló» libera el horario y «No vino» aparece cuando ya pasó la hora; en los dos casos el bot le ofrece otro día, si los avisos de cita están encendidos |
 | BOT-RF-126 | **«Pendientes» para llamar**: quien pide que le llamen, dice que ya es paciente, quiere cambiar su cita o tiene un caso que el bot no resolvió queda en la lista, con el motivo y lo que escribió, hasta que la dueña lo resuelva (o 7 días), aunque el bot haya seguido la charla. También salen quienes escribieron que quieren venir y, una hora después, no quedaron en ningún día. Una cita cuyo día puso el bot no sale en «Hoy». Cada persona tiene «Llamar» primero y las mismas opciones que en «Hoy» |
+| BOT-RF-128 | **App del negocio**: en Android, un APK propio de cada empresa que abre el panel a pantalla completa y manda las notificaciones con su nombre y su ícono; en iPhone, el panel agregado a la pantalla de inicio desde Safari. Se instala desde `/app/<negocio>`. Lo que se publica en el panel se ve en la app sin instalar nada de nuevo; el APK solo se vuelve a armar si cambian el nombre, el ícono o la dirección |
+| BOT-RF-129 | **Hablarle por la app**, por negocio: la lista de la mañana, los avisos de pacientes y las preguntas del bot a la dueña salen como notificación y quedan en «Mi bot», un chat donde ella contesta, pregunta por su agenda o pide un cambio. La notificación no muestra datos del paciente que no hagan falta con el celular bloqueado. Si ningún celular de la dueña recibe el aviso, va por WhatsApp como antes. Quien tiene rol Asistente no ve en ese chat lo que era para la dueña |
+| BOT-RF-130 | **Entrar con huella o cara**: después de la primera entrada con contraseña, cada persona puede activar la huella o Face ID de su celular. La huella no sale del celular: el bot guarda solo una llave pública. Con la huella activada, el panel la vuelve a pedir tras 12 horas sin uso. Hasta 5 celulares por usuario, y una contraseña nueva puesta por el administrador las borra todas |
+| BOT-RF-131 | **Logo y colores de cada empresa**: el administrador sube el logo en el panel y de ahí salen los dos colores y el ícono de la app; se pueden cambiar a mano, junto con el tipo de letra. El panel y la app quedan oscuros y con la marca del negocio, desde la pantalla de entrada. El logo se ve siempre entero: si es oscuro va sobre una placa clara, y si trae un fondo oscuro se le quita. Se guarda en la base, y al cambiarlo el anterior no se borra. Los textos se aclaran solos hasta que se lean bien. Sin activarlo, el panel se ve como siempre |
 
 ## 2. Cómo funciona
 
@@ -247,6 +252,10 @@ bot/
   panel.py          panel del administrador (/panel)
   negocio.py        panel de cada negocio (/negocio): agenda, citas, pacientes y horario
   reservas.py       reservas por WhatsApp: turnos libres, adelanto, comprobante, vencimiento (v3.1)
+  app_android.py    la app de cada negocio: su paquete, su firma y su APK (v3.45)
+  huella.py         entrar con huella o cara, con WebAuthn (v3.45)
+  marca.py          colores y letra de cada negocio (v3.45)
+  logos.py          el logo: que se vea entero sobre lo oscuro, su ícono y sus colores (v3.45)
   agenda.py         accesos, citas, pacientes y horario del negocio
   alta.py           enlace de alta (/alta/<token>)
   servicios.py      atención de un mensaje de principio a fin
