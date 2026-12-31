@@ -1,0 +1,93 @@
+# La app de cada negocio
+
+- Proyecto: Bots de WhatsApp con Claude · Responsable: Hugo Zúñiga · Versión: v3.45 (31/12/2026)
+- Requisitos: BOT-RF-128 a 131 ([README](../README.md#1-qué-hace)) · Cambios: C-78 a C-80 · Decisiones: D-59 a D-62
+- El armado del APK está en el repositorio privado `app-negocios`
+
+La app es el panel del negocio (`/negocio`) puesto en el celular, con su logo, sus colores, su ícono y sus notificaciones.
+**Lo que se publica en el bot aparece solo en la app**, sin instalar nada de nuevo.
+
+![Entrar, Hoy, Mi bot y Agenda, con datos inventados](capturas/app.jpg)
+
+## Instalarla
+
+La dirección es siempre `/app/<negocio>`. Para Sentirse Única: https://bots-whatsapp-fbx9.onrender.com/app/sentirse-unica
+
+| | Android | iPhone |
+|---|---|---|
+| 1 | Abrir la dirección en Chrome y tocar **Bajar la app** | Abrir la dirección en **Safari** (iOS 16.4 o más nuevo) |
+| 2 | Abrir el archivo y permitir instalar desde Chrome | Tocar **Compartir → Agregar a inicio** |
+| 3 | **Instalar** y abrir la app | Abrirla desde ese ícono, no desde Safari |
+| 4 | Entrar con usuario y contraseña | Igual |
+| 5 | En «Hoy»: **Activar** (huella) y **Activar notificaciones** | Igual, con Face ID |
+
+![La página para instalar, en Android y en iPhone](capturas/app-instalar.jpg)
+
+## Qué hace
+
+- **Hoy, Agenda, Mi bot y Pacientes** abajo; lo demás está en **Más**. Las pestañas escondidas para ese negocio tampoco salen aquí.
+- **Mi bot:** el chat donde el bot le habla a la dueña. Ahí contesta («5 más, cada semana, 250 por QR»), pregunta por su agenda o
+  pide un cambio («Solicitud: …»). Se guardan los últimos 40 mensajes.
+- **Avisos:** salen como notificación del celular. Si no le llegó a **ningún** celular de la dueña, el aviso va por WhatsApp como
+  antes. Los mensajes a los pacientes no cambian.
+- **Copias:** los avisos de pacientes siguen llegando por WhatsApp a las personas de la lista de copias.
+
+## Sumar la app a otra empresa
+
+1. En el panel, abre la empresa y ve a **Logo y colores de su panel y su app**.
+2. Marca **Usar su logo y sus colores**, sube el logo (PNG, JPG o WEBP, hasta 2 MB) y guarda. De ahí salen los dos colores y el ícono.
+3. Toca **Ver cómo queda**. Si quieres, cambia los colores o la letra a mano.
+4. En **Recordatorios a la dueña y solicitudes**, marca que le hable por la app.
+5. **iPhone:** ya está. Mándale la dirección `/app/<negocio>`.
+6. **Android:** arma su APK como dice el README de `app-negocios`, fírmalo, guárdalo en `bot/static/app/<negocio>.apk` y agrega su
+   paquete y su firma en `bot/app_android.py`. Mientras no tenga APK, la página enseña a agregar el panel desde Chrome.
+
+![Tres empresas inventadas: el mismo diseño con otro logo y otros colores](capturas/app-otras-empresas.jpg)
+
+### Qué pasa con el logo
+
+| Cómo es el logo | Cómo se ve |
+|---|---|
+| Claro, con fondo transparente | Directo sobre el fondo oscuro |
+| Oscuro (negro, azul marino), con fondo transparente | Entero, sobre una placa clara |
+| Con fondo blanco o de color | Entero, sobre una placa de ese color |
+| Con fondo oscuro propio | Se le quita el fondo para que no quede un recuadro |
+
+Se guarda en la base de datos, no en el disco de Render, que se borra en cada publicación. Al cambiarlo, el anterior no se borra.
+El logo de Sentirse Única es el de su página web y viene con el bot (`bot/static/marcas/`).
+
+## Seguridad
+
+- **Huella y Face ID:** la huella no sale del celular. El bot guarda solo una llave pública, que no sirve para entrar en otro lado.
+- **12 horas:** con la huella activada, el panel la pide de nuevo si nadie lo usó en 12 horas.
+- **Si se pierde el celular:** en el panel, dale a esa persona una contraseña nueva. Eso borra todas sus huellas.
+  Si todavía tiene otro celular con la app, puede quitarlas ella misma en **Más → Contraseña y huella**.
+- **Celular bloqueado:** la notificación no muestra montos ni la nota de la encuesta; eso se ve al abrir la app.
+- **Rol Asistente:** en «Mi bot» no ve lo que era solo para la dueña.
+- **La llave con la que se firma el APK no está en GitHub.** Si se pierde, no se puede actualizar la app instalada: hay que
+  desinstalarla e instalar otra.
+
+## Cuándo hay que instalar de nuevo
+
+| Cambio | ¿Instalar otra vez? |
+|---|---|
+| Pantallas, textos, colores, logo de adentro, avisos | No |
+| Nombre o ícono en el celular | Sí, en Android con un APK nuevo; en iPhone, borrar el ícono y agregarlo otra vez |
+| Dirección del bot | Sí, y además hay que volver a activar huellas y notificaciones |
+
+## Problemas frecuentes
+
+| Qué pasa | Qué hacer |
+|---|---|
+| En Android sale la barra del navegador arriba | Abrir la app con internet y esperar unos segundos. Si sigue, revisar que la firma del APK esté en `bot/app_android.py` |
+| No llegan los avisos | En «Hoy», **Activar notificaciones**. En Android, además: Ajustes → Aplicaciones → la app y Chrome → Batería → **Sin restricciones** (los Tecno cierran las apps de fondo) |
+| Le siguen llegando por WhatsApp | Ningún celular de la dueña tiene las notificaciones activadas, o el que las tenía ya no las recibe |
+| No ofrece la huella | El celular tiene que tener una huella, cara o PIN de bloqueo. En iPhone, abrir la app desde el ícono |
+| Android no deja instalar | Permitir **Instalar apps desconocidas** a Chrome |
+
+## Límites
+
+- **iPhone sin App Store:** se instala desde Safari y no vence. Una app en la App Store cuesta USD 99 al año y pasa por la revisión de Apple.
+- **Android sin Play Store:** Google va a pedir que quien publica apps por fuera esté verificado, empezando por algunos países.
+  Hay que revisarlo antes de sumar otra empresa.
+- **Sin internet no abre:** la agenda está en el bot, no en el celular.

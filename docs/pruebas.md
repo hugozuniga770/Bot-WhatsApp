@@ -243,6 +243,25 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.45: la app del negocio (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **905 passed**, 30 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #25) | **935 passed**, 0 saltadas |
+| Navegador de celular (Pixel 7) y de escritorio, con datos inventados y un lector de huella simulado | Entrar, activar la huella, volver a entrar con ella después de 13 horas, chat, agenda, pendientes, instalar en Android y en iPhone. Sin errores en la consola |
+| Tres empresas inventadas con logo oscuro, con fondo blanco y con fondo oscuro | El logo se ve entero en la entrada, arriba y en el ícono |
+| En vivo (Render) | Publicada el 31/12/2026 a las 02:40; la tabla `huellas` se creó y se encendió solo en Sentirse Única |
+| APK publicado, en un Android simulado (repositorio `app-negocios`) | **Pendiente** |
+| Tecno y iPhone de verdad: instalar, huella y un aviso real | **Pendiente:** lo prueba Hugo |
+
+| Requisito | Tests (`test_app.py`) |
+|---|---|
+| BOT-RF-128 | `test_RF128_android_reconoce_la_app_y_se_baja`, `test_RF128_el_apk_publicado_esta_completo`, `test_RF128_al_abrir_ya_sale_con_los_colores_del_negocio`, `test_RF128_se_enciende_una_vez_y_solo_para_ella` |
+| BOT-RF-129 | `test_RF129_le_habla_por_la_app_y_ella_contesta_ahi`, `test_RF129_sin_notificaciones_sigue_por_whatsapp`, `test_RF129_solo_la_asistente_con_notificaciones_no_cuenta`, `test_RF129_la_asistente_no_ve_lo_que_es_de_la_duena`, `test_RF129_en_el_chat_tambien_pide_cambios_y_pregunta`, `test_RF129_los_avisos_de_pacientes_van_a_la_app_y_a_las_copias` |
+| BOT-RF-130 | `test_RF130_activa_la_huella_y_entra_sin_contrasena`, `test_RF130_no_entra_con_otra_llave_otro_sitio_un_reto_viejo_ni_sin_dedo`, `test_RF130_una_clave_nueva_del_administrador_borra_las_huellas`, `test_RF130_con_huella_se_vuelve_a_pedir_tras_12_horas`, `test_RF130_los_dos_almacenes_guardan_igual` |
+| BOT-RF-131 | `test_RF131_con_cualquier_color_queda_oscuro_y_se_lee`, `test_RF131_el_boton_conserva_el_color_de_la_empresa`, `test_RF131_se_elige_por_negocio_y_los_demas_no_cambian`, `test_RF131_un_color_o_un_logo_raro_no_entra_al_css`, `test_RF131_el_logo_siempre_se_ve_entero`, `test_RF131_el_icono_lleva_el_logo_completo`, `test_RF131_los_colores_salen_del_logo`, `test_RF131_el_logo_se_sube_en_el_panel_y_no_se_pierde`, `test_RF131_por_la_direccion_del_logo_no_sale_otro_archivo`, `test_RF131_el_menu_respeta_las_pestanas_escondidas` |
+
 ## v3.6: ventas y velocidad (28/11/2026)
 
 | Entorno | Resultado |

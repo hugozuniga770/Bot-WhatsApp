@@ -38,6 +38,12 @@ Para leer el código y los `docs/` sin perderse. Si algo de aquí contradice a o
 | **CI** | GitHub Actions corre los 120 tests en cada push, con un PostgreSQL temporal. |
 | **Blueprint** | `render.yaml`: describe el servicio para que Render lo cree desde el repositorio. |
 | **Dormirse** | Render gratis apaga el servicio tras 15 min sin tráfico y lo prende con el siguiente (D-02). |
+| **App del negocio** | El panel `/negocio` puesto en el celular con el logo y los colores de la empresa (BOT-RF-128, [guía](app-negocio.md)). |
+| **APK** | El archivo con el que se instala una app en Android sin pasar por Play Store. |
+| **Trusted Web Activity (TWA)** | App de Android que abre una página con Chrome a pantalla completa. Solo se ve sin la barra si la página reconoce la firma de la app (D-59). |
+| **Llave de firma** | Con ella se firma el APK. Android solo acepta actualizar una app si la firma es la misma. No está en GitHub. |
+| **Huella (WebAuthn)** | El celular comprueba el dedo o la cara y firma un reto; el bot lo revisa con una llave pública. La huella nunca sale del celular (BOT-RF-130, D-61). |
+| **Placa** | El fondo claro que se le pone a un logo oscuro para que se vea sobre el panel oscuro (BOT-RF-131). |
 | **Doble (de prueba)** | Objeto falso que reemplaza a Meta, Claude o el verificador en los tests. |
 | **Contrato (tests)** | Los mismos tests corren contra los dos almacenes para garantizar que se comportan igual (D-12). |
 | **[ACUERDO] / [PROPUESTA] / [PROVISIONAL]** | Estado de una decisión: la tomó Hugo / la propuso Claude y falta confirmarla / vale mientras no se resuelva algo abierto. |

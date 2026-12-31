@@ -3,7 +3,7 @@
 - Responsable: Hugo Zúñiga
 - Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.45
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
-- Estado al 31/12/2026: la **v3.45** convierte el panel del negocio en una app para Android y iPhone, con los colores de cada empresa, entrada con huella o cara y un chat donde el bot le habla a la dueña en vez de escribirle por WhatsApp (BOT-RF-128 a 131, C-78 a C-80, D-59 a D-62). El armado del APK está en el repositorio privado `app-negocios`. Se elige por negocio y se enciende solo en Sentirse Única. 905 pruebas (30 más corren con PostgreSQL en GitHub). Falta probarla en un Tecno y en un iPhone de verdad. La v3.44 está en otra rama, sin publicar.
+- Estado al 31/12/2026: la **v3.45** convierte el panel del negocio en una app para Android y iPhone, con los colores de cada empresa, entrada con huella o cara y un chat donde el bot le habla a la dueña en vez de escribirle por WhatsApp (BOT-RF-128 a 131, C-78 a C-80, D-59 a D-62). Publicada a las 02:40. La guía está en [docs/app-negocio.md](docs/app-negocio.md) y el armado del APK, en el repositorio privado `app-negocios`. Se elige por negocio y se enciende solo en Sentirse Única. 905 pruebas (30 más corren con PostgreSQL en GitHub). Falta probarla en un Tecno y en un iPhone de verdad. La v3.44 está en otra rama, sin publicar.
 - Estado al 29/12/2026: con la **v3.43**, «Pendientes» separa a quienes piden que les llamen (o casos que el bot no resolvió) de quienes quieren venir y no dijeron qué día, con el motivo y «Llamar» como botón principal (BOT-RF-126, C-75). Con la **v3.42**, «Hoy» muestra solo a quienes vienen ese día, con flechas para ver los siguientes; quienes esperan respuesta están en «Pendientes», y cada cita se puede marcar «Canceló» o «No vino» (BOT-RF-125, C-74).
 - Estado al 28/12/2026 (noche): la **v3.41** deja resolver cada paciente desde «Hoy»: un comentario, «Ya la agendé» con el día y la hora, o «Ya vino», que manda la encuesta (BOT-RF-124, C-73).
 - Estado al 28/12/2026 (noche): con la **v3.40**, si nadie contesta en los minutos elegidos, el bot sigue también con las pacientes antiguas y con los chats que le pasó a la dueña, no solo cuando contestaron a mano (BOT-RF-118, C-71). Se activa por negocio. 847 pruebas.
@@ -201,6 +201,7 @@ Detalle en [docs/arquitectura.md](docs/arquitectura.md).
 5. **Verificar y activar:** tocas **Verificar todo** y **Enviar mensaje de prueba**, y luego **Activar para todos**. Si algo falla, el panel no deja activar y explica qué arreglar. Si Meta acepta un mensaje pero no lo puede entregar (por ejemplo, por la regla de las 24 horas), el motivo aparece en **Actividad**.
 6. **Día a día:** la lista muestra cuántos días de crédito quedan por empresa. Cuando cargues más créditos en platform.claude.com, actualiza el saldo en el panel.
 7. **Agenda del negocio:** en el detalle de la empresa, sección **Agenda del negocio**, creas un acceso para la dueña y otro para su asistente. El panel muestra una contraseña temporal una sola vez, con un botón para mandarla por WhatsApp. Ellas entran en `/negocio`, eligen su contraseña, cargan el horario y desde ahí manejan citas y pacientes.
+8. **Su app:** en el detalle de la empresa, sección **Logo y colores de su panel y su app**, subes su logo y le mandas la dirección `/app/<negocio>` para instalarla ([guía](docs/app-negocio.md)).
 
 ## 4. Requisitos
 
@@ -302,6 +303,7 @@ render.yaml         cómo Render crea y arranca el servicio
 - **Un solo administrador** (D-20): una contraseña para todo el panel de administración. Los negocios tienen sus propios accesos, pero solo a su agenda (BOT-RF-21).
 - **La agenda, etapa 1:** las citas las cargan la dueña o la asistente. Que el bot ofrezca turnos, cobre el 50% y avise a la asistente es la etapa 2 (D-27, D-28). Las cuentas por mes y los recordatorios, la etapa 3.
 - **Sin notas clínicas en la agenda:** solo nombre, teléfono, servicio y pagos. Los datos de salud no se guardan aquí.
+- **La app (v3.45):** falta probarla en un Tecno y en un iPhone de verdad. No está en Play Store ni en la App Store, y sin internet no abre ([límites](docs/app-negocio.md#límites)).
 - **Decisiones y cambios:** [docs/decisiones.md](docs/decisiones.md) y [docs/cambios.md](docs/cambios.md).
 
 ## 10. Declaración de uso de IA
