@@ -56,7 +56,7 @@ def entrar():
             error = "Demasiados intentos. Espera 15 minutos y vuelve a probar."
         elif password_correcta(request.form.get("password", ""), ctx().config.admin_password):
             limitador().limpiar(ip)
-            _abrir_sesion()
+            _abrir_sesion(_llave_de_este_aparato())
             return redirect(_siguiente())
         else:
             limitador().fallo(ip)
@@ -70,6 +70,13 @@ def _abrir_sesion(llave: str = "") -> None:
     session["admin"], session["visto_admin"] = True, int(ctx().ahora().timestamp())
     if llave:
         session["llave_admin"] = llave
+
+
+def _llave_de_este_aparato() -> str:
+    """v3.48.1: la huella que se activó aquí, aunque hoy entre con la contraseña: si se quitan las huellas, esta sesión también se cierra."""
+    llave = request.cookies.get(huella.COOKIE, "")
+    guardada = ctx().almacen.huella(llave) if llave else None
+    return llave if guardada and guardada["usuario_id"] is None else ""
 
 
 def _cerrar_sesion() -> None:
@@ -128,7 +135,7 @@ def activar_huella():
     if not reto or not huella.activar(c.almacen, huella.ADMIN, credencial, reto, *sitio(), c.ahora()):
         return jsonify(error="No se pudo activar la huella."), 400
     session["visto_admin"], session["llave_admin"] = int(c.ahora().timestamp()), credencial["id"]
-    return galleta(jsonify(ok=True), huella.COOKIE, "1", "/panel")
+    return galleta(jsonify(ok=True), huella.COOKIE, credencial["id"], "/panel")
 
 
 @panel.post("/huella/quitar")
@@ -163,7 +170,7 @@ def entrar_con_huella():
         return jsonify(error="No reconocimos esa huella. Entra con tu contraseña."), 401
     limitador().limpiar(ip)
     _abrir_sesion(llave)
-    return galleta(jsonify(ir=_siguiente()), huella.COOKIE, "1", "/panel")
+    return galleta(jsonify(ir=_siguiente()), huella.COOKIE, llave, "/panel")
 
 
 # ------------------------------------------------------------------ la app del administrador: negro y grises (v3.48, BOT-RF-141)

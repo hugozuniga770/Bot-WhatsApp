@@ -1,7 +1,7 @@
 # La app del administrador: Empresas
 
-- Proyecto: Bots de WhatsApp con Claude · Responsable: Hugo Zúñiga · Versión: v3.48 (31/12/2026)
-- Requisitos: BOT-RF-141 y 142 ([README](../README.md#1-qué-hace)) · Cambios: C-91 y C-92 · Decisiones: D-72 a D-75
+- Proyecto: Bots de WhatsApp con Claude · Responsable: Hugo Zúñiga · Versión: v3.48.1 (31/12/2026)
+- Requisitos: BOT-RF-141 y 142 ([README](../README.md#1-qué-hace)) · Cambios: C-91 a C-93 · Decisiones: D-72 a D-75
 - La app de cada negocio es otra: [app-negocio.md](app-negocio.md)
 
 Es el panel donde Hugo maneja todas las empresas (`/panel`), puesto en el celular con su ícono, en negro y grises.
@@ -38,7 +38,7 @@ Dentro de una empresa, la fila de arriba salta a cada parte (Crédito, Salud, Lo
 - **12 horas:** donde está activada, se vuelve a pedir si nadie usó el panel en 12 horas.
 - **Separadas:** la huella de un negocio no abre este panel, ni la de este panel abre un negocio.
 - **Si se pierde el celular:** desde otro aparato, **Más → Face ID y notificaciones → Quitarla de todos**. Se borran las huellas y se cierra
-  la sesión en los aparatos donde se entraba con ellas. Donde se entró solo con la contraseña y nunca se activó la huella, la sesión
+  la sesión en los aparatos donde se activó, aunque la última vez se haya entrado con la contraseña. Donde se entró solo con la contraseña y nunca se activó la huella, la sesión
   sigue abierta hasta 30 días: por eso conviene activarla.
 - **La contraseña** se cambia en Render, en la variable `ADMIN_PASSWORD`.
 - **Cinco intentos fallidos** bloquean la entrada 15 minutos, con contraseña o con huella.
