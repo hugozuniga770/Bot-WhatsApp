@@ -89,6 +89,7 @@ input[type=text], input[type=password], input[type=tel], input[type=number], inp
 }
 textarea { min-height: 96px; resize: vertical; }
 input:focus, textarea:focus, select:focus { border-color: var(--tajibo); outline: none; box-shadow: 0 0 0 3px var(--tajibo-claro); }
+fieldset.campo { min-width: 0; margin: 0; padding: 0; border: 0; }
 .campo.con-error input, .campo.con-error textarea { border-color: var(--falla); }
 .error-campo { color: var(--falla); font-size: .92rem; margin-top: .3rem; }
 .opciones { display: flex; gap: .6rem; flex-wrap: wrap; }

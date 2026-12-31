@@ -5,6 +5,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const boton = caja.querySelector("[data-tocar]");
   const estado = caja.querySelector("[data-estado]");
   const entrar = caja.dataset.huella === "entrar";
+  const memoria = "huella" + (caja.dataset.memoria || ""); // la del panel del administrador se recuerda aparte
   const guardar = (clave, valor) => { try { localStorage.setItem(clave, valor); } catch { /* sin memoria: se vuelve a ofrecer */ } };
   const leer = (clave) => { try { return localStorage.getItem(clave); } catch { return null; } };
 
@@ -13,7 +14,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!entrar) { boton.hidden = true; estado.textContent = "Este aparato no tiene huella ni cara configurada. Actívala en sus ajustes y vuelve aquí."; }
     return;
   }
-  if ("sugerir" in caja.dataset && leer("huella")) return;
+  if ("sugerir" in caja.dataset && leer(memoria)) return;
   caja.hidden = false;
 
   const aBytes = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -33,7 +34,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const c = await navigator.credentials.create({ publicKey: o });
     await pedir(caja.dataset.guardar, { id: c.id, rawId: aTexto(c.rawId), type: c.type, response: {
       clientDataJSON: aTexto(c.response.clientDataJSON), attestationObject: aTexto(c.response.attestationObject) } });
-    guardar("huella", "si");
+    guardar(memoria, "si");
     boton.hidden = true;
     caja.querySelector("[data-despues]")?.remove();
     estado.textContent = "Listo. Desde ahora entras con tu huella o tu cara.";
@@ -46,7 +47,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const r = await pedir(caja.dataset.guardar, { id: c.id, rawId: aTexto(c.rawId), type: c.type, response: {
       clientDataJSON: aTexto(c.response.clientDataJSON), authenticatorData: aTexto(c.response.authenticatorData),
       signature: aTexto(c.response.signature), userHandle: c.response.userHandle ? aTexto(c.response.userHandle) : null } });
-    guardar("huella", "si");
+    guardar(memoria, "si");
     location.replace(r.ir);
   };
 
@@ -56,13 +57,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
       await (entrar ? pasar() : activar());
     } catch (e) {
-      if (e.name === "InvalidStateError") { guardar("huella", "si"); estado.textContent = "Ya está activada en este celular."; }
+      if (e.name === "InvalidStateError") { guardar(memoria, "si"); estado.textContent = "Ya está activada en este celular."; }
       else if (!sola) estado.textContent = e.name === "NotAllowedError" ? "No se completó. Toca de nuevo para intentarlo." : e.message || (entrar ? "No se pudo. Entra con tu contraseña." : "No se pudo activar. Vuelve a intentarlo.");
     } finally {
       boton.disabled = false;
     }
   };
   boton.addEventListener("click", () => tocar(false));
-  caja.querySelector("[data-despues]")?.addEventListener("click", () => { guardar("huella", "despues"); caja.hidden = true; });
+  caja.querySelector("[data-despues]")?.addEventListener("click", () => { guardar(memoria, "despues"); caja.hidden = true; });
   if ("sola" in caja.dataset && document.visibilityState === "visible") tocar(true); // ya la activó en este celular: se la pide al abrir
 });

@@ -9,7 +9,7 @@ self.addEventListener("push", (e) => {
   e.waitUntil(self.clients.matchAll({ type: "window" }).then((abiertas) => abiertas.forEach((c) => c.postMessage("aviso"))));
   e.waitUntil(self.registration.showNotification(aviso.titulo || "Tienes un aviso", {
     body: aviso.texto || "",
-    icon: (aviso.enlace || "/negocio/").startsWith("/negocio") ? "/negocio/icono.png" : "/static/icono-192.png",  // el del negocio
+    icon: (aviso.enlace || "/negocio/").startsWith("/negocio") ? "/negocio/icono.png" : "/static/panel-192.png",  // el del negocio o el del administrador
     badge: "/static/icono-insignia.png",
     data: { enlace: aviso.enlace || "/negocio/" },
   }));

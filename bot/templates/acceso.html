@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import activar_huella, notificaciones %}
+{% block titulo %}Face ID y notificaciones{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script><script src="{{ url_for('static', filename='huella.js') }}" defer></script>{% endblock %}
+{% block contenido %}
+<h1>Face ID y notificaciones</h1>
+{{ activar_huella(csrf(), de='panel') }}
+{% if huellas %}<form method="post" action="{{ url_for('panel.quitar_huella') }}" data-confirmar="¿Quitar Face ID y huella de todos tus aparatos? En los demás se cierra la sesión.">
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <p class="suave">Está activada en {{ huellas }} aparato{{ '' if huellas == 1 else 's' }}. Si pierdes el celular, quítala desde otro y ahí se cierra la sesión.</p>
+  <div class="acciones"><button class="boton" type="submit">Quitarla de todos</button></div></form>{% endif %}
+{{ notificaciones(clave_push, url_for('panel.notificaciones'), csrf(), 'Te avisa cuando un negocio pide un cambio.') }}
+<section class="seccion" aria-labelledby="t-clave">
+  <h2 id="t-clave">Tu contraseña</h2>
+  <p class="suave">Se cambia en Render, en la variable <code>ADMIN_PASSWORD</code> del servicio.</p>
+</section>
+{% endblock %}

@@ -3,6 +3,7 @@
 - Proyecto: Bots de WhatsApp con Claude · Responsable: Hugo Zúñiga · Versión: v3.46 (31/12/2026)
 - Requisitos: BOT-RF-128 a 138 ([README](../README.md#1-qué-hace)) · Cambios: C-78 a C-87 · Decisiones: D-59 a D-69
 - El armado del APK está en el repositorio privado `app-negocios`
+- La del administrador, donde se manejan todas las empresas, es otra: [app-panel.md](app-panel.md)
 
 La app es el panel del negocio (`/negocio`) puesto en el celular, con su logo, sus colores, su ícono y sus notificaciones.
 **Lo que se publica en el bot aparece solo en la app**, sin instalar nada de nuevo.

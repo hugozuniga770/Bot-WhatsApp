@@ -243,6 +243,21 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.48: la app del administrador (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **997 passed**, 31 saltadas (las de PostgreSQL) |
+| Entorno de armado, con un PostgreSQL 16 temporal: almacén, huellas y panel | Sin fallas |
+| Migración | El esquema nuevo sobre una base con el de la v3.47, dos veces seguidas: la huella que ya estaba sigue igual y entra una del administrador |
+| En pantalla de iPhone, con un lector de huella simulado | Activar la huella, salir y volver a entrar sin contraseña; las 12 pantallas sin desbordes ni errores en la consola |
+| APK | Firmado con su propia llave (v1, v2 y v3); la firma es la que publica el bot en `assetlinks.json` |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-141 (`test_panel_app.py`) | `test_RF141_el_panel_es_negro_y_gris_y_se_lee`, `test_RF141_todo_el_panel_lleva_el_menu_y_el_estilo`, `test_RF141_los_negocios_y_lo_publico_no_cambian`, `test_RF141_agregar_una_empresa_desde_el_menu`, `test_RF141_se_instala_con_su_nombre_y_su_icono`, `test_RF141_el_apk_del_panel`, `test_RF141_ninguna_empresa_se_queda_con_la_direccion_de_la_app`, `test_RF141_si_la_base_no_responde_la_pantalla_igual_sale` |
+| BOT-RF-142 (`test_panel_app.py`) | `test_RF142_entra_sin_contrasena`, `test_RF142_la_huella_de_un_negocio_no_abre_el_panel_ni_al_reves`, `test_RF142_sin_sesion_de_administrador_no_se_activa_nada`, `test_RF142_otra_llave_no_entra_y_a_los_cinco_intentos_se_bloquea`, `test_RF142_se_vuelve_a_pedir_tras_12_horas_sin_uso`, `test_RF142_quitarla_cierra_la_sesion_de_los_otros_aparatos`, `test_RF142_entrar_a_un_panel_no_cierra_el_otro`, `test_RF142_los_dos_almacenes_guardan_la_del_administrador` |
+
 ## v3.47: agendar por el chat (31/12/2026)
 
 | Corrida | Resultado |

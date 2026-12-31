@@ -8,6 +8,9 @@ from functools import wraps
 from flask import abort, redirect, request, session, url_for
 
 
+SESION_ADMIN, SESION_NEGOCIO = ("admin", "visto_admin", "llave_admin"), ("usuario_id", "visto")
+
+
 def token_csrf() -> str:
     if "csrf" not in session:
         session["csrf"] = secrets.token_urlsafe(32)
@@ -18,6 +21,15 @@ def exigir_csrf() -> None:
     enviado = request.form.get("csrf") or request.headers.get("X-CSRF", "")
     if not enviado or not hmac.compare_digest(enviado, session.get("csrf", "")):
         abort(400, "El formulario venció. Vuelve a cargar la página e inténtalo de nuevo.")
+
+
+def renovar_sesion(*conservar: str) -> None:
+    """Sesión nueva (contra la fijación de sesión), sin cerrar la otra que esté abierta en el mismo navegador (v3.12.1)."""
+    guardado = {k: session[k] for k in conservar if k in session}
+    session.clear()
+    session.update(guardado)
+    session.permanent = True
+    token_csrf()
 
 
 def requiere_admin(vista):

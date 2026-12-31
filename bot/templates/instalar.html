@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titulo %}Instalar la app · {{ marca.nombre }}{% endblock %}
 {% block barra %}{% endblock %}
+{% set inicio = '«Empresas»' if marca.panel else '«Hoy»' %}
 {% macro android() %}
 <section class="seccion" aria-labelledby="t-android">
   <h2 id="t-android">En Android</h2>
@@ -9,12 +10,12 @@
     <li><a class="boton principal" href="{{ url_for('webhook.bajar_app', slug=marca.slug) }}">Bajar la app</a></li>
     <li>Abre el archivo que se bajó. Si el celular pregunta, permite instalar desde Chrome.</li>
     <li>Toca <strong>Instalar</strong> y abre <strong>{{ marca.nombre }}</strong>.</li>
-    <li>Entra con tu usuario y tu contraseña. Después activa la huella y las notificaciones: te las ofrece arriba, en «Hoy».</li>
+    <li>Entra con tu {{ '' if marca.panel else 'usuario y tu ' }}contraseña. Después activa la huella y las notificaciones: te las ofrece arriba, en {{ inicio }}.</li>
   </ol>
   <p class="suave chico">Versión {{ apk.version }}. Si los avisos llegan tarde: Ajustes, Aplicaciones, {{ marca.nombre }}, Batería, «Sin restricciones». Haz lo mismo con Chrome.</p>
   {% else %}
   <ol class="pasos">
-    <li><a class="boton principal" href="{{ url_for('negocio.inicio', negocio=marca.slug) }}">Abrir el panel</a> en Chrome.</li>
+    <li><a class="boton principal" href="{{ url_for('panel.inicio') if marca.panel else url_for('negocio.inicio', negocio=marca.slug) }}">Abrir el panel</a> en Chrome.</li>
     <li>Toca el menú de los tres puntos y luego <strong>Agregar a la pantalla principal</strong>.</li>
   </ol>
   {% endif %}
@@ -26,16 +27,16 @@
   <ol class="pasos">
     <li>Abre esta página en <strong>Safari</strong>.</li>
     <li>Toca <strong>Compartir</strong> y luego <strong>Agregar a inicio</strong>.</li>
-    <li>Abre <strong>{{ marca.nombre }}</strong> desde ese ícono y entra con tu usuario y tu contraseña.</li>
-    <li>En «Hoy», activa Face ID y las notificaciones.</li>
+    <li>Abre <strong>{{ marca.nombre }}</strong> desde ese ícono y entra con tu {{ '' if marca.panel else 'usuario y tu ' }}contraseña.</li>
+    <li>En {{ inicio }}, activa Face ID y las notificaciones.</li>
   </ol>
   <p class="suave chico">Necesita iOS 16.4 o más nuevo.</p>
 </section>
 {% endmacro %}
 {% block contenido %}
 <div class="instalar">
-  {% if marca.logo %}<h1 class="logo"><img src="{{ marca.logo }}" alt="{{ marca.nombre }}"></h1>{% else %}<h1>{{ marca.nombre }}</h1>{% endif %}
-  <p class="suave">Tu agenda, tus pacientes y tu bot, en una app.</p>
+  {% if marca.logo %}<h1 class="logo"><img src="{{ marca.logo }}" alt="{{ marca.nombre }}"></h1>{% elif marca.panel %}<div class="portada">{% include "_monograma.html" %}<h1>{{ marca.nombre }}</h1></div>{% else %}<h1>{{ marca.nombre }}</h1>{% endif %}
+  <p class="suave">{{ 'Todas las empresas que manejas, en una app.' if marca.panel else 'Tu agenda, tus pacientes y tu bot, en una app.' }}</p>
   {% if not celular %}<p class="caja">Abre esta misma dirección en el celular donde la quieres instalar.</p>{% endif %}
   {% if celular == 'iphone' %}{{ iphone() }}{% elif celular == 'android' %}{{ android() }}{% else %}{{ android() }}{{ iphone() }}{% endif %}
 </div>

@@ -1,9 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import notificaciones %}
-{% block titulo %}Solicitudes · Bots de WhatsApp{% endblock %}
+{% block titulo %}Solicitudes{% endblock %}
 {% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% endblock %}
 {% block contenido %}
-<p><a href="{{ url_for('panel.inicio') }}">Todas las empresas</a></p>
 <h1>Solicitudes</h1>
 {% if abiertas %}
 <ul class="pendientes">

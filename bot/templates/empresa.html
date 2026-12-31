@@ -2,9 +2,8 @@
 {% from "_macros.html" import etiqueta_estado, medidor, lista_chequeos, SALUD %}
 {% set e = r.empresa %}
 {% set cr = r.credito %}
-{% block titulo %}{{ e.nombre }} · Bots de WhatsApp{% endblock %}
+{% block titulo %}{{ e.nombre }}{% endblock %}
 {% block contenido %}
-<p><a href="{{ url_for('panel.inicio') }}">Todas las empresas</a></p>
 <div class="cabecera-empresa">
   <h1>{{ e.nombre }}</h1>
   {{ etiqueta_estado(e.estado) }}
@@ -15,6 +14,22 @@
   {% elif e.estado == 'activa' %}Activo: responde a todos los clientes.
   {% else %}Pausado: no le responde a nadie.{% endif %}
 </p>
+<nav class="indice" aria-label="Partes de esta página">
+  <a href="#t-marcha">Puesta en marcha</a>
+  <a href="#creditos">Crédito</a>
+  <a href="#t-salud">Salud</a>
+  <a href="#recordatorios">Recordatorios</a>
+  <a href="#atencion">Cómo atiende</a>
+  <a href="#vistas">Pestañas</a>
+  <a href="#marca">Logo y colores</a>
+  <a href="#avisos">Avisos de cita</a>
+  <a href="#t-uso">Uso</a>
+  <a href="#t-estado">Estado</a>
+  <a href="#conexion">Conexión</a>
+  <a href="#accesos">Accesos</a>
+  <a href="#t-actividad">Actividad</a>
+  <a href="#aprendido">Aprendido</a>
+</nav>
 
 <section class="seccion" aria-labelledby="t-marcha">
   <h2 id="t-marcha"><span>Puesta en marcha</span> <span class="etiqueta">{{ r.listos }} de {{ r.total_pasos }}</span></h2>
@@ -220,7 +235,7 @@
   <h2 id="t-avisos">Avisos de cita</h2>
   {% set a = avisos_cfg.cfg %}
   <p class="ayuda">Confirmación al confirmar la cita, recordatorio del día ({{ a.hora_dia }}, o la víspera a las {{ a.hora_vispera }} si la cita es antes de las {{ a.temprano_hasta }}), otro una hora antes, la pregunta «¿pudiste asistir?» {{ a.horas_despues|round(1) }} horas después, y «¿quieres reagendar?» a quien no asistió o se le canceló. Nunca se nombra el motivo de la consulta.</p>
-  <form method="post" action="{{ url_for('panel.guardar_avisos', eid=e.id) }}" style="display:grid;gap:10px">
+  <form method="post" action="{{ url_for('panel.guardar_avisos', eid=e.id) }}" class="apilado">
     <input type="hidden" name="csrf" value="{{ csrf() }}">
     <label><input type="checkbox" name="activo" value="1" {{ 'checked' if a.activo }}> Mandar avisos de cita</label>
     <label><input type="checkbox" name="plantillas" value="1" {{ 'checked' if a.plantillas }}> Fuera de las 24 horas, usar las plantillas de Meta (cuestan unos USD 0,011 cada una)</label>
