@@ -1,31 +1,32 @@
 {% extends "negocio/_base.html" %}
-{% from "_macros.html" import notificaciones, pregunta_agenda %}
-{% block titulo %}Pregúntale a tu agenda · {{ g.empresa.nombre }}{% endblock %}
-{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% endblock %}
+{% from "_macros.html" import notificaciones %}
+{% block titulo %}{{ 'Mi bot' if marca else 'Pregúntale a tu agenda' }} · {{ g.empresa.nombre }}{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script><script src="{{ url_for('static', filename='chat.js') }}" defer></script>{% endblock %}
 {% block contenido %}
-<h1>Pregúntale a tu agenda</h1>
-{{ pregunta_agenda(url_for('negocio.preguntar'), csrf(), largo, 'Escribe tu pregunta') }}
-
-{% if ultima %}
-<section class="seccion" aria-labelledby="t-respuesta">
-  <h2 id="t-respuesta">{{ ultima.pregunta }}</h2>
-  <p class="suave chico">{{ hace(cuando) }}</p>
-  <p class="respuesta-agenda">{{ ultima.respuesta }}</p>
-</section>
-{% if personas %}
-<section class="seccion" aria-labelledby="t-personas">
-  <h2 id="t-personas">Escríbeles</h2>
-  <ul class="pendientes">{% for p in personas %}
-    <li><strong>{{ p.nombre }}</strong>
-      <p>{% if p.cita %}{{ p.cita.inicio | dia_local | dia_largo | capitalize }} a las {{ p.cita.inicio | hora }}{% if p.cita.sede %} en {{ p.cita.sede }}{% endif %}.{% else %}{{ p.numero | telefono }}{% endif %}</p>
-      <div class="acciones">
-        <a class="boton principal" href="{{ (escribirle(p.cita) if p.cita else '') or 'https://wa.me/' ~ p.numero }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
-        <a class="boton" href="tel:+{{ p.numero }}">Llamar</a>
-      </div></li>{% endfor %}
-  </ul>
-</section>
-{% endif %}
-{% endif %}
+<h1>{{ 'Mi bot' if marca else 'Pregúntale a tu agenda' }}</h1>
+<ol class="chat" data-chat aria-live="polite">
+  {% for m in chat %}
+  {% set dia = m.cuando | dia_local %}
+  {% if loop.first or (loop.previtem.cuando | dia_local) != dia %}<li class="fecha">{{ dia | dia_largo | capitalize }}</li>{% endif %}
+  <li class="{{ m.de }}"{% if loop.last %} id="ultimo"{% endif %}><p>{{ m.texto | con_telefonos }}</p><time datetime="{{ m.fecha }}">{{ m.cuando | hora }}</time>
+    {% if loop.last and m.personas %}
+    <ul class="personas">{% for p in m.personas %}
+      <li><strong>{{ p.nombre }}</strong>
+        <div class="acciones">
+          <a class="boton principal" href="{{ (escribirle(p.cita) if p.cita else '') or 'https://wa.me/' ~ p.numero }}" target="_blank" rel="noopener noreferrer">Escribirle</a>
+          <a class="boton" href="tel:+{{ p.numero }}">Llamar</a>
+        </div></li>{% endfor %}
+    </ul>{% endif %}
+  </li>
+  {% else %}
+  <li class="bot"><p>Hola, {{ g.usuario.nombre.split()[0] }}. Pregúntame por tus citas y tus pacientes. Por ejemplo: «¿Qué pacientes tengo para la tarde?».</p></li>
+  {% endfor %}
+</ol>
+<form method="post" class="escribir" data-escribir>
+  <input type="hidden" name="csrf" value="{{ csrf() }}">
+  <input name="texto" type="text" required maxlength="{{ largo }}" autocomplete="off" aria-label="Escríbele a tu bot" placeholder="Escríbele a tu bot">
+  <button class="boton principal" type="submit">Enviar</button>
+</form>
 
 {{ notificaciones(clave_push, url_for('negocio.notificaciones'), csrf(), 'Pregunta también desde WhatsApp, en el chat contigo misma: la respuesta te llega como notificación a este celular.') }}
 {% endblock %}

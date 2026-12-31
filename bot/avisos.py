@@ -33,6 +33,7 @@ CONFIG_POR_DEFECTO = {
     "copias": "",              # v3.19: otras personas que reciben los avisos de pacientes: «Nombre | número | a quién llamar»
 }
 VENTANA = timedelta(hours=23, minutes=30)  # margen antes de las 24 h de Meta
+DIAS_ENCUESTA = 7  # v3.41: si vino hace más, ya no se le pregunta cómo le fue
 HORARIO_AMABLE = (time(7, 30), time(21, 30))  # avisos que no dependen de la hora de la cita
 TIPOS = ("confirmacion", "dia", "hora", "despues", "no_asistio", "cancelada")
 
@@ -250,6 +251,10 @@ def estado_avisos(cita: dict) -> dict:
     propio = {"hora_del_paciente": bool(avisos.get("hora_del_paciente"))}  # v3.17: se conserva aunque se mueva
     if avisos.get("con"):
         propio["con"] = avisos["con"]  # v3.32: el teléfono de quien la trae
+    if avisos.get("dia_inventado"):
+        propio["dia_inventado"] = avisos["dia_inventado"]  # v3.43: el paciente no dijo qué día y lo puso el bot
+    if avisos.get("encuesta"):
+        propio["encuesta"] = True  # v3.41: la dueña dijo que vino y falta mandarle la encuesta
     if avisos.get("pago"):
         propio["pago"] = avisos["pago"]  # v3.39: «esperando» el comprobante o por «revisar»
     if avisos.get("para") != cita["inicio"].isoformat():
@@ -299,6 +304,10 @@ def que_toca(cita: dict, cfg: dict, ahora: datetime, zona: str) -> list[str]:
             toca.append("hora")
         despues = cita["fin"] + timedelta(hours=float(cfg["horas_despues"] or 2))
         if not hecho("despues") and despues <= ahora <= despues + timedelta(hours=14) and amable:
+            toca.append("despues")
+    elif cita["estado"] == "atendida":  # v3.41: solo si la dueña tocó «Ya vino»
+        if (cita.get("avisos") or {}).get("encuesta") and not hecho("despues") and amable \
+                and timedelta(hours=1) <= ahora - cita["inicio"] <= timedelta(days=DIAS_ENCUESTA):
             toca.append("despues")
     elif cita["estado"] == "no_asistio":
         if not hecho("no_asistio") and not hecho("despues") and reciente and amable:

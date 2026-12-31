@@ -6,15 +6,18 @@ del panel de administración).
 """
 from datetime import date, datetime, timedelta
 from functools import wraps
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, session,
                    url_for)
 
 from . import agenda as A
+from . import avisos as V
 from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
-from . import preguntas, reglas, retomar, tablero
+from . import app_android, huella, marca, preguntas, reglas, retomar, tablero
 from . import encuesta as Q
 from . import solicitudes as S
 from . import vistas as W
@@ -36,6 +39,12 @@ def requiere_usuario(vista):
     @wraps(vista)
     def envoltura(*args, **kwargs):
         c = ctx()
+        if session.get("usuario_id") and request.cookies.get(huella.COOKIE):  # v3.45: con huella, se vuelve a pedir si pasó un rato
+            visto, momento = session.get("visto") or 0, int(c.ahora().timestamp())
+            if momento - visto > huella.SIN_USAR.total_seconds():
+                session.pop("usuario_id")
+            elif momento - visto > 300:
+                session["visto"] = momento
         usuario = c.almacen.usuario(session["usuario_id"]) if session.get("usuario_id") else None
         if not usuario or not usuario["activo"]:
             session.pop("usuario_id", None)
@@ -102,20 +111,130 @@ def entrar():
             usuario = A.autenticar(c.almacen, request.form.get("usuario", ""), request.form.get("clave", ""), c.ahora())
             if usuario:
                 limitador().limpiar(ip)
-                admin = session.get("admin")  # v3.12.1: no cierra el panel del admin en el mismo navegador
-                session.clear()
-                if admin:
-                    session["admin"] = True
-                session["usuario_id"] = usuario["id"]
-                session.permanent = True
-                token_csrf()
-                if usuario["debe_cambiar"]:
-                    return redirect(url_for(".clave"))
-                siguiente = request.args.get("siguiente", "")
-                return redirect(siguiente if siguiente.startswith("/negocio") else _portada(c.almacen.empresa(usuario["empresa_id"])))
+                empresa = _abrir_sesion(usuario)
+                return _recordar_marca(redirect(url_for(".clave") if usuario["debe_cambiar"] else _siguiente(empresa)), empresa["slug"])
             limitador().fallo(ip)
             error = "Usuario o contraseña incorrectos."
-    return render_template("negocio/acceso.html", modo="entrar", error=error, errores={}), (401 if error else 200)
+    return render_template("negocio/acceso.html", modo="entrar", error=error, errores={}, siguiente=request.args.get("siguiente", ""),
+                           con_huella=bool(request.cookies.get(huella.COOKIE))), (401 if error else 200)
+
+
+def _abrir_sesion(usuario: dict) -> dict:
+    """Deja la sesión abierta y devuelve la empresa."""
+    admin = session.get("admin")  # v3.12.1: no cierra el panel del admin en el mismo navegador
+    session.clear()
+    if admin:
+        session["admin"] = True
+    session["usuario_id"], session["visto"] = usuario["id"], int(ctx().ahora().timestamp())
+    session.permanent = True
+    token_csrf()
+    return ctx().almacen.empresa(usuario["empresa_id"])
+
+
+def _siguiente(empresa: dict) -> str:
+    siguiente = request.args.get("siguiente", "")
+    return siguiente if siguiente.startswith("/negocio") else _portada(empresa)
+
+
+def _galleta(respuesta, nombre: str, valor: str):
+    respuesta.set_cookie(nombre, valor, max_age=400 * 86400, httponly=True, samesite="Lax", secure=ctx().config.cookie_segura, path="/negocio")
+    return respuesta
+
+
+def _recordar_marca(respuesta, slug: str):
+    """v3.45: para que la pantalla de entrar ya salga con los colores de su negocio."""
+    return _galleta(respuesta, marca.COOKIE, slug)
+
+
+# ------------------------------------------------------------------ huella (v3.45)
+def _sitio() -> tuple[str, str]:
+    """(dominio, origen) del panel. El de Render si está puesto: el navegador firma con esa dirección."""
+    origen = ctx().config.url_publica or request.url_root.rstrip("/")
+    return urlsplit(origen).hostname or "", origen
+
+
+def _guardar_reto(reto: str) -> None:
+    session["reto"] = [reto, int(ctx().ahora().timestamp())]
+
+
+def _tomar_reto() -> str:
+    """Cada reto sirve una vez y por pocos minutos."""
+    reto, desde = session.pop("reto", None) or ("", 0)
+    return reto if ctx().ahora().timestamp() - desde <= huella.VIGENCIA.total_seconds() else ""
+
+
+@negocio.post("/huella/opciones")
+@requiere_usuario
+def huella_opciones():
+    opciones, reto = huella.para_activar(ctx().almacen, g.usuario, _sitio()[0], g.empresa.get("nombre") or "Agenda")
+    _guardar_reto(reto)
+    return jsonify(opciones)
+
+
+@negocio.post("/huella")
+@requiere_usuario
+def activar_huella():
+    reto = _tomar_reto()
+    if not reto or not huella.activar(ctx().almacen, g.usuario, request.get_json(silent=True), reto, *_sitio(), ctx().ahora()):
+        return jsonify(error="No se pudo activar la huella."), 400
+    session["visto"] = int(ctx().ahora().timestamp())
+    return _galleta(jsonify(ok=True), huella.COOKIE, "1")
+
+
+@negocio.post("/huella/quitar")
+@requiere_usuario
+def quitar_huella():
+    for h in ctx().almacen.huellas_de(g.usuario["id"]):
+        ctx().almacen.borrar_huella(h["credencial"])
+    flash("Listo, ahora se entra solo con la contraseña.", "ok")
+    respuesta = redirect(url_for(".clave"))
+    respuesta.delete_cookie(huella.COOKIE, path="/negocio")
+    return respuesta
+
+
+@negocio.post("/huella/entrar/opciones")
+def huella_para_entrar():
+    exigir_csrf()
+    opciones, reto = huella.para_entrar(_sitio()[0])
+    _guardar_reto(reto)
+    return jsonify(opciones)
+
+
+@negocio.post("/huella/entrar")
+def entrar_con_huella():
+    exigir_csrf()
+    c, ip, reto = ctx(), ip_cliente(), _tomar_reto()
+    if limitador().bloqueado(ip):
+        return jsonify(error="Demasiados intentos. Espera 15 minutos y vuelve a probar."), 429
+    usuario = huella.entrar(c.almacen, request.get_json(silent=True), reto, *_sitio(), c.ahora()) if reto else None
+    if not usuario:
+        limitador().fallo(ip)
+        return jsonify(error="No reconocimos esa huella. Entra con tu contraseña."), 401
+    limitador().limpiar(ip)
+    empresa = _abrir_sesion(usuario)
+    return _galleta(_recordar_marca(jsonify(ir=_siguiente(empresa)), empresa["slug"]), huella.COOKIE, "1")
+
+
+# ------------------------------------------------------------------ colores de cada negocio (v3.45)
+def marca_actual() -> dict | None:
+    """El estilo de quien está mirando: el de su negocio, o el del último que entró en este celular."""
+    if g.get("empresa"):
+        return marca.de(g.empresa)
+    slug = request.args.get("negocio") or request.cookies.get(marca.COOKIE)
+    return marca.de(ctx().almacen.empresa_por_slug(slug)) if slug else None
+
+
+@negocio.get("/marca/<slug>.css")
+def estilo(slug):
+    m = marca.de(ctx().almacen.empresa_por_slug(slug)) or abort(404)
+    return current_app.response_class(marca.css(m), mimetype="text/css")
+
+
+@negocio.get("/icono.png")
+def icono():
+    """El ícono de las notificaciones: el del negocio de este celular."""
+    m = marca_actual()
+    return redirect((m or {}).get("icono") or url_for("static", filename="icono-192.png"))
 
 
 @negocio.post("/salir")
@@ -135,7 +254,7 @@ def clave():
         if not errores:
             flash("Listo, tu contraseña quedó cambiada.", "ok")
             return redirect(url_for(".semana") if "semana" in W.visibles(g.empresa) else _portada(g.empresa))
-    return render_template("negocio/acceso.html", modo="clave", errores=errores, error=None)
+    return render_template("negocio/acceso.html", modo="clave", errores=errores, error=None, huellas=len(ctx().almacen.huellas_de(g.usuario["id"])))
 
 
 # ------------------------------------------------------------------ agenda
@@ -145,8 +264,15 @@ def _portada(empresa: dict) -> str:
 
 
 @negocio.get("/")
-@requiere_usuario
 def inicio():
+    """También es donde abre la app, que dice de qué negocio es: así la primera pantalla ya sale con sus colores."""
+    respuesta = _a_la_portada()
+    slug = request.args.get("negocio", "")
+    return _recordar_marca(respuesta, slug) if slug and ctx().almacen.empresa_por_slug(slug) else respuesta
+
+
+@requiere_usuario
+def _a_la_portada():
     return redirect(_portada(g.empresa))
 
 
@@ -191,38 +317,138 @@ def _solo_si_activo() -> None:
         abort(404)
 
 
+def _para_resolver(citas: list[dict], volver: str) -> dict:
+    """Lo que usan los botones de cada paciente (plantilla `_resolver.html`)."""
+    c = ctx()
+    comentarios = {t: (c.almacen.contacto_por_numero(g.empresa["id"], t) or {}).get("notas") or ""
+                   for t in {x["paciente_telefono"] for x in citas if x.get("paciente_telefono")}}
+    return {"comentarios": comentarios, "sedes": A.sedes(g.empresa), "encuesta": P.config(g.empresa)["automatico"], "hoy": _hoy(),
+            "ahora": c.ahora(), "vivas": P.VIVAS, "avisa": V.config(g.empresa)["activo"], "volver": volver,
+            "sin_dia": A.sin_dia}
+
+
+def _pendientes() -> dict:
+    """Quién espera respuesta, qué falta confirmar o cobrar, y quién quedó solo como «Ya le confirmé»."""
+    c = ctx()
+    p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
+    if g.sin_dinero:
+        p["pagos"] = []
+    sin_escribir, sin_cerrar = [i for i in p["escribir"] if not i["escrito"]], P.sin_cerrar(c.almacen, g.empresa, c.ahora())
+    ya_estan = {i["numero"] for i in p["escribir"] + sin_cerrar} | {x.get("paciente_telefono") for x in p["confirmar"]}
+    return {"p": p, "llamar": [i for i in sin_escribir if i["tipo"] == "espera"],
+            "por_venir": [i for i in sin_escribir if i["tipo"] == "pedido"] + P.sin_dia(c.almacen, g.empresa, c.ahora(), ya_estan),
+            "escritos": [i for i in p["escribir"] if i["escrito"]], "sin_cerrar": sin_cerrar}
+
+
 @negocio.get("/hoy")
 @requiere_usuario
 def hoy():
+    """v3.42: solo quienes vienen ese día (hoy, o el que se elija con las flechas). Lo demás está en «Pendientes»."""
+    _solo_si_activo()
+    c, eid = ctx(), g.empresa["id"]
+    dia = _fecha(request.args.get("d", ""), _hoy())
+    desde, hasta = reglas.rango_del_dia(dia, _zona())
+    citas = [x for x in c.almacen.citas(eid, desde, hasta) if reglas.dia_local(x["inicio"], _zona()) == dia and not A.sin_dia(x)]
+    x = _pendientes()
+    return render_template("negocio/hoy.html", dia=dia, citas=citas, anterior=dia - timedelta(days=1), siguiente=dia + timedelta(days=1),
+                           pendientes=len(x["llamar"]) + len(x["por_venir"]) + len(x["escritos"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"]),
+                           abiertas=len(c.almacen.solicitudes(eid, None, S.ABIERTAS)), con_solicitudes="solicitudes" in W.visibles(g.empresa),
+                           clave_push=c.notificador.clave_publica,
+                           **_para_resolver(citas, url_for(".hoy", d=dia.isoformat()) if dia != _hoy() else url_for(".hoy")))
+
+
+@negocio.get("/pendientes")
+@requiere_usuario
+def pendientes():
+    """v3.42: los que esperan una respuesta, vengan o no hoy."""
+    _solo_si_activo()
+    c, x = ctx(), _pendientes()
+    en_curso: dict = {}  # la cita que ya tiene cada persona de la lista: «Ya la agendé» la mueve
+    for cita in c.almacen.citas(g.empresa["id"], c.ahora() - timedelta(days=1), c.ahora() + timedelta(days=60)):
+        en_curso.setdefault(cita.get("paciente_telefono"), []).append(cita)
+    for i in x["llamar"] + x["por_venir"] + x["escritos"]:
+        i["sede"] = A.leer_pedido_guardado(i["pedido"], A.sedes(g.empresa))["sede"]
+        i["en_curso"] = i["cita"] or A.cita_en_curso(en_curso.get(i["numero"], []), c.ahora())
+    return render_template("negocio/pendientes.html", **x, **_para_resolver(x["p"]["confirmar"], url_for(".pendientes")))
+
+
+@negocio.post("/hoy/<accion>")
+@requiere_usuario
+def resolver(accion):
+    """v3.41: lo que la dueña resuelve desde «Hoy»: «Ya la agendé», «Ya vino», «Canceló», «No vino», un comentario, o quitarlo de la lista."""
     _solo_si_activo()
     c = ctx()
-    p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
-    abiertas = c.almacen.solicitudes(g.empresa["id"], None, S.ABIERTAS)
-    return render_template("negocio/hoy.html", p=p, dia=_hoy(), sin_escribir=[i for i in p["escribir"] if not i["escrito"]],
-                           escritos=[i for i in p["escribir"] if i["escrito"]], abiertas=len(abiertas), con_solicitudes="solicitudes" in W.visibles(g.empresa),
-                           clave_push=c.notificador.clave_publica)
+    eid, ahora, form = g.empresa["id"], c.ahora(), request.form
+    cita = _cita_o_404(int(form["cita"])) if form.get("cita", "").isdigit() else None
+    numero = (cita or {}).get("paciente_telefono") or ""
+    tarjeta = _contacto_o_404(int(form["contacto"])) if form.get("contacto", "").isdigit() else \
+        c.almacen.contacto_por_numero(eid, numero) if numero else None
+    if not cita and not tarjeta or cita and tarjeta and tarjeta["numero"] != numero:
+        abort(404)
+    nombre = cita["paciente_nombre"] if cita else K.nombre_de(tarjeta) or telefono(tarjeta["numero"])
+    if not cita and accion in ("agendar", "vino") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
+        cita = A.cita_en_curso(c.almacen.citas_de_paciente(eid, paciente["id"]), ahora)
+    destino = form.get("volver") or ""
+    volver = redirect(destino if destino.split("?")[0] in (url_for(".hoy"), url_for(".pendientes")) else url_for(".hoy"))
+    if accion == "comentario":
+        if not tarjeta and not numero:
+            abort(404)
+        tarjeta = tarjeta or c.almacen.anotar_contacto(eid, numero, ahora)
+        texto = S.limpiar(form.get("comentario", ""))[:2000]
+        c.almacen.actualizar_contacto(eid, tarjeta["id"], {"notas": texto})
+        flash(f"Comentario de {nombre} {'guardado' if texto else 'borrado'}.", "ok")
+    elif accion == "quitar":
+        A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
+        flash(f"{nombre} ya no sale en la lista.", "ok")
+    elif accion in ("cancelo", "falto"):
+        if not cita:
+            abort(404)
+        if cita["estado"] not in P.VIVAS:
+            flash(f"La cita de {nombre} ya estaba como «{reglas.ESTADOS_CITA[cita['estado']]}».", "error")
+        elif accion == "falto" and cita["inicio"] > ahora:
+            flash(f"La cita de {nombre} todavía no llegó. Si no va a venir, usa «Canceló».", "error")
+        else:
+            A.cambiar_estado(c.almacen, eid, cita, "cancelada" if accion == "cancelo" else "no_asistio", form, ahora)
+            A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
+            flash(f"Anotado: {nombre} {'canceló' if accion == 'cancelo' else 'no vino a'} su cita del {R.texto_dia(cita['inicio'], _zona())}.", "ok")
+    elif accion in ("agendar", "vino"):
+        hacer = A.agendar_desde_hoy if accion == "agendar" else A.vino_desde_hoy
+        nueva, errores = hacer(c.almacen, g.empresa, tarjeta, cita, nombre, form, ahora, _zona())
+        if errores:
+            flash(f"{nombre}: {' '.join(errores.values())}", "error")
+            return volver
+        dia = R.texto_dia(nueva["inicio"], _zona())
+        if accion == "agendar":
+            flash(f"La cita de {nombre} quedó para el {dia} a las {nueva['inicio'].astimezone(ZoneInfo(_zona())):%H:%M}.", "ok")
+        else:
+            pronto = P.config(g.empresa)["automatico"] and ahora - nueva["inicio"] <= timedelta(days=A.DIAS_ENCUESTA)
+            flash(f"Anotado: {nombre} vino el {dia}." + (" El bot le pregunta cómo le fue." if pronto else ""), "ok")
+    else:
+        abort(404)
+    return volver
 
 
 @negocio.route("/preguntar", methods=["GET", "POST"])
 @requiere_usuario
 def preguntar():
-    """v3.35: preguntarle al bot por la agenda, y lo último que contestó con el botón para escribirle a cada paciente."""
+    """v3.35 y v3.45: el chat con el bot. Lo que le avisa y le pregunta a la dueña (solo lo ve ella) y las preguntas por la agenda."""
     if not g.empresa.get("preguntas_duena"):
         abort(404)
-    c = ctx()
+    c, duena = ctx(), g.usuario["rol"] == "dueno"
     if request.method == "POST":
-        texto = request.form.get("texto", "").strip()
-        if not texto:
+        if texto := request.form.get("texto", "").strip():
+            c.servicios.conversar(g.empresa, texto, c.ahora(), duena)
+        else:
             flash("Escribe tu pregunta.", "error")
-        elif not (turno := c.servicios.preguntar(g.empresa, texto, c.ahora())):
-            flash("Pregúntame por tus citas o tus pacientes, por ejemplo: ¿qué pacientes tengo hoy?", "error")
-        elif turno["respuesta"] == preguntas.FALLO:
-            flash(preguntas.FALLO, "error")
-        return redirect(url_for(".preguntar"))
-    ultima = (g.empresa.get("preguntas") or [None])[-1]
-    personas = [{**p, "cita": c.almacen.cita(g.empresa["id"], p["cita"]) if p["cita"] else None} for p in (ultima or {}).get("personas") or []]
-    return render_template("negocio/preguntar.html", ultima=ultima, personas=personas, largo=preguntas.LARGO,
-                           cuando=datetime.fromisoformat(ultima["fecha"]) if ultima else None, clave_push=c.notificador.clave_publica)
+        return redirect(url_for(".preguntar") + "#ultimo")
+    chat = [m for m in g.empresa.get("chat_app") or [] if duena or not m.get("privado")]
+    if not chat and not g.empresa.get("chat_app"):  # lo último que preguntó antes de la v3.45
+        for t in (g.empresa.get("preguntas") or [])[-1:]:
+            chat = [{"de": "yo", "texto": t["pregunta"], "fecha": t["fecha"]}, {"de": "bot", "texto": t["respuesta"], "fecha": t["fecha"], "personas": t.get("personas")}]
+    chat = [{**m, "cuando": datetime.fromisoformat(m["fecha"]), "personas": m.get("personas") or []} for m in chat]
+    if chat:  # los botones de escribir, solo en lo último: los de antes ya se usaron
+        chat[-1]["personas"] = [{**p, "cita": c.almacen.cita(g.empresa["id"], p["cita"]) if p["cita"] else None} for p in chat[-1]["personas"]]
+    return render_template("negocio/preguntar.html", chat=chat, largo=preguntas.LARGO, clave_push=c.notificador.clave_publica)
 
 
 @negocio.route("/solicitudes", methods=["GET", "POST"])
@@ -501,10 +727,10 @@ def reactivar_bot(cid):
 def pedido_listo(cid):
     """La dueña ya confirmó (o descartó) el pedido de cita: deja de salir como pendiente."""
     actual = _contacto_o_404(cid)
-    ctx().almacen.actualizar_contacto(g.empresa["id"], cid, {"pedido": ""})
+    A.cerrar_pendiente(ctx().almacen, g.empresa["id"], actual, ctx().ahora())
     flash(f"Pedido de {K.nombre_de(actual) or telefono(actual['numero'])} marcado como atendido.", "ok")
     destino = request.form.get("volver") or ""
-    return redirect(destino if destino.startswith(("/negocio/clientes", "/negocio/hoy")) else url_for(".clientes", etapa="pedidos"))
+    return redirect(destino if destino.startswith(("/negocio/clientes", "/negocio/hoy", "/negocio/pendientes")) else url_for(".clientes", etapa="pedidos"))
 
 
 @negocio.post("/clientes/<int:cid>/etapa")
@@ -621,13 +847,20 @@ def pestanas():
 
 
 @negocio.app_context_processor
+def colores():
+    """v3.45: `marca` es el estilo del negocio (None: el panel de siempre)."""
+    if not request.path.startswith("/negocio") or not (m := marca_actual()):
+        return {}
+    menu = W.menu(g.empresa, (request.endpoint or "").removeprefix("negocio.")) if g.get("empresa") else None
+    return {"marca": m, "tonos": marca.tonos(m), "fuentes_de": marca.FUENTES, "menu": menu, "app_android": app_android.de(m["slug"])}
+
+
+@negocio.app_context_processor
 def enlaces_whatsapp():
     """v3.18: «Escribirle» en cada cita: abre el chat de la paciente con el mensaje de la doctora ya escrito."""
     if not g.get("empresa") or not request.path.startswith("/negocio"):
         return {}
     from urllib.parse import quote
-
-    from . import avisos as V
 
     def escribirle(cita: dict) -> str:
         numero = "".join(ch for ch in str(cita.get("paciente_telefono") or "") if ch.isdigit())

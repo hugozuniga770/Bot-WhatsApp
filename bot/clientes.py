@@ -102,5 +102,5 @@ def cambios_por_etapa_manual(etapa: str) -> dict:
     mensajes guardados y el resumen (no hacen falta para el negocio)."""
     cambios = {"etapa": etapa, "etapa_manual": True, "sugerencia": ""}
     if etapa in ETAPAS_SIN_BOT:
-        cambios.update(extracto=[], resumen="", interes="", por_clasificar=False)
+        cambios.update(extracto=[], resumen="", interes="", por_clasificar=False, llamar=None, llamar_por="")
     return cambios

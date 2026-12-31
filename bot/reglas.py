@@ -96,6 +96,12 @@ ENTRADAS_NO_TEXTO = {
 TIPOS_SIN_RESPUESTA = ("reaction",)  # una reacción a un mensaje no se responde ni se guarda
 
 
+def recortar(texto: str, largo: int) -> str:
+    """En una sola línea y con puntos suspensivos si no entra."""
+    t = re.sub(r"\s+", " ", str(texto or "")).strip()
+    return t if len(t) <= largo else t[:largo - 1].rstrip() + "…"
+
+
 def normalizar_texto(texto: str) -> str:
     """Para comparar dos mensajes: sin mayúsculas, espacios de más ni signos al final."""
     return re.sub(r"\s+", " ", str(texto or "")).strip().strip(".!¡?¿ ").casefold()

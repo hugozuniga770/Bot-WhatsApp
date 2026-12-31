@@ -5,12 +5,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   const boton = caja.querySelector("[data-activar]");
   const quitar = caja.querySelector("[data-quitar]");
   const estado = caja.querySelector("[data-estado]");
+  const mostrarCaja = (si) => { if ("sugerir" in caja.dataset) caja.hidden = !si; };
   const decir = (texto) => { estado.textContent = texto; };
 
   const esIPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const instalada = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     boton.hidden = true;
+    mostrarCaja(esIPhone);
     decir(esIPhone && !instalada
       ? "En iPhone: toca Compartir, luego «Agregar a inicio», abre el panel desde ese ícono y vuelve a esta pantalla."
       : "Este navegador no recibe notificaciones. Prueba con Chrome.");
@@ -49,6 +51,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       decir("No se pudo revisar si este celular recibe los avisos.");
     }
   }
+
+  mostrarCaja(quitar.hidden);
 
   boton.addEventListener("click", async () => {
     boton.disabled = true;

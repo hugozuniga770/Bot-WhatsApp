@@ -50,8 +50,9 @@
 </div>
 {%- endmacro %}
 
-{% macro notificaciones(clave, guardar, csrf, para_que) -%}
-<div class="caja" data-notificaciones data-clave="{{ clave }}" data-guardar="{{ guardar }}" data-csrf="{{ csrf }}">
+{# v3.45: con `sugerir`, la caja solo aparece si este celular todavía no recibe los avisos #}
+{% macro notificaciones(clave, guardar, csrf, para_que, sugerir=False) -%}
+<div class="caja"{% if sugerir %} data-sugerir hidden{% endif %} data-notificaciones data-clave="{{ clave }}" data-guardar="{{ guardar }}" data-csrf="{{ csrf }}">
   <p><strong>Notificaciones en este celular</strong><br><span class="suave">{{ para_que }}</span></p>
   <button class="boton principal" type="button" data-activar>Activar notificaciones</button>
   <button class="boton texto" type="button" data-quitar hidden>Dejar de recibir</button>
@@ -66,4 +67,14 @@
   <input id="c-pregunta" name="texto" type="text" required maxlength="{{ largo }}" autocomplete="off" placeholder="¿Qué pacientes tengo para la tarde?">
   <button class="boton principal" type="submit">Preguntar</button>
 </form>
+{%- endmacro %}
+
+{# v3.45: con `sugerir`, la caja solo aparece si el celular puede y todavía no está activada #}
+{% macro activar_huella(csrf, sugerir=False) -%}
+<div class="caja" data-huella="activar" data-csrf="{{ csrf }}" data-opciones="{{ url_for('negocio.huella_opciones') }}" data-guardar="{{ url_for('negocio.activar_huella') }}"{% if sugerir %} data-sugerir hidden{% endif %}>
+  <p><strong>Entra con tu huella o tu cara</strong><br><span class="suave">La próxima vez no escribes la contraseña. Tu huella no sale de este celular.</span></p>
+  <button class="boton principal" type="button" data-tocar>Activar</button>
+  {% if sugerir %}<button class="boton texto" type="button" data-despues>Ahora no</button>{% endif %}
+  <p class="chico" data-estado role="status"></p>
+</div>
 {%- endmacro %}

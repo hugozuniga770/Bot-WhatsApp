@@ -4,7 +4,7 @@ Una pestaña escondida tampoco se abre con su dirección (la ficha de una cita s
 """
 # clave: (nombre en el menú, endpoints de la pestaña, endpoints que se bloquean si está escondida)
 VISTAS = {
-    "hoy": ("Hoy", ("hoy",)),
+    "hoy": ("Hoy", ("hoy", "pendientes", "resolver")),
     "semana": ("Agenda", ("semana", "dia")),
     "mes": ("Mes", ("mes",)),
     "clientes": ("Clientes", ("clientes", "cliente", "reactivar_bot", "etapa_cliente", "clasificar_cliente", "borrar_cliente")),
@@ -46,3 +46,18 @@ def pestanas(empresa: dict, endpoint: str) -> list[tuple[str, str, bool]]:
     ven = visibles(empresa)
     return [(suyos[0], nombre, endpoint in suyos + (DENTRO_DE.get(v, ()) if not (v == "hoy" and endpoint == "solicitudes" and "hoy" not in ven) else ()))
             for v, (nombre, suyos) in VISTAS.items() if v in ven and not (v == "solicitudes" and "hoy" in ven)]
+
+
+# v3.45: en el panel con los colores del negocio, el menú va abajo, como en una app: lo de todos los días a la vista y lo demás en «Más»
+PRINCIPALES = ("hoy", "semana", "preguntar", "pacientes")
+
+
+def menu(empresa: dict, endpoint: str) -> dict:
+    """{«principales»: [(clave, endpoint, nombre, es la actual)], «otras»: [(endpoint, nombre, es la actual)]}."""
+    todas = {e: (n, actual) for e, n, actual in pestanas(empresa, endpoint)}
+    if empresa.get("preguntas_duena"):
+        if endpoint == "preguntar" and "hoy" in todas:
+            todas["hoy"] = (todas["hoy"][0], False)
+        todas["preguntar"] = ("Mi bot", endpoint == "preguntar")
+    return {"principales": [(e, e, *todas[e]) for e in PRINCIPALES if e in todas],
+            "otras": [(e, *v) for e, v in todas.items() if e not in PRINCIPALES]}
