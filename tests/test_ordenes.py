@@ -316,7 +316,31 @@ def test_RF136_ya_le_llame(app, almacen, activa, gente, ahora):  # noqa: F811
     web, csrf, _ = entrar(app, almacen, activa, ahora)
     r = web.post("/negocio/hoy/llamada", data={"csrf": csrf, "contacto": gente["ilma"]["id"], "volver": "/negocio/avisos"})
     assert r.headers["Location"] == "/negocio/avisos" and almacen.contacto(1, gente["ilma"]["id"])["notas"] == "07/11: le llamé"
+    [i] = P.lista(almacen, activa, ahora, ZONA)["escribir"]  # no quedaron en un día: baja de «Urgente» a «Pendientes»
+    assert i["tipo"] == "llamada" and i["motivo"] == "Ya le llamaste el 07/11 a las 16:00. Pidió que le llames."
+    html = web.get("/negocio/avisos").text
+    assert "Urgente: llámales" not in html and "Falta acordar el día." in html and "Le volví a llamar" in html
+    # y si después la agenda, sale de la lista
+    web.post("/negocio/hoy/quitar", data={"csrf": csrf, "contacto": gente["ilma"]["id"], "volver": "/negocio/avisos"})
     assert P.lista(almacen, activa, ahora, ZONA)["escribir"] == []
+
+
+def test_RF136_a_quien_ya_llamo_no_se_lo_recuerda_y_si_pide_otra_vez_es_urgente(app, almacen, servicios, ordena, activa, gente, ahora):  # noqa: F811
+    o = ordena()
+    [ilma] = busca(o, "Ilma")
+    r = o.ejecutar("comentar", {"persona": ilma["persona"], "texto": "Lo va a pensar", "ya_le_llamo": True})
+    assert "Sigue en Pendientes" in r["hecho"] and o.ejecutar("quien_espera", {})["esperan"][0]["ya_le_llamo"]
+    servicios._marcar_llamada(activa, gente["ilma"]["numero"], "Pidió que le llames", ahora + timedelta(minutes=5))
+    [i] = P.lista(almacen, activa, ahora + timedelta(minutes=5), ZONA)["escribir"]
+    assert i["tipo"] == "espera" and i["motivo"] == "Pidió que le llames."
+
+
+def test_RF136_si_ya_tiene_cita_la_llamada_la_resuelve(almacen, gente, activa, ahora):
+    ana = almacen.contacto_por_numero(1, "59170000011") or almacen.anotar_contacto(1, "59170000011", ahora)
+    almacen.actualizar_contacto(1, ana["id"], {"llamar": ahora, "llamar_por": "Pidió que le llames."})
+    from bot import agenda
+    assert not agenda.anotar_llamada(almacen, 1, almacen.contacto(1, ana["id"]), gente["ana"], ahora, ZONA)
+    assert ana["numero"] not in [i["numero"] for i in P.lista(almacen, activa, ahora, ZONA)["escribir"]]
 
 
 def test_RF136_nadie_toca_a_personas_de_otro_negocio(app, almacen, asistente, activa, ahora):  # noqa: F811

@@ -32,6 +32,7 @@ QUIEN_ES = "Busca primero a la persona o la cita (buscar_paciente, ver_agenda o 
 QUE_HACE = """- También haces lo que te pide: agendar, cambiar el día o la hora, cancelar, anotar quién vino y quién no, guardar un comentario, quitar de pendientes, cerrar días y corregir datos.
 - Te cuenta las cosas hablando, a veces varias en un mensaje («llamé a Ana y quedamos el lunes a las seis y media; Luis no vino»). Haz todas, cada una con su herramienta.
 - Lo que te cuenta de un paciente (qué hablaron, en qué quedaron) y no es una cita, guárdalo con «comentar».
+- Si la llamó y no quedaron en un día, usa «comentar» con ya_le_llamo=true: sigue en Pendientes, y no la quites.
 - Antes de cambiar algo, busca a la persona. El nombre puede venir mal escrito, porque lo dictó. Si hay varias que podrían ser, no elijas: di cuáles, con lo que las distingue, y pregunta.
 - Si falta el día o la hora de una cita, pregúntalo y no la agendes. «El lunes» es el próximo lunes. Una hora sin mañana ni tarde es la que cae en el horario de atención de ese día: «a las seis y media» suele ser 18:30.
 - Si ya tiene una cita y dice otro día, se cambia la que tiene; no crees otra, salvo que lo pida.
@@ -67,8 +68,8 @@ HACER = [
                  {**_QUIEN, "que": {"type": "string", "enum": ["vino", "no_vino", "cancelo", "confirmo"]},
                   "fecha": {"type": "string", "description": "El día que vino o no vino, AAAA-MM-DD. Si no lo dijo, el de su cita o hoy."},
                   "hora": {"type": "string", "description": "HH:MM, solo si dijo a qué hora vino."}, "consultorio": _SEDE}, ("que",)),
-    _herramienta("comentar", "Suma un comentario a la tarjeta de la persona. Lo ven solo ella y su asistente.", {**_QUIEN, "texto": {"type": "string"}}, ("texto",)),
-    _herramienta("quitar_de_pendientes", "La persona ya está resuelta: deja de salir en Pendientes.", _QUIEN),
+    _herramienta("comentar", "Suma un comentario a la tarjeta de la persona. Lo ven solo ella y su asistente.", {**_QUIEN, "texto": {"type": "string"}, "ya_le_llamo": {"type": "boolean", "description": "true si cuenta que la llamó y todavía no quedaron en un día."}}, ("texto",)),
+    _herramienta("quitar_de_pendientes", "La persona ya está resuelta o no va a venir: deja de salir en Pendientes. Si solo falta acordar el día, no la quites.", _QUIEN),
     _herramienta("corregir_paciente", "Corrige el nombre o el teléfono.", {**_QUIEN, "nombre": {"type": "string"}, "telefono": {"type": "string"}}),
     _herramienta("cerrar_dias", "Bloquea días en que no atiende, o los vuelve a abrir con «abrir».",
                  {"desde": _FECHA, "hasta": _FECHA, "motivo": {"type": "string"}, "abrir": {"type": "boolean"}}, ("desde",)),
@@ -188,7 +189,7 @@ class Ordenes(preguntas.Consulta):
         ficha = self._quien_es(tarjeta, paciente)
         if cita:
             ficha["la_cita"] = self._ficha(cita)
-        return ("# De quién te habla\nTe escribe desde la tarjeta de esta persona: si no nombra a otra, habla de ella y no hace falta que la busques. Si cuenta que ya la llamó o "
+        return ("# De quién te habla\nTe escribe desde la tarjeta de esta persona: si no nombra a otra, habla de ella y no hace falta que la busques. Si cuenta "
                 "que quedó resuelto y no hay una cita que anotar, guarda lo que hablaron con «comentar» y usa «quitar_de_pendientes».\n" + json.dumps(ficha, ensure_ascii=False, default=str))
 
     # -------------------------------------------------------------- buscar
@@ -429,8 +430,10 @@ class Ordenes(preguntas.Consulta):
         texto = _limpio(e.get("texto"), 600)
         if not texto:
             raise _No("Falta el comentario.")
-        agenda.anotar_comentario(self._almacen, self._empresa["id"], self._con_tarjeta(tarjeta, paciente, nombre), texto, self._ahora, self._zona)
-        return self._hecho(f"{nombre}: comentario guardado, «{texto}»", evento=f"{nombre}: comentario guardado.")
+        eid, tarjeta = self._empresa["id"], self._con_tarjeta(tarjeta, paciente, nombre)
+        agenda.anotar_comentario(self._almacen, eid, tarjeta, texto, self._ahora, self._zona)
+        sigue = e.get("ya_le_llamo") and agenda.anotar_llamada(self._almacen, eid, tarjeta, agenda.cita_en_curso(self._citas_de(paciente), self._ahora), self._ahora, self._zona)
+        return self._hecho(f"{nombre}: comentario guardado, «{texto}»" + (". Sigue en Pendientes hasta acordar el día" if sigue else ""), evento=f"{nombre}: comentario guardado.")
 
     def _quitar(self, e: dict) -> dict:
         tarjeta, paciente, _, nombre = self._de_quien(e)

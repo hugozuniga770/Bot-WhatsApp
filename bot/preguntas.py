@@ -183,5 +183,5 @@ class Consulta:
         for i in faltan[:MAXIMO]:
             self._anotar(i["numero"], i["nombre"], i["cita"]["id"] if i["cita"] else None)
         return {"cuantos": len(faltan), "esperan": [{"paciente": i["nombre"], "telefono": _telefono(i["numero"]) if i["es_telefono"] else "",
-                                                     "desde": reglas.hace(i["desde"], self._ahora), "pidio": i["pedido"] or "hablar con ella"}
+                                                     "desde": reglas.hace(i["desde"], self._ahora), "pidio": i["pedido"] or "hablar con ella", **({"ya_le_llamo": True} if i.get("llamada") else {})}
                                                     for i in faltan[:MAXIMO]]}

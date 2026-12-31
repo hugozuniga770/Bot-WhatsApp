@@ -342,9 +342,10 @@ def _pendientes(nuevo: bool = False) -> dict:
     if g.sin_dinero:
         p["pagos"] = []
     sin_escribir, sin_cerrar = [i for i in p["escribir"] if not i["escrito"]], P.sin_cerrar(c.almacen, g.empresa, c.ahora())
+    sin_cerrar = [i for i in sin_cerrar if i["numero"] not in {x["numero"] for x in p["escribir"]}]
     ya_estan = {i["numero"] for i in p["escribir"] + sin_cerrar} | {x.get("paciente_telefono") for x in p["confirmar"]}
     return {"p": p, "llamar": [i for i in sin_escribir if i["tipo"] == "espera"],
-            "por_venir": [i for i in sin_escribir if i["tipo"] == "pedido"] + P.sin_dia(c.almacen, g.empresa, c.ahora(), ya_estan),
+            "por_venir": [i for i in sin_escribir if i["tipo"] in ("pedido", "llamada")] + P.sin_dia(c.almacen, g.empresa, c.ahora(), ya_estan),
             "escritos": [i for i in p["escribir"] if i["escrito"]], "sin_cerrar": sin_cerrar}
 
 
@@ -402,7 +403,7 @@ def resolver(accion):
     if not cita and not tarjeta or cita and tarjeta and tarjeta["numero"] != numero:
         abort(404)
     nombre = cita["paciente_nombre"] if cita else K.nombre_de(tarjeta) or telefono(tarjeta["numero"])
-    if not cita and accion in ("agendar", "vino") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
+    if not cita and accion in ("agendar", "vino", "llamada") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
         cita = A.cita_en_curso(c.almacen.citas_de_paciente(eid, paciente["id"]), ahora)
     destino = form.get("volver") or ""
     de_un_aviso = destino.startswith(url_for(".avisos") + "/") and destino.rsplit("/", 1)[1].isdecimal()
@@ -418,8 +419,8 @@ def resolver(accion):
         if not tarjeta:
             abort(404)
         A.anotar_comentario(c.almacen, eid, tarjeta, "le llamé", ahora, _zona())
-        A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
-        flash(f"Anotado: ya le llamaste a {nombre}. Si quedaron en algo, cuéntaselo a tu bot.", "ok")
+        sigue = A.anotar_llamada(c.almacen, eid, tarjeta, cita, ahora, _zona())
+        flash(f"Anotado: ya le llamaste a {nombre}. " + ("Queda en Pendientes hasta que acuerden el día: si ya quedaron, cuéntaselo a tu bot." if sigue else "Ya tiene su cita."), "ok")
     elif accion == "quitar":
         A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
         flash(f"{nombre} ya no sale en la lista.", "ok")

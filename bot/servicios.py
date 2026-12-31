@@ -739,7 +739,7 @@ class Servicios:
         try:
             tarjeta = self._almacen.anotar_contacto(empresa["id"], numero, ahora)
             desde = tarjeta.get("llamar")
-            if not desde or ahora - desde > timedelta(hours=24):  # si insiste el mismo día, no se le recuerda dos veces a la dueña
+            if not desde or agenda_negocio.ya_le_llamo(tarjeta) or ahora - desde > timedelta(hours=24):  # si insiste el mismo día, no se le recuerda dos veces a la dueña
                 desde = ahora
             dicho = reglas.recortar(dicho, pendientes.LARGO_MOTIVO)
             self._almacen.actualizar_contacto(empresa["id"], tarjeta["id"], {"llamar": desde, "llamar_por": f"{motivo}. Dijo: «{dicho}»" if dicho else f"{motivo}."})

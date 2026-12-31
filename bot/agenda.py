@@ -377,6 +377,25 @@ def cerrar_pendiente(almacen, empresa_id: int, tarjeta: dict | None, ahora: date
         almacen.actualizar_contacto(empresa_id, tarjeta["id"], {"pedido": "", "cerrado": ahora, "llamar": None, "llamar_por": ""})
 
 
+YA_LE_LLAMO = "Ya le llamaste el "
+
+
+def ya_le_llamo(tarjeta: dict) -> bool:
+    return bool(tarjeta.get("llamar")) and (tarjeta.get("llamar_por") or "").startswith(YA_LE_LLAMO)
+
+
+def anotar_llamada(almacen, empresa_id: int, tarjeta: dict, cita: dict | None, ahora: datetime, zona: str) -> bool:
+    """v3.46: ya le llamó. Con una cita acordada queda resuelta; si no, pasa de «Urgente» a «Pendientes» hasta que acuerden el día.
+    Devuelve si sigue pendiente."""
+    if cita and cita["estado"] != POR_CONFIRMAR and not sin_dia(cita):
+        cerrar_pendiente(almacen, empresa_id, tarjeta, ahora)
+        return False
+    antes = tarjeta.get("llamar_por") or ""
+    antes = antes.split(". ", 1)[1] if ya_le_llamo(tarjeta) and ". " in antes else "" if ya_le_llamo(tarjeta) else antes
+    almacen.actualizar_contacto(empresa_id, tarjeta["id"], {"llamar": ahora, "llamar_por": f"{YA_LE_LLAMO}{avisos._local(ahora, zona):%d/%m a las %H:%M}. {antes}".strip()})
+    return True
+
+
 def anotar_comentario(almacen, empresa_id: int, tarjeta: dict, texto: str, ahora: datetime, zona: str) -> None:
     """Suma un comentario con su fecha, sin borrar los que ya tenía."""
     notas = f"{tarjeta.get('notas') or ''}\n{avisos._local(ahora, zona):%d/%m}: {texto}".strip()

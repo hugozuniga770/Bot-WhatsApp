@@ -160,10 +160,11 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
         if t.get("pedido") and t.get("pedido_fecha") and ahora - t["pedido_fecha"] <= timedelta(days=DIAS_PEDIDO):
             cita = next((c for c in por_confirmar if c.get("paciente_telefono") == t["numero"]), None)
             escribir.append({**base, "tipo": "pedido", "desde": t["pedido_fecha"], "escrito": _ya_le_escribio(t),
-                             "pedido": t["pedido"], "cita": cita})
+                             "pedido": t["pedido"], "cita": cita, "llamada": agenda.ya_le_llamo(t)})
         elif t.get("llamar") and ahora - t["llamar"] <= timedelta(days=DIAS_PEDIDO):
             # v3.43: sigue aquí hasta que ella lo resuelva, aunque el bot haya seguido la charla
-            escribir.append({**base, "tipo": "espera", "desde": t["llamar"], "escrito": _ya_le_escribio(t), "pedido": "", "cita": None})
+            escribir.append({**base, "tipo": "llamada" if agenda.ya_le_llamo(t) else "espera", "desde": t["llamar"], "escrito": _ya_le_escribio(t), "pedido": "", "cita": None,
+                             "llamada": agenda.ya_le_llamo(t)})
         elif t["numero"] in pausas and not _cerrado(t) and t["ultimo_de"] in ("bot", "cliente") and t.get("ultimo_contacto") \
                 and ahora - t["ultimo_contacto"] <= timedelta(days=DIAS_SIN_RESPUESTA):
             # El bot le pasó el chat (y se calló), o ella respondió y el paciente volvió a escribir
@@ -275,7 +276,7 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | 
         return []
     eid, hoy, salida = empresa["id"], reglas.dia_local(ahora, zona), []
     p = lista(almacen, empresa, ahora, zona)
-    esperan = [i for i in p["escribir"] if not i["escrito"]]
+    esperan = [i for i in p["escribir"] if not i["escrito"] and not i.get("llamada")]  # v3.46: a quien ya llamó no se lo recuerda
     clave = lambda i: f"recordar:{i['tipo']}:{i['id']}:{i['desde'].isoformat()}"  # noqa: E731
 
     if MANANA[0] <= hora <= MANANA[1]:
