@@ -1,18 +1,23 @@
 <!doctype html>
-<html lang="es">
+<html lang="es"{% if marca %} class="con-marca"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#17302B">
+  <meta name="theme-color" content="{{ tonos.fondo if marca else '#17302B' }}">
   <meta name="robots" content="noindex">
   <title>{% block titulo %}Bots de WhatsApp{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?{{ (fuentes_de[marca.letras] | safe) if marca else 'family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500..800' }}&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='estilos.css') }}">
-  <link rel="manifest" href="{{ url_for('webhook.manifiesto', cual='negocio' if request.path.startswith('/negocio') else 'panel') }}">
-  <link rel="icon" type="image/png" href="{{ url_for('static', filename='icono-192.png') }}">
-  <link rel="apple-touch-icon" href="{{ url_for('static', filename='icono-192.png') }}">
+  {% if marca %}<link rel="stylesheet" href="{{ url_for('static', filename='negocio.css') }}">
+  <link rel="stylesheet" href="{{ url_for('negocio.estilo', slug=marca.slug, v=(marca.fondo ~ marca.acento ~ marca.letras) | replace('#', '')) }}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="{{ marca.nombre }}">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">{% endif %}
+  <link rel="manifest" href="{{ url_for('webhook.manifiesto', cual='negocio' if marca or request.path.startswith('/negocio') else 'panel', negocio=marca.slug if marca else None) }}">
+  <link rel="icon" type="image/png" href="{{ marca.icono if marca and marca.icono else url_for('static', filename='icono-192.png') }}">
+  <link rel="apple-touch-icon" href="{{ marca.icono if marca and marca.icono else url_for('static', filename='icono-192.png') }}">
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
   {% block cabeza %}{% endblock %}
 </head>

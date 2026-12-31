@@ -17,11 +17,13 @@ ENLACE = "/negocio/preguntar"
 MAXIMO = 40                            # citas por respuesta
 DIAS = 31                              # lo más que mira de una vez
 TURNOS = 3                             # preguntas que recuerda, para «¿y mañana?»
+CHAT = 40                              # v3.45: mensajes que guarda el chat de la app
 LARGO = 500                            # de la pregunta
 RECUERDO = timedelta(minutes=30)
 POR_HORA = 30                          # más que esto en una hora no es una persona preguntando
 NO_ES_PREGUNTA = "NADA"
 FALLO = "No pude mirar la agenda ahora. Pregúntame otra vez en un momento."
+NO_ENTENDI = "Pregúntame por tus citas o tus pacientes, por ejemplo: ¿qué pacientes tengo hoy?"
 SIN_AUDIO = "No pude escuchar tu audio. Escríbeme la pregunta."
 
 SISTEMA = """Eres quien le lleva la agenda a {dueno}, de {negocio}. Te escribe {dueno} y le contestas lo que pregunta.

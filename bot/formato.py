@@ -1,5 +1,8 @@
 """Filtros para las plantillas: dinero, tokens, fechas y tiempos relativos."""
+import re
 from datetime import date, datetime
+
+from markupsafe import Markup, escape
 
 from . import reglas
 from .seguridad import token_csrf
@@ -69,6 +72,14 @@ def dia_largo(d) -> str:
     return f"{reglas.DIAS[d.weekday()]} {d.day} de {MESES[d.month - 1]}"
 
 
+_TELEFONO = re.compile(r"\+\d{8,15}\b")
+
+
+def con_telefonos(texto: str) -> Markup:
+    """v3.45: el texto tal cual, con cada «+591…» para tocar y llamar."""
+    return Markup(_TELEFONO.sub(lambda m: f'<a href="tel:{m[0]}">{m[0]}</a>', str(escape(texto))))
+
+
 def registrar_filtros(app):
     from zoneinfo import ZoneInfo
 
@@ -80,7 +91,7 @@ def registrar_filtros(app):
     def dia_local(momento):
         return momento.astimezone(ZoneInfo(ctx().config.zona_horaria)).date()
 
-    app.jinja_env.filters.update(fecha_anio=fecha_anio, dinero=dinero, tokens=tokens, fecha=fecha, telefono=telefono, duracion=duracion,
+    app.jinja_env.filters.update(con_telefonos=con_telefonos, fecha_anio=fecha_anio, dinero=dinero, tokens=tokens, fecha=fecha, telefono=telefono, duracion=duracion,
                                  hora=hora, dia_local=dia_local, dia_largo=dia_largo, bs=reglas.bolivianos,
                                  estado_cita=lambda e: reglas.ESTADOS_CITA.get(e, e),
                                  etapa=lambda e: reglas.ETAPAS.get(e, e),

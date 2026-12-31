@@ -5,7 +5,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 
 from . import agenda as A
 from . import empresas as E
-from . import consejos, precios, reglas, retomar, tablero
+from . import consejos, logos, marca, precios, reglas, retomar, tablero
 from . import encuesta as Q
 from . import pendientes as P
 from . import solicitudes as S
@@ -160,7 +160,7 @@ def guardar_recordatorios(eid):
     else:
         minutos = int(f.get("minutos", "")) if f.get("minutos", "").isdigit() else P.CONFIG_POR_DEFECTO["minutos"]
         cfg = {"activo": f.get("activo") == "1", "whatsapp": f.get("whatsapp") == "1", "numero": numero, "minutos": max(15, min(minutos, 720)),
-               "automatico": f.get("automatico") == "1", "sesiones": f.get("sesiones") == "1", "google": google}
+               "automatico": f.get("automatico") == "1", "sesiones": f.get("sesiones") == "1", "por_app": f.get("por_app") == "1", "google": google}
         c.almacen.actualizar_empresa(eid, {"recordatorios": cfg}, c.ahora())
         flash(f"Recordatorios a la dueña {'activados' if cfg['activo'] else 'apagados'}.", "ok")
         if cfg["automatico"] and not cfg["activo"]:
@@ -222,6 +222,46 @@ def guardar_atencion(eid):
     if cambios["ubicacion_boton"] and not V.con_mapa(empresa):
         flash("Falta el enlace de Maps de cada consultorio: ponlo en «Avisos de cita», en «Cómo llegar».", "error")
     return redirect(url_for(".detalle", eid=eid) + "#atencion")
+
+
+@panel.post("/empresas/<int:eid>/marca")
+@requiere_admin
+def guardar_marca(eid):
+    """v3.45: los colores y el logo del panel y la app de este negocio."""
+    c, f = ctx(), request.form
+    empresa = _empresa_o_404(eid)
+    antes = {**marca.POR_DEFECTO, **(empresa.get("marca") or {})}
+    nueva = {**antes, "activa": f.get("activa") == "1", "fondo": marca.color(f.get("fondo"), antes["fondo"]), "acento": marca.color(f.get("acento"), antes["acento"]),
+             "letras": f.get("letras") if f.get("letras") in marca.LETRAS else antes["letras"]}
+    subidos = {}
+    for cual in ("logo", "icono"):
+        archivo = request.files.get(cual)
+        if archivo and archivo.filename:
+            subidos[cual] = archivo.read()
+            if reglas.tipo_de_archivo(subidos[cual]) not in logos.TIPOS:  # por sus bytes, no por lo que declara el navegador
+                flash("El logo y el ícono tienen que ser una imagen PNG, JPG o WEBP. No se cambió nada.", "error")
+                return redirect(url_for(".detalle", eid=eid) + "#marca")
+    try:
+        listo = logos.preparar(subidos["logo"]) if "logo" in subidos else None
+        if listo:
+            if f.get("colores_del_logo") == "1":
+                nueva.update(fondo=listo["fondo"], acento=listo["acento"])
+            nueva["placa"] = listo["placa"]
+            nueva["logo_id"] = c.almacen.guardar_archivo(eid, "logo", "image/png", listo["logo"], c.ahora())
+        fondo = marca.tonos(nueva)["fondo"]
+        if "icono" in subidos:
+            nueva.update(icono_id=c.almacen.guardar_archivo(eid, "icono", "image/png", logos.icono(subidos["icono"], fondo, propio=True), c.ahora()), icono_propio=True)
+        elif nueva["logo_id"] and not nueva.get("icono_propio") and (listo or nueva["fondo"] != antes["fondo"] or not nueva["icono_id"]):
+            logo = listo["logo"] if listo else c.almacen.archivo(eid, nueva["logo_id"])["datos"]
+            nueva["icono_id"] = c.almacen.guardar_archivo(eid, "icono", "image/png", logos.icono(logo, fondo, nueva["placa"]), c.ahora())
+    except logos.LogoIlegible as e:
+        flash(f"{e} No se cambió nada.", "error")
+        return redirect(url_for(".detalle", eid=eid) + "#marca")
+    c.almacen.actualizar_empresa(eid, {"marca": nueva}, c.ahora())
+    if listo and listo["chico"]:
+        flash("El logo quedó guardado, pero es chico y se puede ver borroso. Si tienes uno más grande, súbelo.", "error")
+    flash("Listo, así se ve su panel y su app.", "ok")
+    return redirect(url_for(".detalle", eid=eid) + "#marca")
 
 
 @panel.post("/empresas/<int:eid>/vistas")
@@ -291,6 +331,8 @@ def _detalle(eid: int, acceso_nuevo: dict | None = None):
         recordatorios=P.config(empresa),
         celulares=len(c.almacen.suscripciones(eid)),
         opiniones=Q.puntuacion(c.almacen.seguimientos(eid)),
+        marca_cfg={**marca.POR_DEFECTO, **(empresa.get("marca") or {})},
+        marca_vista=marca.de({**empresa, "marca": {**(empresa.get("marca") or {}), "activa": True}}),
         vistas=[(v, W.VISTAS[v][0], v not in (empresa.get("vistas_ocultas") or [])) for v in W.existentes(empresa)],
     )
 

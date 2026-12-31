@@ -105,6 +105,7 @@ Cuatro tablas, todas con `empresa_id` y borrado en cascada con la empresa:
 | `pacientes` | Nombre y teléfono (normalizado como lo usa Meta) |
 | `citas` | Paciente, inicio y fin (con zona horaria), sede, servicio, estado, adelanto, lo cobrado en la cita y cómo se pagó |
 | `bloqueos` | Rangos de días sin atención |
+| `huellas` (v3.45) | Una por celular: usuario, credencial, llave pública y cuántas veces se usó. No hay ningún dato de la huella |
 
 El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día, sede, desde y hasta).
 
@@ -128,6 +129,8 @@ El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día
   - `Referrer-Policy: no-referrer`, para que el token del enlace no se filtre al abrir las guías de Meta o Claude;
   - `Cache-Control: no-store` en el panel y en el alta.
 - **Panel del negocio (BOT-RF-21):** contraseñas con hash scrypt; la temporal se muestra una sola vez (no pasa por la sesión) y hay que cambiarla al entrar; 5 intentos fallidos bloquean la IP 15 minutos; CSRF en cada formulario; la sesión del negocio no da acceso a `/panel`.
+- **Huella (BOT-RF-130):** WebAuthn con verificación de la persona obligatoria. El reto vale 5 minutos y una sola vez; cuenta para el bloqueo por intentos fallidos; se borra con una contraseña nueva del administrador.
+- **App de Android (BOT-RF-128):** `/.well-known/assetlinks.json` dice con qué llave está firmada la app de cada negocio. La llave de firma no está en GitHub: si se pierde, no se puede actualizar la app instalada, hay que desinstalarla y volver a instalarla.
 - **Logs:** los números de clientes salen recortados (`...1234`).
 
 ## 6. Variables de entorno

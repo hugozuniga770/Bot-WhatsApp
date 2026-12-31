@@ -135,6 +135,7 @@
     <label>WhatsApp personal de la dueña (vacío: {{ e.dueno_numero | telefono }}) <input name="numero" type="tel" value="{{ rec.numero }}" inputmode="tel"></label>
     <label><input type="checkbox" name="automatico" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.automatico }}> Todo automático: el bot pregunta a cada paciente cómo le fue una hora después de su cita, marca solo si vino, guarda su historial y le manda todo a la dueña por WhatsApp (la lista de hoy cada mañana, citas nuevas y a quién llamar). Necesita «Avisos de cita» encendido.</label>
     <label><input type="checkbox" name="sesiones" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.sesiones }}> Después de cada cita, preguntarle a la dueña por WhatsApp cuántas sesiones faltan, cada cuánto y cuánto cobró; avisarle al paciente cuando ya le toca, y mandarle a ella las cuentas de la noche y de la semana. Necesita «Todo automático» y la plantilla toca_tu_sesion aprobada.</label>
+    <label><input type="checkbox" name="por_app" value="1" {{ 'checked' if e.recordatorios and e.recordatorios.por_app }}> Hablarle a la dueña por la app y no por WhatsApp: lo de arriba le llega como notificación y queda en «Mi bot», donde también contesta. Si ningún celular suyo tiene las notificaciones activadas, le sigue llegando por WhatsApp</label>
     <label>Enlace para dejar una reseña en Google (vacío: no se pide) <input name="google" type="url" value="{{ rec.google }}" placeholder="https://g.page/r/…/review"></label>
     <button class="boton" type="submit">Guardar recordatorios</button>
   </form>
@@ -191,6 +192,25 @@
     {% endfor %}
     <label><input type="checkbox" name="asistente_sin_dinero" value="1" {{ 'checked' if e.asistente_sin_dinero }}> Quien tiene rol Asistente no ve dinero: ni pagos, ni cobros, ni crédito</label>
     <button class="boton" type="submit">Guardar pestañas</button>
+  </form>
+</section>
+
+<section class="seccion" id="marca" aria-labelledby="t-marca">
+  <h2 id="t-marca">Logo y colores de su panel y su app</h2>
+  <p class="ayuda">Un diseño oscuro y simple con los colores del negocio. Los demás tonos se calculan solos para que todo se lea bien.{% if marca_cfg.activa %} Para instalarla en el celular: <a href="{{ url_for('webhook.instalar', slug=e.slug) }}">{{ url_for('webhook.instalar', slug=e.slug, _external=True) }}</a>{% endif %}</p>
+  <form method="post" action="{{ url_for('panel.guardar_marca', eid=e.id) }}" class="apilado" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    <label><input type="checkbox" name="activa" value="1" {{ 'checked' if marca_cfg.activa }}> Usar su logo y sus colores (sin marcar: el panel de siempre)</label>
+    {% if marca_vista.logo %}<p class="muestra-logo"><img src="{{ marca_vista.logo }}" alt="Logo de {{ e.nombre }}">{% if marca_vista.icono %}<img src="{{ marca_vista.icono }}" alt="Ícono de la app de {{ e.nombre }}">{% endif %}</p>{% endif %}
+    <label>{{ 'Cambiar el logo' if marca_vista.logo else 'Logo' }} <input type="file" name="logo" accept="image/png,image/jpeg,image/webp"></label>
+    <p class="ayuda">PNG, JPG o WEBP de hasta 2 MB, mejor con fondo transparente. Se guarda entero. Si es oscuro, va sobre una placa clara para que se vea.</p>
+    <label><input type="checkbox" name="colores_del_logo" value="1" {{ 'checked' if not marca_vista.logo }}> Al subir un logo, sacar de ahí los dos colores</label>
+    <label>Ícono cuadrado para el celular (opcional: si no, se arma con el logo) <input type="file" name="icono" accept="image/png,image/jpeg,image/webp"></label>
+    <label>Color de fondo <input type="color" name="fondo" value="{{ marca_cfg.fondo }}"></label>
+    <label>Color que resalta <input type="color" name="acento" value="{{ marca_cfg.acento }}"></label>
+    <label>Letra <select name="letras"><option value="moderna" {{ 'selected' if marca_cfg.letras == 'moderna' }}>Moderna</option><option value="elegante" {{ 'selected' if marca_cfg.letras == 'elegante' }}>Elegante</option></select></label>
+    <button class="boton" type="submit">Guardar</button>
+    {% if marca_cfg.activa %}<p class="ayuda"><a href="{{ url_for('negocio.entrar', negocio=e.slug) }}">Ver cómo queda</a></p>{% endif %}
   </form>
 </section>
 

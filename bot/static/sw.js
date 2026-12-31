@@ -5,9 +5,11 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   let aviso = {};
   try { aviso = e.data.json(); } catch { /* aviso vacío */ }
+  // v3.45: si el chat está abierto, muestra lo nuevo sin recargar
+  e.waitUntil(self.clients.matchAll({ type: "window" }).then((abiertas) => abiertas.forEach((c) => c.postMessage("aviso"))));
   e.waitUntil(self.registration.showNotification(aviso.titulo || "Tienes un aviso", {
     body: aviso.texto || "",
-    icon: "/static/icono-192.png",
+    icon: (aviso.enlace || "/negocio/").startsWith("/negocio") ? "/negocio/icono.png" : "/static/icono-192.png",  // el del negocio
     badge: "/static/icono-insignia.png",
     data: { enlace: aviso.enlace || "/negocio/" },
   }));
