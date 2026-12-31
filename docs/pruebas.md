@@ -243,6 +243,18 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.48.1: seis detalles corregidos (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.014 passed**, 31 saltadas (las de PostgreSQL) |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-132 (`test_ordenes.py`) | `test_RF132_lo_que_la_duena_cuenta_con_montos_no_lo_ve_la_asistente`, `test_RF132_reconoce_cuando_se_habla_de_dinero`, `test_RF132_confirma_a_quien_habia_cancelado_si_su_hora_sigue_libre`, `test_RF132_encuentra_a_la_ultima_de_una_lista_larga`, `test_RF132_despues_de_corregir_un_dato_usa_el_nuevo` |
+| BOT-RF-133 (`test_ordenes.py`) | `test_RF133_no_borra_lo_que_si_dijo_aunque_se_parezca_a_la_pista`, `test_RF133_borra_el_eco_de_la_pista` |
+| BOT-RF-142 (`test_panel_app.py`) | `test_RF142_quitarla_tambien_cierra_al_que_despues_entro_con_la_contrasena` |
+
 ## v3.48: la app del administrador (31/12/2026)
 
 | Corrida | Resultado |

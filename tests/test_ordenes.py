@@ -155,10 +155,68 @@ def test_RF132_sesiones_y_cobro_solo_la_duena(ordena, almacen, gente):
     o = ordena()
     [luis] = busca(o, "Luis")
     datos = {"persona": luis["persona"], "faltan": 5, "cada_dias": 7, "cobrado": 250, "metodo_pago": "qr"}
-    assert "Primero marca" in o.ejecutar("anotar_sesion", datos)["motivo"] and not o.privado
+    assert "Primero marca" in o.ejecutar("anotar_sesion", datos)["motivo"] and o.privado  # v3.48.1: no se guardó, pero lo que contó tiene el monto
     o.ejecutar("marcar", {"persona": luis["persona"], "que": "vino"})
     assert "le faltan 5 sesiones" in o.ejecutar("anotar_sesion", datos)["hecho"] and o.privado
     assert almacen.cita(1, gente["luis"]["id"])["cobrado"] == 250 and "250" not in almacen.eventos(1, 1)[0]["detalle"]
+
+
+def test_RF132_lo_que_la_duena_cuenta_con_montos_no_lo_ve_la_asistente(app, almacen, asistente, activa, gente, ahora):  # noqa: F811
+    """v3.48.1: aunque el bot conteste con una pregunta, no guarde nada o se caiga."""
+    almacen.actualizar_empresa(1, {"asistente_sin_dinero": True}, ahora)
+    web, csrf, _ = entrar(app, almacen, almacen.empresa(1), ahora)
+    dile = lambda texto: web.post("/negocio/preguntar", data={"csrf": csrf, "texto": texto})  # noqa: E731
+    asistente.respuestas = ["¿De qué Ana me hablas?"]
+    dile("A Ana le cobré 737 y quedó contenta con la sesión")
+    asistente.respuestas = ["Mañana viene Ana Paz."]
+    dile("¿Quién viene el lunes?")
+    assert [m["privado"] for m in almacen.empresa(1)["chat_app"]] == [True, True, False, False]
+    asistente.error = RuntimeError("se cayó")
+    dile("Luis me debe 737 de la sesión pasada, ¿quién viene hoy?")
+    assert [m["privado"] for m in almacen.empresa(1)["chat_app"]][-2:] == [True, True]
+    otra, _, _ = entrar(app, almacen, almacen.empresa(1), ahora, rol="asistente")
+    pagina = otra.get("/negocio/preguntar").text
+    assert "le cobré 737" not in pagina and "me debe 737" not in pagina and "¿De qué Ana" not in pagina and "Mañana viene Ana Paz" in pagina
+
+
+@pytest.mark.parametrize("texto,si", [("Le cobré 300 a Ana", True), ("ya me pagó por QR", True), ("me debe dos sesiones", True), ("quedó debiendo Bs. 50", True),
+                                      ("Luis debe venir el lunes", False), ("Agenda a Ana el 9 a las 16:00", False), ("¿Quién viene hoy?", False)])
+def test_RF132_reconoce_cuando_se_habla_de_dinero(texto, si):
+    assert ordenes.habla_de_dinero(texto) is si
+
+
+def test_RF132_confirma_a_quien_habia_cancelado_si_su_hora_sigue_libre(ordena, almacen, gente, ahora):
+    almacen.actualizar_cita(1, gente["ana"]["id"], {"estado": "cancelada"}, ahora)
+    o = ordena()
+    o.enfocar(None, almacen.cita(1, gente["ana"]["id"]))
+    assert o.ejecutar("marcar", {"cita": gente["ana"]["id"], "que": "confirmo"})["ok"] and almacen.cita(1, gente["ana"]["id"])["estado"] == "confirmada"
+    almacen.actualizar_cita(1, gente["ana"]["id"], {"estado": "cancelada"}, ahora)
+    almacen.actualizar_empresa(1, {"agenda": {"duracion": 30, "cupos": 1, "turnos": TURNOS}}, ahora)
+    beto = almacen.crear_paciente(1, "Beto Ruiz", "59170000077", ahora)
+    almacen.crear_cita(1, {**{k: gente["ana"][k] for k in ("inicio", "fin", "sede", "servicio")}, "paciente_id": beto["id"], "estado": "confirmada"}, ahora)
+    o = ordena()
+    o.enfocar(None, almacen.cita(1, gente["ana"]["id"]))
+    r = o.ejecutar("marcar", {"cita": gente["ana"]["id"], "que": "confirmo"})
+    assert not r["ok"] and "Beto Ruiz" in r["motivo"] and almacen.cita(1, gente["ana"]["id"])["estado"] == "cancelada"
+
+
+def test_RF132_encuentra_a_la_ultima_de_una_lista_larga(ordena, almacen, activa, ahora):
+    for i in range(205):
+        almacen.crear_paciente(1, f"Beatriz {i:03}", "", ahora)
+    almacen.crear_paciente(1, "Zoé Ávila", "", ahora)
+    assert [p["paciente"] for p in busca(ordena(), "Zoe Avila")] == ["Zoé Ávila"]
+    assert preguntas.Consulta(almacen, activa, ahora, ZONA).ejecutar("buscar_paciente", {"texto": "zoe avila"})["cuantos"] == 1
+
+
+def test_RF132_despues_de_corregir_un_dato_usa_el_nuevo(ordena, almacen, gente, ahora):
+    sola = almacen.crear_paciente(1, "Marta Dias", "59170000055", ahora)
+    o = ordena()
+    [marta] = busca(o, "Marta Dias")
+    assert o.ejecutar("corregir_paciente", {"persona": marta["persona"], "nombre": "Marta Díaz", "telefono": "+591 70000056"})["ok"]
+    r = o.ejecutar("agendar", {"persona": marta["persona"], "fecha": "2026-11-10", "hora": "17:00", "consultorio": "Top Center"})
+    assert r["ok"] and "Marta Díaz" in r["hecho"]
+    p = almacen.paciente(1, sola["id"])
+    assert (p["nombre"], p["telefono"]) == ("Marta Díaz", "59170000056") and len(almacen.citas_de_paciente(1, sola["id"])) == 1
 
 
 def test_RF132_tiene_un_tope_de_cambios_por_mensaje(ordena):
@@ -273,6 +331,18 @@ def test_RF133_en_silencio_no_inventa_y_explica(dicta):
         r = dicta()
         assert r.status_code == 422 and "No te escuché bien" in r.json["error"]
     assert dicta(mime="image/png").status_code == 400
+
+
+@pytest.mark.parametrize("dicho", ["¿Quién viene hoy?", "Luis no vino.", "Ana Paz.", "Top Center."])
+def test_RF133_no_borra_lo_que_si_dijo_aunque_se_parezca_a_la_pista(dicta, dicho):
+    dicta.oido.dicho = dicho
+    assert dicta().json == {"texto": dicho}
+
+
+def test_RF133_borra_el_eco_de_la_pista(dicta):
+    dicta()
+    pista = dicta.oido.pedidos[0][3]
+    assert all(ordenes.es_eco(x, pista) for x in (pista, "¿Fulana viene hoy?", "Fulano no vino", "Pacientes: Luis Gómez")) and not ordenes.es_eco("", pista)
 
 
 def test_RF133_acepta_un_dictado_largo_de_iphone_y_corta_el_abuso(dicta, monkeypatch):

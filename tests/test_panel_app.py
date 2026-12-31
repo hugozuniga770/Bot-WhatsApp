@@ -156,6 +156,18 @@ def test_RF142_quitarla_cierra_la_sesion_de_los_otros_aparatos(app, almacen, con
     assert perdido.get("/panel/").status_code == 302 and otro.get("/panel/").status_code == 200
 
 
+def test_RF142_quitarla_tambien_cierra_al_que_despues_entro_con_la_contrasena(app, almacen, con_huella):  # noqa: F811
+    """v3.48.1: el celular perdido tenía la huella activada, pero la última vez entró escribiendo la contraseña."""
+    perdido, csrf, _ = con_huella
+    perdido.post("/panel/salir", data={"csrf": csrf_de(perdido.get("/panel/acceso"))})
+    assert perdido.post("/panel/entrar", data={"csrf": csrf_de(perdido.get("/panel/entrar")), "password": PASSWORD}).status_code == 302
+    assert perdido.get("/panel/").status_code == 200
+    otro = app.test_client()
+    otro.post("/panel/entrar", data={"csrf": csrf_de(otro.get("/panel/entrar")), "password": PASSWORD})
+    otro.post("/panel/huella/quitar", data={"csrf": csrf_de(otro.get("/panel/acceso"))})
+    assert perdido.get("/panel/").status_code == 302 and otro.get("/panel/").status_code == 200
+
+
 def test_RF142_entrar_a_un_panel_no_cierra_el_otro(app, almacen, activa, ahora, con_huella):  # noqa: F811
     web, _, celu = con_huella
     from test_hoy_y_solicitudes import usuario

@@ -972,7 +972,8 @@ class Servicios:
                                        *({"de": "bot", "texto": t, "privado": True} for t in buzon.textos))
                 return
         if not self.preguntar(empresa, texto, ahora, de_la_duena, quien, en_la_app=True):
-            self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto}, {"de": "bot", "texto": preguntas.NO_ENTENDI})
+            privado = de_la_duena and ordenes.habla_de_dinero(texto)
+            self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto, "privado": privado}, {"de": "bot", "texto": preguntas.NO_ENTENDI, "privado": privado})
 
     def _escribir_a_la_duena(self, empresa: dict, texto: str, ahora: datetime, aviso: tuple[str, str] | None = None) -> bool:
         if self._por_la_app(empresa, texto, ahora, aviso):
@@ -2035,7 +2036,7 @@ class Servicios:
             if hace and de:
                 extra += f"\n\n{consulta.enfocar(*de)}"
                 texto = f"Sobre {de[1]['paciente_nombre'] if de[1] else clientes.nombre_de(de[0]) or reglas.etiqueta_contacto(de[0]['numero'])}: {texto}"
-            respuesta = ""
+            respuesta, de_dinero = "", duena and ordenes.habla_de_dinero(texto)
             try:
                 asistente = self._ordena(empresa) if hace else self._agenda(empresa)
                 r = asistente.responder(preguntas.historial(empresa, texto, ahora, duena), extra_sistema=extra, ejecutar=consulta.ejecutar,
@@ -2045,9 +2046,10 @@ class Servicios:
             except Exception:
                 log.exception("No se pudo contestar una pregunta de la dueña de %s", empresa.get("slug"))
                 if not (hace and consulta.hechos):
-                    self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto}, {"de": "bot", "texto": preguntas.FALLO})
+                    self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto, "privado": de_dinero}, {"de": "bot", "texto": preguntas.FALLO, "privado": de_dinero})
                     return {"pregunta": texto, "respuesta": preguntas.FALLO, "personas": [], "hechos": [], "fecha": ahora.isoformat()}
-            hechos, privado = (consulta.hechos, consulta.privado) if hace else ([], False)
+            hechos = consulta.hechos if hace else []
+            privado = de_dinero or hace and consulta.privado or duena and ordenes.habla_de_dinero(respuesta)
             if preguntas.no_es_pregunta(respuesta) and not hechos:
                 return None
             if hace:
@@ -2077,7 +2079,7 @@ class Servicios:
         try:
             pista = ordenes.pista(self._almacen, empresa, ahora)
             dicho = transcriptor.texto(datos, mime, modelo=audios.MODELO_FINO, pista=pista)[:preguntas.LARGO]
-            return "" if dicho and dicho in pista else dicho  # con un audio en silencio, Whisper repite la pista
+            return "" if ordenes.es_eco(dicho, pista) else dicho
         except Exception:
             log.exception("Falló un dictado de %s", empresa.get("slug"))
             return ""

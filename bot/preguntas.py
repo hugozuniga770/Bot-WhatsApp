@@ -19,6 +19,7 @@ MAXIMO = 40                            # citas por respuesta
 DIAS = 31                              # lo más que mira de una vez
 TURNOS = 5                             # preguntas que recuerda, para «¿y mañana?» o «la de Top Center»
 CHAT = 40                              # v3.45: mensajes que guarda el chat de la app
+TODOS = 5000                           # pacientes entre los que se busca un nombre
 LARGO = 3000                           # de la pregunta: hablando se cuenta más que escribiendo
 RECUERDO = timedelta(minutes=30)
 POR_HORA = 30                          # más que esto en una hora no es una persona preguntando
@@ -168,7 +169,7 @@ class Consulta:
         hallados = self._almacen.pacientes(eid, texto)
         if not hallados:  # sin tildes ni mayúsculas, y con las palabras en cualquier orden
             palabras = _hoja(texto).split()
-            hallados = [p for p in self._almacen.pacientes(eid) if all(x in _hoja(p["nombre"]) for x in palabras)]
+            hallados = [p for p in self._almacen.pacientes(eid, limite=TODOS) if all(x in _hoja(p["nombre"]) for x in palabras)]
         for p in hallados[:5]:
             citas = [c for c in self._almacen.citas_de_paciente(eid, p["id"]) if c["estado"] != "cancelada"]  # de la más nueva a la más vieja
             proximas = [c for c in reversed(citas) if c["inicio"] > self._ahora]

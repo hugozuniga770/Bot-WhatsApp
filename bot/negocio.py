@@ -465,7 +465,7 @@ def preguntar():
         return redirect(url_for(".preguntar") + "#ultimo")
     chat = [m for m in g.empresa.get("chat_app") or [] if duena or not m.get("privado")]
     if not chat and not g.empresa.get("chat_app"):  # lo último que preguntó antes de la v3.45
-        for t in (g.empresa.get("preguntas") or [])[-1:]:
+        for t in [t for t in g.empresa.get("preguntas") or [] if duena or not t.get("privado")][-1:]:
             chat = [{"de": "yo", "texto": t["pregunta"], "fecha": t["fecha"]}, {"de": "bot", "texto": t["respuesta"], "fecha": t["fecha"], "personas": t.get("personas")}]
     chat = [{**m, "cuando": datetime.fromisoformat(m["fecha"]), "personas": m.get("personas") or []} for m in chat]
     if chat:  # los botones de escribir, solo en lo último: los de antes ya se usaron

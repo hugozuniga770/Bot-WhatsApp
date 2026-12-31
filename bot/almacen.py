@@ -596,12 +596,12 @@ class AlmacenMemoria:
             return next((dict(p) for _, p in sorted(self._pacientes.items())
                          if p["empresa_id"] == empresa_id and telefono and p["telefono"] == telefono), None)
 
-    def pacientes(self, empresa_id: int, buscar: str = "") -> list[dict]:
+    def pacientes(self, empresa_id: int, buscar: str = "", limite: int = 200) -> list[dict]:
         with self._lock:
             texto = (buscar or "").strip().casefold()
             propios = [dict(p) for p in self._pacientes.values() if p["empresa_id"] == empresa_id
                        and (not texto or texto in p["nombre"].casefold() or texto in p["telefono"])]
-            return sorted(propios, key=lambda p: (p["nombre"].casefold(), p["id"]))[:200]
+            return sorted(propios, key=lambda p: (p["nombre"].casefold(), p["id"]))[:limite]
 
     def actualizar_paciente(self, empresa_id: int, paciente_id: int, cambios: dict) -> dict | None:
         with self._lock:
@@ -1207,13 +1207,13 @@ class AlmacenPostgres:
                          (empresa_id, telefono))
         return dict(zip(CAMPOS_PACIENTE, fila)) if fila else None
 
-    def pacientes(self, empresa_id: int, buscar: str = "") -> list[dict]:
+    def pacientes(self, empresa_id: int, buscar: str = "", limite: int = 200) -> list[dict]:
         texto = (buscar or "").strip()
         if texto:
             filas = self._todos(self._SELECT_PACIENTE + " WHERE empresa_id = %s AND (nombre ILIKE %s OR telefono LIKE %s) "
-                                "ORDER BY lower(nombre), id LIMIT 200", (empresa_id, f"%{texto}%", f"%{texto}%"))
+                                "ORDER BY lower(nombre), id LIMIT %s", (empresa_id, f"%{texto}%", f"%{texto}%", limite))
         else:
-            filas = self._todos(self._SELECT_PACIENTE + " WHERE empresa_id = %s ORDER BY lower(nombre), id LIMIT 200", (empresa_id,))
+            filas = self._todos(self._SELECT_PACIENTE + " WHERE empresa_id = %s ORDER BY lower(nombre), id LIMIT %s", (empresa_id, limite))
         return [dict(zip(CAMPOS_PACIENTE, f)) for f in filas]
 
     def actualizar_paciente(self, empresa_id: int, paciente_id: int, cambios: dict) -> dict | None:

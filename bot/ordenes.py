@@ -124,10 +124,26 @@ def pista(almacen, empresa: dict, ahora: datetime) -> str:
     citas.sort(key=lambda c: abs(c["inicio"] - ahora))
     esperan = [clientes.nombre_de(t) for t in almacen.contactos(eid, limite=30)]
     nombres = list(dict.fromkeys(n for n in [*(c["paciente_nombre"] for c in citas), *esperan] if n))
-    inicio = f"Llamé a Ana y quedamos el lunes a las 18:30{' en ' + ', '.join(agenda.sedes(empresa)) if agenda.sedes(empresa) else ''}. ¿Quién viene hoy? Luis no vino. Pacientes: "
+    inicio = f"Llamé a Fulana y quedamos el lunes a las 18:30{' en ' + ', '.join(agenda.sedes(empresa)) if agenda.sedes(empresa) else ''}. ¿Fulana viene hoy? Fulano no vino. Pacientes: "
     while nombres and len(inicio) + len(", ".join(nombres)) > audios.PISTA - 1:
         nombres.pop()
     return inicio + ", ".join(nombres) + "."
+
+
+def es_eco(dicho: str, dada: str) -> bool:
+    """Con un audio en silencio, Whisper repite un pedazo de la pista. Se nota por «Fulana», «Pacientes:» o la lista de nombres;
+    una frase corta que ella sí puede decir («Ana Paz.») no se borra: la lee antes de enviarla."""
+    dicho = dicho.strip(" .…")
+    return bool(dicho) and dicho in dada and ("Fulan" in dicho or "Pacientes" in dicho or dicho.count(",") >= 2)
+
+
+_DINERO = re.compile(r"\b(cobr\w*|pag(o|os|ue|a|an|ar|aron|ado|ada|ando)|saldos?|(me|le|nos) deben?|deb(e|en|ia) (bs )?\d+|plata|dinero|bs|bolivianos|efectivo|qr|"
+                     r"transferencias?|transfirio|deposito|ganancias?|gan(e|amos)|ingresos|precios?|descuentos?|cuesta|costo)\b")
+
+
+def habla_de_dinero(texto: str) -> bool:
+    """Lo que la dueña cuenta con montos no lo ve la asistente, aunque no se haya guardado nada. Ante la duda, sí: a lo sumo se esconde un mensaje de más."""
+    return bool(_DINERO.search(reglas._plano(texto)))
 
 
 # ------------------------------------------------------------------ nombres que el dictado escribe distinto
@@ -210,7 +226,7 @@ class Ordenes(preguntas.Consulta):
         eid, numero = self._empresa["id"], reglas.normalizar_numero(texto)
         por_numero = len(numero) >= 6
         puntos = lambda nombre, tel: (1 if tel and tel.endswith(numero) else 0) if por_numero else parecido(texto, nombre)  # noqa: E731
-        pacientes = {p["telefono"] or f"sin-{p['id']}": p for p in self._almacen.pacientes(eid)}
+        pacientes = {p["telefono"] or f"sin-{p['id']}": p for p in self._almacen.pacientes(eid, limite=preguntas.TODOS)}
         salida, vistos = [], set()
         for t in self._almacen.contactos(eid, con_chat=False, limite=CONTACTOS):
             p = pacientes.get(t["numero"])
@@ -256,10 +272,13 @@ class Ordenes(preguntas.Consulta):
             return (self._almacen.contacto_por_numero(eid, numero) if numero else None), self._almacen.paciente(eid, cita["paciente_id"]), cita, cita["paciente_nombre"]
         if cid or clave not in self._gente:
             raise _No(QUIEN_ES)
-        tarjeta, paciente = self._gente[clave]
-        if tarjeta:  # pudo cambiar en este mismo mensaje
+        tarjeta, paciente = self._gente[clave]  # los dos pudieron cambiar en este mismo mensaje: se leen otra vez
+        paciente = self._almacen.paciente(eid, paciente["id"]) if paciente else None
+        if tarjeta:
             tarjeta = self._almacen.contacto_por_numero(eid, tarjeta["numero"]) or tarjeta
-            paciente = self._almacen.paciente_por_telefono(eid, tarjeta["numero"]) or paciente
+            paciente = paciente or self._almacen.paciente_por_telefono(eid, tarjeta["numero"])
+        elif not paciente:
+            raise _No("Esa persona ya no está en Pacientes.")
         return tarjeta, paciente, None, paciente["nombre"] if paciente else clientes.nombre_de(tarjeta) or con_formato(tarjeta["numero"])
 
     def _hecho(self, texto: str, cita: dict | None = None, evento: str = "") -> dict:
@@ -389,7 +408,7 @@ class Ordenes(preguntas.Consulta):
             cita = cita or agenda.cita_en_curso(self._citas_de(paciente), self._ahora)
             if not cita or cita["inicio"] <= self._ahora or agenda.sin_dia(cita):
                 raise _No("No tiene una cita con día y hora para confirmar. Pregúntale para cuándo quedaron y usa «agendar».")
-            if cita["estado"] == agenda.POR_CONFIRMAR:
+            if cita["estado"] in (agenda.POR_CONFIRMAR, "cancelada", "no_asistio"):  # había cancelado y al final viene: solo si su hora sigue libre
                 cita, errores = agenda.cambiar_estado(self._almacen, eid, cita, "confirmada", {}, self._ahora)
                 if errores:
                     raise _No(" ".join(errores.values()))
@@ -489,6 +508,7 @@ class Ordenes(preguntas.Consulta):
 
     def _anotar_sesion(self, e: dict) -> dict:
         """Lo mismo que cuando contesta «¿cuántas sesiones le faltan y cuánto cobraste?» (BOT-RF-107)."""
+        self.privado = True  # desde el principio: aunque falte algo y no se guarde, lo que contó tiene el monto
         _, paciente, cita, nombre = self._de_quien(e)
         eid = self._empresa["id"]
         if not cita or cita["estado"] != "atendida":
@@ -512,7 +532,6 @@ class Ordenes(preguntas.Consulta):
         if cobrado is not None and "faltan" in plan:
             plan["preguntado"] = self._ahora  # ya lo contó todo: no se lo vuelve a preguntar
         s = self._almacen.actualizar_seguimiento(eid, s["id"], plan, self._ahora)
-        self.privado = True
         dicho = sesiones.texto_plan({**s, "cobrado": cita["cobrado"], "metodo_pago": cita["metodo_pago"]})
         return self._hecho(f"{nombre}: {dicho}", cita, evento=f"{nombre}: anotó cómo quedó su sesión.")
 
