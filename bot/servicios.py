@@ -15,8 +15,8 @@ from . import agenda as agenda_negocio
 from . import (aprendizaje, avisos, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
-from . import pagina, reserva_web
-from .web_publica import enlace_personal
+from . import pagina, reserva_chat, reserva_web
+from .web_publica import enlace_personal, horas_libres
 
 log = logging.getLogger(__name__)
 
@@ -288,7 +288,7 @@ class Servicios:
 
             whatsapp = self._whatsapp(empresa)
             usa_agenda = reservas.activo(empresa) and canal == "whatsapp"
-            if msg.tipo in ("image", "document") and msg.media_id and canal == "whatsapp" and (usa_agenda or reserva_web.activa(empresa)):
+            if msg.tipo in ("image", "document") and msg.media_id and canal == "whatsapp" and (usa_agenda or reserva_web.activa(empresa) or reserva_chat.activa(empresa)):
                 resultado = self._recibir_comprobante(empresa, msg, whatsapp, ahora)
                 if resultado:
                     return resultado
@@ -355,7 +355,8 @@ class Servicios:
         """Contesta lo que escribió la persona. Se llama con el candado de ese chat tomado."""
         eid = empresa["id"]
         whatsapp = self._whatsapp_de(empresa, msg.numero, ahora)
-        usa_agenda = reservas.activo(empresa) and canal == "whatsapp"
+        por_chat = canal == "whatsapp" and reserva_chat.activa(empresa)  # v3.47: agenda el bot, aquí mismo
+        usa_agenda = reservas.activo(empresa) and canal == "whatsapp" and not por_chat
         # v3.10: dijo que ya es paciente o que ya habló con la dueña: aviso fijo y el bot no vuelve a escribir
         # v3.40: a la paciente ya se le avisó y nadie siguió: la atiende el bot, sin volver a decirle lo mismo
         avisada = canal == "whatsapp" and bool(empresa.get("retomar_siempre")) and (bool(rafaga.get("retomado")) or self._ya_se_le_aviso(empresa, msg.numero))
@@ -373,7 +374,8 @@ class Servicios:
                 return RESPONDIDO  # si no se pudo (se llenó, ya tenía cita), lo resuelve Claude
         reserva = {"nombre": pagina.RESERVAR, "ruta": enlace, "palabras": []} if canal == "whatsapp" and (
             enlace := reserva_web.ruta(self._firmar, empresa, tarjeta)) else None
-        con_cita = not reserva or reserva_web.cita_en_curso(self._almacen, eid, msg.numero, ahora) is not None
+        cita = reserva_web.cita_en_curso(self._almacen, eid, msg.numero, ahora) if reserva or por_chat else None
+        con_cita = not (reserva or por_chat) or cita is not None
         # v3.9: respuesta rápida (sin Claude) si el mensaje es solo una palabra clave
         if rafaga["tipos"] == ["text"] and not msg.anuncio:
             fija = reglas.respuesta_rapida(msg.texto, reglas.leer_respuestas_rapidas(empresa.get("respuestas_rapidas")))
@@ -381,13 +383,15 @@ class Servicios:
                 fija = None  # v3.36: la contesta Claude, que manda el consultorio con su mapa
             if fija:
                 fija = fija.replace("$dueno", empresa.get("dueno_nombre") or "la doctora")
-                parte = pagina.que_mandar(empresa, msg.texto, fija, self._almacen.historial(eid, msg.numero), reserva, con_cita) if canal == "whatsapp" else None
+                parte = pagina.que_mandar(empresa, msg.texto, fija, self._almacen.historial(eid, msg.numero), reserva, con_cita, por_chat) if canal == "whatsapp" else None
                 envio, dicho = pagina.mandar(whatsapp, msg.numero, empresa, fija, parte, True) if parte else (whatsapp.enviar_texto(msg.numero, fija), fija)
                 if envio:
                     self._almacen.agregar(eid, msg.numero, "assistant", dicho, ahora)
                     self._almacen.marcar_actividad(eid, "respuesta", ahora)
                     self._anotar_seguro(eid, msg.numero, ahora, fecha=ahora, de="bot",
                                         lineas_despues=[("bot", fija[:reglas.LARGO_LINEA])])
+                    if por_chat:
+                        self._vigilar_reserva(eid, msg.numero, bool(parte) and parte["nombre"] == pagina.RESERVAR, reserva_chat.ya_pregunto(fija), ahora)
                 return RAPIDA
         del_video = self._ver_videos(empresa, whatsapp, msg.numero, rafaga["videos"], ahora) if rafaga["videos"] else []
         limite = int(empresa.get("historial_limite") or 20)
@@ -401,7 +405,7 @@ class Servicios:
         imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"][-MAX_FOTOS_CLAUDE:], ahora) if rafaga["fotos"] else []
         imagenes = del_video + imagenes  # en el orden que se le cuenta a Claude: primero las del video
 
-        enviar_qr, notas, con_ubicacion, de_la_web = [], [], False, []
+        enviar_qr, notas, con_ubicacion, de_la_web, agendada, en_marcha = [], [], False, [], [], []
         con_pagina = canal == "whatsapp" and pagina.activa(empresa)
         # v3.38: los montos que este mensaje puede nombrar (None: el negocio no lo activó)
         permitidos = precios.de_la_empresa(empresa) | precios.de_la_duena(tarjeta) if empresa.get("cuidar_precios") else None
@@ -410,8 +414,14 @@ class Servicios:
             if nombre == pagina.NOMBRE:
                 if not con_pagina:
                     return {"ok": False, "motivo": "sin_pagina"}
-                de_la_web[:] = [pagina.parte_de(empresa, str((entrada or {}).get("parte") or ""), reserva)]
+                parte = pagina.parte_de(empresa, str((entrada or {}).get("parte") or ""), reserva)
+                if por_chat:
+                    parte = pagina.las_dos(parte) if parte is reserva else pagina.para_mostrar(parte)
+                de_la_web[:] = [parte]
                 return {"ok": True, "nota": "El botón sale pegado a tu respuesta: escríbela ahora, sin la dirección."}
+            if por_chat and nombre in reserva_chat.NOMBRES:
+                en_marcha.append(nombre)
+                return self._agendar_por_chat(empresa, msg.numero, nombre, entrada or {}, ahora, whatsapp, agendada)
             if nombre in ventas.NOMBRES:
                 if malos := self._precios_inventados(nombre, entrada, permitidos):
                     return {"ok": False, "motivo": "precio_fuera_de_lista", "no_estan_en_la_lista": malos,
@@ -439,10 +449,13 @@ class Servicios:
                 con_qr = bool(cobro.get("qr_id")) and not usa_agenda and bool(self._url_base)
                 # v3.12: sin agenda, igual sabe el día y la hora (para ofrecer «hoy mismo» si todavía hay horario)
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
-                    + ventas.instrucciones(dueno, con_pedido=not usa_agenda, con_qr=con_qr,
-                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.instrucciones(bool(reserva), con_cita) if con_pagina else "") + quien_escribe(tarjeta, dueno) + (retomar.NOTA_PACIENTE if avisada else "") + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
+                    + ventas.instrucciones(dueno, con_pedido=not usa_agenda and not por_chat, con_qr=con_qr,
+                                           datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.instrucciones(bool(reserva), con_cita, por_chat) if con_pagina else "") \
+                    + (reserva_chat.instrucciones(empresa, cita, bool(self._url_base) and reserva_chat.paga_antes(self._almacen, empresa, msg.numero), self._zona, bool(reserva) and con_pagina) if por_chat else "") + quien_escribe(tarjeta, dueno) + (retomar.NOTA_PACIENTE if avisada else "") + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
                 herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion) \
-                    + ([pagina.herramienta(empresa, bool(reserva))] if con_pagina else [])
+                    + ([pagina.herramienta(empresa, bool(reserva), por_chat)] if con_pagina else [])
+                if por_chat:
+                    herramientas = reserva_chat.HERRAMIENTAS + [reserva_chat.pedir_cita(h) if h["name"] == "pedir_cita" else h for h in herramientas]
                 respuesta = self._asistente(empresa).responder(historial, extra_sistema=extra, herramientas=herramientas,
                                                                ejecutar=ejecutar, **fotos)
         except Exception as e:
@@ -480,7 +493,7 @@ class Servicios:
         if con_pagina and texto and not pide_humano and not de_la_web:
             # v3.37: preguntó por precios, tratamientos o reservas y Claude no mandó la página: va igual, una vez por charla
             preguntado = " ".join(rafaga.get("textos") or [msg.texto])
-            de_la_web = [p for p in [pagina.que_mandar(empresa, preguntado, texto, historial, reserva, con_cita)] if p]
+            de_la_web = [p for p in [pagina.que_mandar(empresa, preguntado, texto, historial, reserva, con_cita, por_chat)] if p]
         if pide_humano or (notas and not texto):
             de_la_web = []
         if notas and not texto:
@@ -502,6 +515,9 @@ class Servicios:
                 # En Messenger e Instagram el motivo explica qué falta (revisión de la app, 24 horas, token)
                 motivo = f": {envio.detalle}" if canal != "whatsapp" and envio.detalle else ""
                 self._almacen.registrar_evento(eid, "error", f"Meta no aceptó la respuesta (código {envio.codigo}){motivo}.", ahora)
+        if por_chat:
+            con_enlace = bool(de_la_web) and de_la_web[0]["nombre"] == pagina.RESERVAR and bool(texto)
+            self._vigilar_reserva(eid, msg.numero, con_enlace, bool(en_marcha or pide_humano) or reserva_chat.ya_pregunto(texto or ""), ahora)
         if enviar_qr and self._url_base:
             qr = reservas.cobro(empresa)["qr_id"]
             envio = whatsapp.enviar_imagen(msg.numero, f"{self._url_base}/pago/{empresa['slug']}/qr?v={qr}", "QR para pagar el adelanto")
@@ -517,7 +533,7 @@ class Servicios:
             self._mandar_ubicacion(empresa, msg.numero, self._sede_nombrada(empresa, f"{pregunto} {texto or ''}"), whatsapp, extra_notas)
         if empresa.get("mapa_siempre"):
             # v3.36: ningún consultorio se nombra sin su mapa (una vez por charla, para no repetirlo en cada mensaje)
-            ya = " ".join([dicho, *extra_notas, *(m["content"] for m in historial if m["role"] == "assistant")])
+            ya = " ".join([dicho, *agendada, *extra_notas, *(m["content"] for m in historial if m["role"] == "assistant")])
             for sede in self._sedes_nombradas(empresa, dicho):  # también si lo nombra en unos botones
                 if sede["mapa"].startswith("https://") and sede["mapa"] not in ya:
                     self._mandar_ubicacion(empresa, msg.numero, sede, whatsapp, extra_notas)
@@ -543,7 +559,7 @@ class Servicios:
             self._notificar_paciente(empresa, tarjeta, msg.numero, "quiere hablar contigo")
             return DERIVADO
 
-        return RESPONDIDO if texto or notas else VACIO
+        return RESPONDIDO if texto or notas or agendada else VACIO
 
     # ------------------------------------------------------------ ningún precio inventado (v3.38)
     @staticmethod
@@ -1295,6 +1311,64 @@ class Servicios:
             return {"ok": True, "enviado": True, "que_decir": "Ya se mandó el QR: dile en una frase que, cuando pague, mande la foto del comprobante por este chat."}
         return {"ok": False, "motivo": "herramienta_desconocida"}
 
+    # ------------------------------------------------ v3.47: agendar por el chat
+    def _vigilar_reserva(self, eid: int, numero: str, con_enlace: bool, sigue_aqui: bool, ahora: datetime) -> None:
+        """Se le mandó la página para reservar: si en unos minutos no aparece en la agenda, se le pregunta. `sigue_aqui`: ya se
+        está agendando por el chat (o lo atiende una persona), así que no hace falta."""
+        if not con_enlace and numero not in (self._almacen.empresa(eid).get("sin_reservar") or {}):
+            return
+        with self._lock_de(eid, "sin_reservar"):
+            esperan = dict(self._almacen.empresa(eid).get("sin_reservar") or {})
+            if con_enlace or not sigue_aqui:
+                esperan[numero] = ahora.isoformat()
+            else:
+                esperan.pop(numero, None)
+            self._almacen.actualizar_empresa(eid, {"sin_reservar": esperan}, ahora)
+        if numero in esperan and self._programar:
+            self._programar(reserva_chat.ESPERA, eid, numero, "preguntar_por_la_reserva")
+
+    def preguntar_por_la_reserva(self, eid: int, numero: str, ahora: datetime) -> bool:
+        """Pasaron los minutos y no reservó en la página: el bot le ofrece hacerlo por el chat, una sola vez. True si se le escribió."""
+        with self._lock_de(eid, numero):
+            empresa = self._almacen.empresa(eid)
+            desde = (empresa.get("sin_reservar") or {}).get(numero)
+            toca = reserva_chat.toca_preguntar(desde, ahora) if desde else None
+            if toca is None:
+                return False  # ya se resolvió, o siguió la charla y hay otra espera en camino
+            with self._lock_de(eid, "sin_reservar"):
+                esperan = dict(self._almacen.empresa(eid).get("sin_reservar") or {})
+                esperan.pop(numero, None)
+                self._almacen.actualizar_empresa(eid, {"sin_reservar": esperan}, ahora)
+            if not toca or empresa.get("estado") not in ("activa", "revision") or not reserva_chat.activa(empresa) \
+                    or reglas.esta_pausado(self._almacen.pausado_hasta(eid, numero), ahora) or not self._lo_atiende_el_bot(empresa, numero) \
+                    or empresa.get("descansar") and descanso.descansa(empresa) or reserva_web.cita_en_curso(self._almacen, eid, numero, ahora):
+                return False
+            texto = reserva_chat.pregunta(empresa, self._almacen.contacto_por_numero(eid, numero))
+            envio = self._whatsapp_de(empresa, numero, ahora).enviar_texto(numero, texto)
+            if not envio:
+                self._almacen.registrar_evento(eid, "error", f"No se le pudo preguntar por su reserva a ...{numero[-4:]} (código {envio.codigo}).", ahora)
+                return False
+            self._almacen.agregar(eid, numero, "assistant", texto, ahora)
+            self._almacen.marcar_actividad(eid, "respuesta", ahora)
+            self._anotar_seguro(eid, numero, ahora, fecha=ahora, de="bot", lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
+            log.info("[%s] no reservó en la página: se le ofrece por el chat a %s", empresa.get("slug"), ocultar_numero(numero))
+            return True
+
+    def _agendar_por_chat(self, empresa: dict, numero: str, nombre: str, entrada: dict, ahora: datetime, whatsapp, agendada: list) -> dict:
+        eid = empresa["id"]
+        if nombre == reserva_chat.VER:
+            return reserva_chat.horas(horas_libres(self._almacen, empresa, ahora, self._zona), empresa, entrada)
+        pedido, falta = reserva_chat.leer(empresa, entrada)
+        if falta:
+            return reserva_chat.resultado({"ok": False, "motivo": falta})
+        if agendada:
+            return {"ok": False, "motivo": "ya_se_anoto", "que_hacer": "Ya la anotaste en este mensaje: no la repitas."}
+        r = self._reservar_en_la_web(empresa, numero, pedido, ahora, whatsapp, acepto=True, por_chat=True)
+        if r["ok"] and r["whatsapp"]:
+            sede = avisos.sede_de(empresa, r["cita"]["sede"])
+            agendada.append(sede["mapa"] if sede and sede["mapa"] else r["cita"]["sede"])  # el resumen ya llevó el mapa
+        return reserva_chat.resultado(r)
+
     # ------------------------------------------------ v3.39: reservar en la página web
     def reservar_en_la_web(self, empresa: dict, numero: str, datos: dict, ahora: datetime) -> dict:
         """Lo que mandó el cuestionario de la página. Devuelve lo que la página muestra."""
@@ -1305,7 +1379,7 @@ class Servicios:
             return {"ok": False, "motivo": "no_disponible"}
         return self._reservar_en_la_web(empresa, numero, pedido, ahora, self._whatsapp_de(empresa, numero, ahora), acepto=True)
 
-    def _reservar_en_la_web(self, empresa: dict, numero: str, pedido: dict, ahora: datetime, whatsapp, acepto: bool = False) -> dict:
+    def _reservar_en_la_web(self, empresa: dict, numero: str, pedido: dict, ahora: datetime, whatsapp, acepto: bool = False, por_chat: bool = False) -> dict:
         eid = empresa["id"]
         r = reserva_web.guardar(self._almacen, empresa, numero, pedido, ahora, self._zona)
         if not r["ok"]:
@@ -1316,16 +1390,16 @@ class Servicios:
         tarjeta = self._almacen.contacto_por_numero(eid, numero)
         if confirmada and tarjeta and tarjeta.get("pedido"):
             self._almacen.actualizar_contacto(eid, tarjeta["id"], {"pedido": ""})  # lo que pidió por el chat ya quedó resuelto
-        cuando = f"{c['dia']} a las {c['hora']}"
-        self._almacen.registrar_evento(eid, "reserva", f"{'Reserva' if r['nueva'] else 'Cambio de cita'} desde la página web: {cita['paciente_nombre']}, {cuando} en {c['sede']}"
-                                       f"{'' if confirmada else ' (por confirmar)'}.{' Aceptó los términos.' if acepto else ''}", ahora)
+        cuando, donde = f"{c['dia']} a las {c['hora']}", "por el chat" if por_chat else "desde la página web"
+        self._almacen.registrar_evento(eid, "reserva", f"{'Reserva' if r['nueva'] else 'Cambio de cita'} {donde}: {cita['paciente_nombre']}, {cuando} en {c['sede']}"
+                                       f"{'' if confirmada else ' (por confirmar)'}.{(' Aceptó las condiciones.' if por_chat else ' Aceptó los términos.') if acepto else ''}", ahora)
         llego = False
         try:
-            llego = self._escribir_la_reserva(empresa, numero, r, ahora, whatsapp)
+            llego = self._escribir_la_reserva(empresa, numero, r, ahora, whatsapp, reserva_chat.NOTA if por_chat else reserva_web.NOTA)
         except Exception:
             log.exception("[%s] No se pudo escribir la reserva a %s", empresa.get("slug"), ocultar_numero(numero))
         try:
-            self._avisar_del_paciente(empresa, whatsapp, f"📅 {'Reserva' if r['nueva'] else 'Cambio de cita'} desde la página: {cita['paciente_nombre']} "
+            self._avisar_del_paciente(empresa, whatsapp, f"📅 {'Reserva' if r['nueva'] else 'Cambio de cita'} {donde}: {cita['paciente_nombre']} "
                                       f"({reglas.etiqueta_contacto(numero)}), {cuando} en {c['sede']}. Motivo: {cita['servicio']}. "
                                       + ("Ya está en la agenda." if confirmada else "Falta que la confirmes."), numero, ahora)
             if pendientes.config(empresa)["activo"]:
@@ -1335,7 +1409,7 @@ class Servicios:
             log.exception("[%s] No se pudo avisar de una reserva de la web", empresa.get("slug"))
         return {"ok": True, "cita": c, "confirmada": confirmada, "whatsapp": llego}
 
-    def _escribir_la_reserva(self, empresa: dict, numero: str, r: dict, ahora: datetime, whatsapp) -> bool:
+    def _escribir_la_reserva(self, empresa: dict, numero: str, r: dict, ahora: datetime, whatsapp, nota: str = reserva_web.NOTA) -> bool:
         """El resumen con el botón del mapa y, si le toca pagar, el QR. True si WhatsApp lo aceptó."""
         eid, cita = empresa["id"], r["cita"]
         qr = reservas.cobro(empresa)["qr_id"] if self._url_base else None
@@ -1351,7 +1425,7 @@ class Servicios:
         estado = avisos.estado_avisos(cita)
         estado["enviados"]["confirmacion"] = ahora.isoformat()  # ya lo sabe: no va otra confirmación
         self._almacen.actualizar_cita(eid, cita["id"], {"avisos": estado}, ahora)
-        notas = [reserva_web.NOTA, a_la_vista]
+        notas = [nota, a_la_vista]
         if qr and r["paga"]:
             foto = whatsapp.enviar_imagen(numero, f"{self._url_base}/pago/{empresa['slug']}/qr?v={qr}", "QR para pagar")
             if foto:
