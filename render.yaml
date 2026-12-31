@@ -4,7 +4,7 @@ services:
   - type: web
     name: bots-whatsapp
     runtime: python
-    plan: free                    # D-02: gratis; se duerme tras 15 min sin mensajes
+    plan: starter                 # D-02, C-76: USD 7 al mes (0.5c-512mb). Si dice «free», Render lo baja de plan al sincronizar
     branch: main
     autoDeployTrigger: checksPass # D-09: despliega solo si el CI de GitHub pasa en verde
     buildCommand: pip install -r requirements.txt
