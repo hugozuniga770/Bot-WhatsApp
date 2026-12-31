@@ -29,6 +29,7 @@ DIAS = "v3.39.1"  # después: los días de cada consultorio, dichos por Hugo el 
 SIEMPRE = "v3.40"  # después: seguir también con pacientes y con los chats que pasó a la dueña
 APP = "v3.45"  # después: la app con sus colores, y hablarle a la dueña por ahí
 COLORES = {"activa": True, "fondo": "#3a2a22", "acento": "#e9822a", "letras": "elegante", "logo": "sentirse-unica"}  # los de sentirse-unica.com
+CHAT = "v3.47"  # después: agendar por el chat a quien no se registra en la página (Hugo, 31/12/2026)
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
@@ -179,6 +180,13 @@ def encender(almacen, ahora: datetime) -> list[int]:
                                              "recordatorios": {**(e.get("recordatorios") or {}), "por_app": True}}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "El panel ya tiene los colores del negocio, y a la dueña el bot le habla por la app si tiene las notificaciones activadas, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", APP, e["id"])
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or CHAT in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), CHAT], "agendar_chat": True}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya agenda por el chat, y a los 5 minutos le pregunta a quien no reservó en la página, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s", CHAT, e["id"])
         hechos.append(e["id"])
     return sorted(set(hechos))
 

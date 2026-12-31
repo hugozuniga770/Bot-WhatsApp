@@ -401,15 +401,26 @@ def _tareas_de_fondo(contexto, cada_minutos: int | None = None, vigilante=None):
 def _retomar_chats(contexto) -> None:
     """v3.40: al reiniciar se pierden los avisos de «nadie contestó»: se revisa enseguida, sin esperar los 15 minutos."""
     try:
-        empresas = [e for e in contexto.almacen.empresas() if e.get("estado") in ("activa", "revision") and e.get("retomar_min")]
+        empresas = [e for e in contexto.almacen.empresas() if e.get("estado") in ("activa", "revision") and (e.get("retomar_min") or e.get("sin_reservar"))]
     except Exception:
         log.exception("No se pudieron leer las empresas al arrancar")
         return
     for empresa in empresas:
         try:
-            contexto.servicios.revisar_pendientes(empresa, contexto.ahora())
+            if empresa.get("retomar_min"):
+                contexto.servicios.revisar_pendientes(empresa, contexto.ahora())
         except Exception:
             log.exception("Error al revisar los chats que nadie siguió")
+        _preguntar_reservas(contexto, empresa)
+
+
+def _preguntar_reservas(contexto, empresa: dict) -> None:
+    """v3.47: por si un reinicio se comió los 5 minutos de quien recibió la página y no reservó."""
+    for numero in list(empresa.get("sin_reservar") or {}):
+        try:
+            contexto.servicios.preguntar_por_la_reserva(empresa["id"], numero, contexto.ahora())
+        except Exception:
+            log.exception("No se pudo preguntar por la reserva a %s", reglas.ocultar_numero(numero))
 
 
 def _una_vuelta(contexto, vigilante) -> None:
@@ -448,6 +459,7 @@ def _una_vuelta(contexto, vigilante) -> None:
                 contexto.servicios.revisar_pendientes(empresa, ahora)
         except Exception:
             log.exception("Error al revisar los chats que nadie siguió")
+        _preguntar_reservas(contexto, empresa)
         try:
             if empresa.get("anthropic_key_cif") and not descansa:  # v3.34: descansando no se gasta en Claude
                 contexto.servicios.clasificar_pendientes(empresa, ahora)
@@ -522,11 +534,11 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             clave = cifrador.descifrar(empresa.get("groq_key_cif", ""))
             return Transcriptor(clave) if clave else None
 
-        def programar(minutos, empresa_id, numero):
+        def programar(minutos, empresa_id, numero, que="retomar_chat"):
             # v3.36: si en este rato nadie siguió la charla, contesta el bot. Si se reinicia antes, lo hace la tarea de fondo
             def seguir():
                 try:
-                    servicios.retomar_chat(empresa_id, numero, app.extensions["bot"].ahora())
+                    getattr(servicios, que)(empresa_id, numero, app.extensions["bot"].ahora())
                 except Exception:
                     log.exception("No se pudo seguir la charla con %s", reglas.ocultar_numero(numero))
             hilo = threading.Timer(minutos * 60 + 1, seguir)
