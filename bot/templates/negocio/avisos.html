@@ -1,0 +1,41 @@
+{% extends "negocio/_base.html" %}
+{% from "_macros.html" import notificaciones %}
+{% block titulo %}Avisos · {{ g.empresa.nombre }}{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script>{% if hace_cosas %}<script src="{{ url_for('static', filename='microfono.js') }}" defer></script><script src="{{ url_for('static', filename='mini.js') }}" defer></script>{% endif %}{% endblock %}
+{% macro lista(por_dia) %}
+{% for dia, suyos in por_dia.items() %}
+<section aria-label="{{ dia | dia_largo }}">
+  <h3 class="fecha-avisos">{{ 'Hoy' if dia == hoy else dia | dia_largo | capitalize }}</h3>
+  <ul class="avisos">{% for a in suyos %}
+    <li><a href="{{ url_for('negocio.aviso', aid=a.id) }}" {% if not a.leido %}class="nuevo"{% endif %}>
+      <strong>{{ a.titulo }}</strong><time datetime="{{ a.fecha }}">{{ a.cuando | hora }}</time>
+      <span>{{ a.texto }}</span></a></li>{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endmacro %}
+{% block contenido %}
+<h1>Avisos</h1>
+{% set esperan = llamar or por_venir or (p and (p.confirmar or p.pagos)) or sin_cerrar or escritos %}
+{% if p %}
+{% set por_acordar = (por_venir | length) + (p.confirmar | length) %}
+{% if llamar and por_acordar %}<p class="saltos"><a href="#t-llamar">Urgente ({{ llamar | length }})</a> <a href="#pendientes">Pendientes ({{ por_acordar }})</a></p>{% endif %}
+{% if hace_cosas and esperan %}<p class="suave">Cuéntale a tu bot en qué quedaron con cada una: lo anota y sale de la lista.</p>{% endif %}
+{% include "negocio/_pendientes.html" %}
+{% endif %}
+{% if sin_leer %}
+<section class="seccion" aria-labelledby="t-leer">
+<h2 id="t-leer">Por leer</h2>
+<p class="suave">Toca uno para ver de quién es y qué quiere. Al abrirlo pasa a «Leídos».</p>
+{{ lista(sin_leer) }}
+<form method="post" action="{{ url_for('negocio.leer_todos') }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
+  <button class="boton texto chico" type="submit">Marcar todos como leídos</button></form>
+</section>
+{% elif not esperan %}
+<p class="suave">{{ 'Nadie está esperando tu respuesta.' if p or leidos else 'Todavía no hay avisos. Aquí queda cada notificación que te llegue.' }}</p>
+{% endif %}
+{% if leidos %}
+<details class="seccion ya-resueltos"><summary>Leídos <span class="contador">{{ cuantos_leidos }}</span></summary>{{ lista(leidos) }}</details>
+{% endif %}
+{{ notificaciones(clave_push, url_for('negocio.notificaciones'), csrf(), 'Los avisos te suenan en este celular y quedan guardados aquí.') }}
+{% endblock %}

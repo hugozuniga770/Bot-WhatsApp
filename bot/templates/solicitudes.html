@@ -20,7 +20,7 @@
       <input id="r-{{ s.id }}" name="respuesta" type="text" maxlength="500" value="{{ s.respuesta }}" autocomplete="off">
       <div class="acciones">
         {% if s.estado == 'nueva' %}<button class="boton" name="estado" value="en_marcha" type="submit">En marcha</button>{% endif %}
-        <button class="boton principal" name="estado" value="lista" type="submit">Lista</button>
+        <button class="boton principal" name="estado" value="lista" type="submit">Resuelto</button>
         <button class="boton texto" name="estado" value="descartada" type="submit">No se hará</button>
       </div>
     </form></li>

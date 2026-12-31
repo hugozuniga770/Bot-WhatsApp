@@ -16,6 +16,9 @@ log = logging.getLogger("bot.audios")
 
 URL = "https://api.groq.com/openai/v1"
 MODELO = "whisper-large-v3-turbo"
+MODELO_FINO = "whisper-large-v3"  # v3.46: se equivoca menos con nombres; para lo que dicta la dueña, que son pocos audios
+SEGUNDOS = 180                    # lo que dura como mucho un dictado
+PISTA = 600                       # Whisper lee hasta 224 tokens de pista
 MAXIMO = 5 * 1024 * 1024   # un audio de voz de WhatsApp de media hora pesa menos que esto
 LARGO = 3000
 _VACIOS = {"", "gracias por ver el video", "subtitulos realizados por la comunidad de amara org"}  # lo que Whisper inventa con un audio en silencio
@@ -27,13 +30,14 @@ class Transcriptor:
         self._sesion, self._timeout = sesion or requests.Session(), timeout
         self._headers = {"Authorization": f"Bearer {clave}"}
 
-    def texto(self, contenido: bytes, mime: str) -> str:
-        """Lo que dice el audio, o «» si no se pudo (sin clave válida, sin cupo gratis, sin voz)."""
+    def texto(self, contenido: bytes, mime: str, modelo: str = MODELO, pista: str = "") -> str:
+        """Lo que dice el audio, o «» si no se pudo (sin clave válida, sin cupo gratis, sin voz).
+        `pista`: nombres que pueden salir, escritos como van; Whisper los copia así, y también sus signos."""
         tipo = (mime or "").split(";")[0].strip().lower()
         try:
             r = self._sesion.post(f"{URL}/audio/transcriptions", headers=self._headers, timeout=self._timeout,
                                   files={"file": (f"audio.{_EXTENSION.get(tipo, 'ogg')}", contenido, tipo or "audio/ogg")},
-                                  data={"model": MODELO, "language": "es", "response_format": "json", "temperature": "0"})
+                                  data={"model": modelo, "language": "es", "response_format": "json", "temperature": "0", **({"prompt": pista[:PISTA]} if pista else {})})
             if not r.ok:
                 log.warning("Groq no pasó el audio a texto: HTTP %s", r.status_code)
                 return ""

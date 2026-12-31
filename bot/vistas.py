@@ -59,5 +59,8 @@ def menu(empresa: dict, endpoint: str) -> dict:
         if endpoint == "preguntar" and "hoy" in todas:
             todas["hoy"] = (todas["hoy"][0], False)
         todas["preguntar"] = ("Mi bot", endpoint == "preguntar")
+    if "semana" in todas and "mes" in todas:  # v3.46: el mes se elige dentro de «Agenda»
+        todas["semana"] = (todas["semana"][0], todas["semana"][1] or todas.pop("mes")[1])
+        todas.pop("mes", None)
     return {"principales": [(e, e, *todas[e]) for e in PRINCIPALES if e in todas],
             "otras": [(e, *v) for e, v in todas.items() if e not in PRINCIPALES]}

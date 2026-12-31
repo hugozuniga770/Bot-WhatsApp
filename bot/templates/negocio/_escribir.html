@@ -1,0 +1,19 @@
+{# v3.46: el cuadro para escribirle o hablarle al bot. Lo usan «Mi bot» y el chiquito de cada persona en «Avisos» #}
+{% from "negocio/_iconos.html" import icono %}
+{% macro cuadro(invita) %}
+  <textarea name="texto" rows="1" required maxlength="{{ largo }}" autocomplete="off" aria-label="{{ invita }}" placeholder="{{ invita }}"></textarea>
+  {% if oye %}
+  <button class="boton redondo" type="button" data-hablar aria-label="Hablarle a tu bot" hidden>{{ icono('microfono') }}</button>
+  <div class="grabando" data-grabando data-voz="{{ url_for('negocio.voz') }}" data-segundos="{{ segundos }}" hidden>
+    <button class="boton redondo" type="button" data-borrar aria-label="Borrar el audio">{{ icono('cerrar') }}</button>
+    <span class="tiempo" role="status"><i aria-hidden="true"></i><span data-tiempo>0:00</span></span>
+    <button class="boton" type="button" data-leer>Leerlo antes</button>
+  </div>
+  {% endif %}
+  <button class="boton principal" type="submit">Enviar</button>
+{% endmacro %}
+{% macro hechos(lista) %}
+<ul class="hechos" aria-label="Lo que quedó guardado">{% for h in lista %}
+  <li>{{ icono('listo') }}<span>{{ h.texto }}{% if h.cita %} <a href="{{ url_for('negocio.cita', cid=h.cita) }}">Ver</a>{% endif %}</span></li>{% endfor %}
+</ul>
+{% endmacro %}

@@ -1,14 +1,17 @@
 {% extends "negocio/_base.html" %}
 {% from "_macros.html" import notificaciones %}
+{% from "negocio/_escribir.html" import cuadro, hechos with context %}
 {% block titulo %}{{ 'Mi bot' if marca else 'Pregúntale a tu agenda' }} · {{ g.empresa.nombre }}{% endblock %}
-{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script><script src="{{ url_for('static', filename='chat.js') }}" defer></script>{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='notificaciones.js') }}" defer></script><script src="{{ url_for('static', filename='microfono.js') }}" defer></script><script src="{{ url_for('static', filename='chat.js') }}" defer></script>{% endblock %}
 {% block contenido %}
 <h1>{{ 'Mi bot' if marca else 'Pregúntale a tu agenda' }}</h1>
+{% if hace_cosas %}<p class="suave">Pregúntame o cuéntame qué hiciste, y yo lo anoto en la agenda.</p>{% endif %}
 <ol class="chat" data-chat aria-live="polite">
   {% for m in chat %}
   {% set dia = m.cuando | dia_local %}
   {% if loop.first or (loop.previtem.cuando | dia_local) != dia %}<li class="fecha">{{ dia | dia_largo | capitalize }}</li>{% endif %}
   <li class="{{ m.de }}"{% if loop.last %} id="ultimo"{% endif %}><p>{{ m.texto | con_telefonos }}</p><time datetime="{{ m.fecha }}">{{ m.cuando | hora }}</time>
+    {% if m.hechos %}{{ hechos(m.hechos) }}{% endif %}
     {% if loop.last and m.personas %}
     <ul class="personas">{% for p in m.personas %}
       <li><strong>{{ p.nombre }}</strong>
@@ -19,13 +22,15 @@
     </ul>{% endif %}
   </li>
   {% else %}
-  <li class="bot"><p>Hola, {{ g.usuario.nombre.split()[0] }}. Pregúntame por tus citas y tus pacientes. Por ejemplo: «¿Qué pacientes tengo para la tarde?».</p></li>
+  <li class="bot"><p>Hola, {{ g.usuario.nombre.split()[0] }}. {% if hace_cosas %}Háblame como si yo fuera tu asistente. Por ejemplo:
+«¿Quién viene mañana?»
+«Llamé a Ana Paz y quedamos el lunes a las seis y media.»
+«Luis no vino. Pásalo al jueves a la misma hora.»{% else %}Pregúntame por tus citas y tus pacientes. Por ejemplo: «¿Qué pacientes tengo para la tarde?».{% endif %}</p></li>
   {% endfor %}
 </ol>
 <form method="post" class="escribir" data-escribir>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
-  <input name="texto" type="text" required maxlength="{{ largo }}" autocomplete="off" aria-label="Escríbele a tu bot" placeholder="Escríbele a tu bot">
-  <button class="boton principal" type="submit">Enviar</button>
+  {{ cuadro('Escribe o háblame' if oye else 'Escríbele a tu bot') }}
 </form>
 
 {{ notificaciones(clave_push, url_for('negocio.notificaciones'), csrf(), 'Pregunta también desde WhatsApp, en el chat contigo misma: la respuesta te llega como notificación a este celular.') }}

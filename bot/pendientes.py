@@ -263,10 +263,12 @@ def whatsapp_de_hoy(citas: list[dict], esperan: list[dict], zona: str, nombre: s
 
 
 # ------------------------------------------------------------------ qué recordar en esta vuelta
-def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | None = None) -> list[tuple[str, str]]:
+def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | None = None, de_quien: dict | None = None) -> list[tuple[str, str]]:
     """[(título, texto)] que tocan ahora. Cada uno sale una sola vez (queda anotado en el almacén).
 
-    En `largos` deja, por título, el texto completo para WhatsApp cuando es distinto al de la notificación."""
+    En `largos` deja, por título, el texto completo para WhatsApp cuando es distinto al de la notificación.
+    En `de_quien`, de qué personas y citas habla cada uno: {«numeros», «citas»}."""
+    de_quien = {} if de_quien is None else de_quien
     cfg = config(empresa)
     hora = avisos._local(ahora, zona).time()
     if not cfg["activo"] or not HORARIO[0] <= hora <= NOCHE[1]:
@@ -280,6 +282,7 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | 
         citas = [c for c in p["citas"] if c["fin"] > ahora]
         if (t := texto_del_dia(citas, esperan, zona)) and almacen.es_nuevo(eid, f"recordar:hoy:{hoy}", ahora):
             salida.append(t)
+            de_quien[t[0]] = {"citas": [c["id"] for c in citas], "numeros": [i["numero"] for i in esperan]}
             if largos is not None and cfg["automatico"]:
                 largos[t[0]] = whatsapp_de_hoy(citas, esperan, zona, avisos.primer_nombre(empresa.get("dueno_nombre") or "") if empresa.get("dueno_nombre") else "")
             for i in esperan:  # ya van en el resumen: no se repiten uno por uno en esta vuelta
@@ -290,12 +293,14 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | 
         tarde = [i for i in esperan if espera <= ahora - i["desde"] <= VIGENCIA_RECORDATORIO and almacen.es_nuevo(eid, clave(i), ahora)]
         if tarde:
             salida.append(texto_sin_escribir(tarde, ahora))
+            de_quien[salida[-1][0]] = {"numeros": [i["numero"] for i in tarde]}
 
     if NOCHE[0] <= hora <= NOCHE[1] and not cfg["automatico"]:  # v3.27: en automático va la lista de la mañana
         desde, hasta = reglas.rango_del_dia(hoy + timedelta(days=1), zona)
         citas = [c for c in almacen.citas(eid, desde, hasta) if c["estado"] in VIVAS]
         if (t := texto_de_manana(citas, zona)) and almacen.es_nuevo(eid, f"recordar:manana:{hoy}", ahora):
             salida.append(t)
+            de_quien[t[0]] = {"citas": [c["id"] for c in citas]}
     return salida
 
 

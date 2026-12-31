@@ -143,7 +143,7 @@ def test_RF90_la_pantalla_muestra_el_pedido_con_su_cita_una_sola_vez(app, almace
     assert destino == "/negocio/hoy"
     html = web.get("/negocio/pendientes").get_data(as_text=True)
     assert html.count("Ana Paz</strong>") == 1 and "a las 18:30" in html and f'href="tel:+{ANA}"' in html
-    assert "Citas por confirmar" in html and "Luis</strong>" in html
+    assert "Pendientes: citas por confirmar" in html and "Luis</strong>" in html
 
 
 def test_RF90_un_pago_por_revisar_no_desaparece_al_dia_siguiente(almacen, activa, ahora):
@@ -342,9 +342,9 @@ def test_RF93_la_duena_pide_y_a_hugo_le_llega(app, almacen, activa, notificador,
     c = suscripcion(5)
     almacen.guardar_suscripcion(1, dueno["id"], c["endpoint"], c, ahora)
     adm.post("/panel/solicitudes/1", data={"csrf": csrf_admin, "estado": "lista", "respuesta": "Ya lo dice"})
-    assert notificador.enviadas[-1] == (c["endpoint"], "Tu solicitud está lista", "Ya lo dice", "/negocio/solicitudes")
+    assert notificador.enviadas[-1] == (c["endpoint"], "Resuelto: lo que pediste ya está", "Ya lo dice", "/negocio/solicitudes")
     html = web.get("/negocio/solicitudes").get_data(as_text=True)
-    assert "Lista</span>" in html and "Ya lo dice" in html
+    assert "Resuelto</span>" in html and "Ya resueltos" in html and "Ya lo dice" in html
 
 
 def test_RF93_cada_negocio_ve_solo_sus_solicitudes(app, almacen, activa, servicios, ahora):

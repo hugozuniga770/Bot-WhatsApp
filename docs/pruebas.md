@@ -243,6 +243,26 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.46: «Mi bot» que hace, voz y avisos (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **957 passed**, 30 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #26) | **Pendiente:** confirmar al subir |
+| Navegador de celular (Pixel 5), con datos inventados, un micrófono simulado y respuestas fijas de Claude y de Groq | Contarle en una persona que ya quedó y que salga de la lista, grabar, «Leerlo antes», enviar, ver lo que quedó hecho, abrir un aviso, Día, Semana y Mes, y los pedidos resueltos. Sin errores en la consola y sin desbordes a lo ancho |
+| Con Claude y Groq de verdad | **Pendiente:** se prueba al publicar |
+| La voz de la dueña en su celular | **Pendiente** |
+
+| Requisito | Tests |
+|---|---|
+| BOT-RF-132 (`test_ordenes.py`) | `test_RF132_encuentra_a_la_persona_aunque_el_dictado_la_escriba_distinto`, `test_RF132_no_confunde_nombres_que_no_se_parecen`, `test_RF132_solo_toca_a_quien_busco_en_ese_mensaje`, `test_RF132_reagenda_la_cita_que_ya_tenia_en_vez_de_crear_otra`, `test_RF132_agenda_a_quien_solo_habia_escrito_y_sale_de_pendientes`, `test_RF132_no_agenda_en_un_dia_u_hora_que_no_va_y_dice_por_que`, `test_RF132_fuera_de_horario_solo_si_ella_insiste`, `test_RF132_el_consultorio_sale_del_horario_o_se_pregunta`, `test_RF132_alguien_nuevo_pide_el_telefono_una_vez`, `test_RF132_vino_no_vino_y_cancelo`, `test_RF132_el_comentario_se_suma_y_no_borra_el_anterior`, `test_RF132_cierra_dias_y_dice_a_quien_ya_tenia_cita`, `test_RF132_sesiones_y_cobro_solo_la_duena`, `test_RF132_tiene_un_tope_de_cambios_por_mensaje`, `test_RF132_en_el_chat_muestra_lo_que_quedo_hecho`, `test_RF132_si_dice_que_lo_hizo_y_no_lo_hizo_se_aclara`, `test_RF132_si_claude_se_corta_despues_de_hacer_algo_lo_dice`, `test_RF132_un_pedido_no_se_confunde_con_la_respuesta_a_lo_que_pregunto_el_bot`, `test_RF132_por_whatsapp_solo_mira`, `test_RF132_apagado_sigue_como_antes_y_se_enciende_solo_en_sentirse_unica`, `test_RF132_solo_ese_chat_usa_sonnet` |
+| BOT-RF-133 (`test_ordenes.py`) | `test_RF133_lo_que_dice_vuelve_escrito_y_no_se_guarda`, `test_RF133_en_silencio_no_inventa_y_explica`, `test_RF133_acepta_un_dictado_largo_de_iphone_y_corta_el_abuso`, `test_RF133_el_boton_sale_solo_con_la_clave` |
+| BOT-RF-134 (`test_bandeja.py`) | `test_RF134_la_notificacion_abre_a_la_persona_con_lo_que_quiere`, `test_RF134_al_abrirlo_queda_leido_y_los_demas_siguen_por_leer`, `test_RF134_el_que_no_es_de_nadie_queda_leido_y_sigue_a_su_pantalla`, `test_RF134_la_asistente_no_ve_los_de_la_duena_ni_los_da_por_leidos`, `test_RF134_los_leidos_se_van_al_mes_y_los_no_leidos_se_quedan`, `test_RF134_sin_la_app_todo_sigue_igual`, `test_RF134_la_lista_de_la_manana_y_vinieron_llevan_a_cada_paciente` |
+| BOT-RF-135 (`test_bandeja.py`) | `test_RF135_una_sola_pantalla_con_lo_urgente_arriba`, `test_RF135_quien_ya_sale_arriba_no_se_repite_en_por_leer` |
+| BOT-RF-136 (`test_ordenes.py`) | `test_RF136_se_le_cuenta_en_que_quedaron_y_sale_de_la_lista`, `test_RF136_si_falta_algo_pregunta_y_sigue_en_la_lista`, `test_RF136_ya_le_llame`, `test_RF136_nadie_toca_a_personas_de_otro_negocio` |
+| BOT-RF-137 (`test_bandeja.py`) | `test_RF137_lo_resuelto_queda_aparte_y_lo_puede_marcar_ella`, `test_RF137_no_marca_pedidos_de_otro_negocio`, `test_RF137_de_noche_no_suena_y_queda_en_los_avisos` |
+| BOT-RF-138 (`test_bandeja.py`) | `test_RF138_dia_semana_y_mes_juntos_con_cuantas_citas_hay`, `test_RF138_sin_marca_el_menu_sigue_igual` |
+
 ## v3.45: la app del negocio (31/12/2026)
 
 | Corrida | Resultado |
@@ -252,7 +272,7 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | Navegador de celular (Pixel 7) y de escritorio, con datos inventados y un lector de huella simulado | Entrar, activar la huella, volver a entrar con ella después de 13 horas, chat, agenda, pendientes, instalar en Android y en iPhone. Sin errores en la consola |
 | Tres empresas inventadas con logo oscuro, con fondo blanco y con fondo oscuro | El logo se ve entero en la entrada, arriba y en el ícono |
 | En vivo (Render) | Publicada el 31/12/2026 a las 02:40; la tabla `huellas` se creó y se encendió solo en Sentirse Única |
-| APK publicado, en un Android simulado (repositorio `app-negocios`) | **Pendiente** |
+| APK publicado, en un Android simulado (repositorio `app-negocios`) | Pasa: se instala, reconoce la firma y abre a pantalla completa, sin la barra de direcciones, primero con el logo y después con la entrada |
 | Tecno y iPhone de verdad: instalar, huella y un aviso real | **Pendiente:** lo prueba Hugo |
 
 | Requisito | Tests (`test_app.py`) |

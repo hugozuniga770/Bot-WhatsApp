@@ -114,7 +114,7 @@ def cambiar_solicitud(sid):
         return redirect(url_for(".solicitudes"))
     nueva = c.almacen.actualizar_solicitud(sid, estado, S.limpiar(request.form.get("respuesta", ""))[:500], c.ahora())
     if nueva["estado"] != actual["estado"] or nueva["respuesta"] != actual["respuesta"]:
-        c.ejecutar(c.servicios.notificar, _empresa_o_404(actual["empresa_id"]), *S.texto_de_estado(nueva), S.ENLACE_NEGOCIO)
+        c.ejecutar(c.servicios.avisar_de_la_solicitud, _empresa_o_404(actual["empresa_id"]), nueva, c.ahora())
     flash(f"Solicitud n.º {sid}: «{S.ESTADOS[estado]}».", "ok")
     return redirect(url_for(".solicitudes"))
 
@@ -187,6 +187,7 @@ def guardar_atencion(eid):
     cambios["incluye"] = f.get("incluye", "").strip()[:precios.LARGO_INCLUYE]
     cambios["descansar"] = f.get("descansar") == "1"
     cambios["preguntas_duena"] = f.get("preguntas_duena") == "1"
+    cambios["ordenes_duena"] = f.get("ordenes_duena") == "1"
     cambios["mapa_siempre"] = f.get("mapa_siempre") == "1"
     cambios["automaticas"] = f.get("automaticas") == "1"
     retoma = f.get("retomar_min", "").strip()

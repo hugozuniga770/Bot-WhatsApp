@@ -1,0 +1,8 @@
+{# v3.46: en la app, día, semana y mes están juntos en «Agenda» #}
+{% macro elegir_vista(actual, dia, con_mes) %}
+<nav class="elegir-vista" aria-label="Ver por">
+  <a href="{{ url_for('negocio.dia', d=dia.isoformat()) }}" {% if actual == 'dia' %}aria-current="page"{% endif %}>Día</a>
+  <a href="{{ url_for('negocio.semana', d=dia.isoformat()) }}" {% if actual == 'semana' %}aria-current="page"{% endif %}>Semana</a>
+  {% if con_mes %}<a href="{{ url_for('negocio.mes', m='%d-%02d' % (dia.year, dia.month)) }}" {% if actual == 'mes' %}aria-current="page"{% endif %}>Mes</a>{% endif %}
+</nav>
+{% endmacro %}

@@ -17,7 +17,7 @@ from . import avisos as V
 from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
-from . import app_android, huella, marca, preguntas, reglas, retomar, tablero
+from . import app_android, audios, bandeja, huella, marca, ordenes, preguntas, reglas, retomar, tablero
 from . import encuesta as Q
 from . import solicitudes as S
 from . import vistas as W
@@ -281,7 +281,7 @@ def _a_la_portada():
 def semana():
     dia = _fecha(request.args.get("d", ""), _hoy())
     dias = reglas.semana_de(dia)
-    return render_template("negocio/agenda.html", vista="semana", dias=A.dias_con_agenda(ctx().almacen, g.empresa, dias, _zona()),
+    return render_template("negocio/agenda.html", vista="semana", con_mes="mes" in W.visibles(g.empresa), dias=A.dias_con_agenda(ctx().almacen, g.empresa, dias, _zona()),
                            hoy=_hoy(), anterior=dias[0] - timedelta(days=7), siguiente=dias[0] + timedelta(days=7))
 
 
@@ -289,7 +289,7 @@ def semana():
 @requiere_usuario
 def dia():
     d = _fecha(request.args.get("d", ""), _hoy())
-    return render_template("negocio/agenda.html", vista="dia", dias=A.dias_con_agenda(ctx().almacen, g.empresa, [d], _zona()),
+    return render_template("negocio/agenda.html", vista="dia", con_mes="mes" in W.visibles(g.empresa), dias=A.dias_con_agenda(ctx().almacen, g.empresa, [d], _zona()),
                            hoy=_hoy(), anterior=d - timedelta(days=1), siguiente=d + timedelta(days=1))
 
 
@@ -324,12 +324,20 @@ def _para_resolver(citas: list[dict], volver: str) -> dict:
                    for t in {x["paciente_telefono"] for x in citas if x.get("paciente_telefono")}}
     return {"comentarios": comentarios, "sedes": A.sedes(g.empresa), "encuesta": P.config(g.empresa)["automatico"], "hoy": _hoy(),
             "ahora": c.ahora(), "vivas": P.VIVAS, "avisa": V.config(g.empresa)["activo"], "volver": volver,
-            "sin_dia": A.sin_dia}
+            "sin_dia": A.sin_dia, **_para_contar()}
 
 
-def _pendientes() -> dict:
+def _para_contar() -> dict:
+    """Lo que usa el cuadro para escribirle o hablarle al bot (plantilla `_escribir.html`)."""
+    hace = ordenes.activas(g.empresa)
+    return {"hace_cosas": hace, "largo": preguntas.LARGO, "segundos": audios.SEGUNDOS, "oye": bool(g.empresa.get("preguntas_duena")) and ctx().servicios.puede_oir(g.empresa)}
+
+
+def _pendientes(nuevo: bool = False) -> dict:
     """Quién espera respuesta, qué falta confirmar o cobrar, y quién quedó solo como «Ya le confirmé»."""
     c = ctx()
+    if nuevo:
+        g.empresa = {**c.almacen.empresa(g.empresa["id"]), "vistas_ocultas": g.empresa.get("vistas_ocultas")}
     p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
     if g.sin_dinero:
         p["pagos"] = []
@@ -350,8 +358,9 @@ def hoy():
     desde, hasta = reglas.rango_del_dia(dia, _zona())
     citas = [x for x in c.almacen.citas(eid, desde, hasta) if reglas.dia_local(x["inicio"], _zona()) == dia and not A.sin_dia(x)]
     x = _pendientes()
+    por_acordar = len(x["por_venir"]) + len(x["escritos"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"])
     return render_template("negocio/hoy.html", dia=dia, citas=citas, anterior=dia - timedelta(days=1), siguiente=dia + timedelta(days=1),
-                           pendientes=len(x["llamar"]) + len(x["por_venir"]) + len(x["escritos"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"]),
+                           urgentes=len(x["llamar"]), pendientes=por_acordar,
                            abiertas=len(c.almacen.solicitudes(eid, None, S.ABIERTAS)), con_solicitudes="solicitudes" in W.visibles(g.empresa),
                            clave_push=c.notificador.clave_publica,
                            **_para_resolver(citas, url_for(".hoy", d=dia.isoformat()) if dia != _hoy() else url_for(".hoy")))
@@ -360,8 +369,15 @@ def hoy():
 @negocio.get("/pendientes")
 @requiere_usuario
 def pendientes():
-    """v3.42: los que esperan una respuesta, vengan o no hoy."""
+    """v3.42: los que esperan una respuesta, vengan o no hoy. v3.46: arriba, lo urgente: quienes pidieron que les llamen."""
     _solo_si_activo()
+    if P.config(g.empresa)["por_app"]:  # v3.46: con la app, todo está en «Avisos» (pedido de Hugo: «pendientes es lo mismo»)
+        return redirect(url_for(".avisos"))
+    return render_template("negocio/pendientes.html", **_los_que_esperan(url_for(".pendientes")))
+
+
+def _los_que_esperan(volver: str) -> dict:
+    """Lo que muestra la plantilla `_pendientes.html`."""
     c, x = ctx(), _pendientes()
     en_curso: dict = {}  # la cita que ya tiene cada persona de la lista: «Ya la agendé» la mueve
     for cita in c.almacen.citas(g.empresa["id"], c.ahora() - timedelta(days=1), c.ahora() + timedelta(days=60)):
@@ -369,7 +385,7 @@ def pendientes():
     for i in x["llamar"] + x["por_venir"] + x["escritos"]:
         i["sede"] = A.leer_pedido_guardado(i["pedido"], A.sedes(g.empresa))["sede"]
         i["en_curso"] = i["cita"] or A.cita_en_curso(en_curso.get(i["numero"], []), c.ahora())
-    return render_template("negocio/pendientes.html", **x, **_para_resolver(x["p"]["confirmar"], url_for(".pendientes")))
+    return {**x, **_para_resolver(x["p"]["confirmar"], volver)}
 
 
 @negocio.post("/hoy/<accion>")
@@ -389,7 +405,8 @@ def resolver(accion):
     if not cita and accion in ("agendar", "vino") and (paciente := c.almacen.paciente_por_telefono(eid, tarjeta["numero"])):
         cita = A.cita_en_curso(c.almacen.citas_de_paciente(eid, paciente["id"]), ahora)
     destino = form.get("volver") or ""
-    volver = redirect(destino if destino.split("?")[0] in (url_for(".hoy"), url_for(".pendientes")) else url_for(".hoy"))
+    de_un_aviso = destino.startswith(url_for(".avisos") + "/") and destino.rsplit("/", 1)[1].isdecimal()
+    volver = redirect(destino if de_un_aviso or destino.split("?")[0] in (url_for(".hoy"), url_for(".pendientes"), url_for(".avisos")) else url_for(".hoy"))
     if accion == "comentario":
         if not tarjeta and not numero:
             abort(404)
@@ -397,6 +414,12 @@ def resolver(accion):
         texto = S.limpiar(form.get("comentario", ""))[:2000]
         c.almacen.actualizar_contacto(eid, tarjeta["id"], {"notas": texto})
         flash(f"Comentario de {nombre} {'guardado' if texto else 'borrado'}.", "ok")
+    elif accion == "llamada":  # v3.46
+        if not tarjeta:
+            abort(404)
+        A.anotar_comentario(c.almacen, eid, tarjeta, "le llamé", ahora, _zona())
+        A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
+        flash(f"Anotado: ya le llamaste a {nombre}. Si quedaron en algo, cuéntaselo a tu bot.", "ok")
     elif accion == "quitar":
         A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
         flash(f"{nombre} ya no sale en la lista.", "ok")
@@ -436,8 +459,11 @@ def preguntar():
         abort(404)
     c, duena = ctx(), g.usuario["rol"] == "dueno"
     if request.method == "POST":
-        if texto := request.form.get("texto", "").strip():
-            c.servicios.conversar(g.empresa, texto, c.ahora(), duena)
+        texto = request.form.get("texto", "").strip()
+        if texto and ordenes.activas(g.empresa) and (request.form.get("contacto") or request.form.get("cita")):
+            return _contar_de_alguien(texto[:preguntas.LARGO], duena)
+        if texto:
+            c.servicios.conversar(g.empresa, texto, c.ahora(), duena, g.usuario["nombre"])
         else:
             flash("Escribe tu pregunta.", "error")
         return redirect(url_for(".preguntar") + "#ultimo")
@@ -448,7 +474,141 @@ def preguntar():
     chat = [{**m, "cuando": datetime.fromisoformat(m["fecha"]), "personas": m.get("personas") or []} for m in chat]
     if chat:  # los botones de escribir, solo en lo último: los de antes ya se usaron
         chat[-1]["personas"] = [{**p, "cita": c.almacen.cita(g.empresa["id"], p["cita"]) if p["cita"] else None} for p in chat[-1]["personas"]]
-    return render_template("negocio/preguntar.html", chat=chat, largo=preguntas.LARGO, clave_push=c.notificador.clave_publica)
+    return render_template("negocio/preguntar.html", chat=chat, clave_push=c.notificador.clave_publica, **_para_contar())
+
+
+def _contar_de_alguien(texto: str, duena: bool):
+    """v3.46: «Mi bot» chiquito de cada persona en «Avisos». Con JavaScript contesta ahí mismo; sin él, abre el chat."""
+    c, eid, form = ctx(), g.empresa["id"], request.form
+    cita = _cita_o_404(int(form["cita"])) if form.get("cita", "").isdigit() else None
+    if not cita and not form.get("contacto", "").isdigit():
+        abort(404)
+    numero = (cita or {}).get("paciente_telefono") or ""
+    tarjeta = _contacto_o_404(int(form["contacto"])) if not cita else c.almacen.contacto_por_numero(eid, numero) if numero else None
+    turno = c.servicios.preguntar(g.empresa, texto, c.ahora(), duena, g.usuario["nombre"], en_la_app=True, de=(tarjeta, cita))
+    if not request.headers.get("X-Mini"):
+        return redirect(url_for(".preguntar") + "#ultimo")
+    if not turno:
+        return jsonify(respuesta="No te entendí. Dime en qué quedaron: el día, la hora y el consultorio, o si ya no va a venir.", hechos="", pendiente=True)
+    x, quien = _pendientes(nuevo=True), numero or (tarjeta or {}).get("numero")
+    esperan = {i["numero"] for lista in ("llamar", "por_venir", "escritos", "sin_cerrar") for i in x[lista]} | {i.get("paciente_telefono") for i in x["p"]["confirmar"]}
+    sigue = quien in esperan if quien else bool(cita) and cita["id"] in {i["id"] for i in x["p"]["confirmar"]}
+    return jsonify(respuesta=turno["respuesta"], pendiente=sigue,
+                   hechos=render_template("negocio/_hechos.html", hechos_de=turno["hechos"]) if turno["hechos"] else "")
+
+
+def _con_audio(vista):
+    """El resto del panel acepta 2 MB; un dictado de iPhone puede pesar más."""
+    @wraps(vista)
+    def envoltura(*args, **kwargs):
+        request.max_content_length = audios.MAXIMO + 64 * 1024
+        return vista(*args, **kwargs)
+    return envoltura
+
+
+@negocio.post("/preguntar/voz")
+@_con_audio
+@requiere_usuario
+def voz():
+    """v3.46: el micrófono de «Mi bot». Devuelve lo que dijo, escrito; ella lo manda como cualquier mensaje. El audio no se guarda."""
+    if not g.empresa.get("preguntas_duena"):
+        abort(404)
+    c, audio = ctx(), request.files.get("audio")
+    if not audio or not (audio.mimetype or "").startswith(("audio/", "video/")):  # algunos celulares dicen «video/webm» aunque sea solo voz
+        return jsonify(error="No llegó el audio. Vuelve a intentarlo."), 400
+    dicho = c.servicios.dictado(g.empresa, audio.read(audios.MAXIMO), audio.mimetype.replace("video/", "audio/"), c.ahora())
+    if dicho is None:
+        return jsonify(error="Hablaste mucho en esta hora. Espera un rato o escríbelo."), 429
+    if not dicho:
+        return jsonify(error="No te escuché bien. Acércate el celular y dímelo otra vez."), 422
+    return jsonify(texto=dicho)
+
+
+# ------------------------------------------------------------------ los avisos, dentro de la app (v3.46)
+def _solo_con_app() -> bool:
+    """Si esta persona es la dueña. 404 si el negocio no usa la app."""
+    if not P.config(g.empresa)["por_app"]:
+        abort(404)
+    return g.usuario["rol"] == "dueno"
+
+
+@negocio.get("/avisos")
+@requiere_usuario
+def avisos():
+    """Lo que la espera, en una sola pantalla: a quién llamar (urgente), qué falta acordar, los avisos que no abrió y los leídos aparte."""
+    duena, c = _solo_con_app(), ctx()
+    x = _los_que_esperan(url_for(".avisos")) if P.config(g.empresa)["activo"] else {}
+    a_la_vista = {i["numero"] for lista in ("llamar", "por_venir", "escritos", "sin_cerrar") for i in x.get(lista, [])} \
+        | {i.get("paciente_telefono") for i in (x["p"]["confirmar"] if x else [])}
+    todos = bandeja.de(g.empresa, duena)
+    # quien ya sale arriba con todo su detalle no se repite en «Por leer»
+    repetidos = [a["id"] for a in todos if g.usuario["id"] not in a["vistos"] and a["numeros"] and not a["citas"] and set(a["numeros"]) <= a_la_vista]
+    if repetidos:
+        c.servicios.leer_avisos(g.empresa, g.usuario["id"], repetidos, c.ahora())
+        g.empresa = {**g.empresa, "bandeja": c.almacen.empresa(g.empresa["id"])["bandeja"]}
+        todos = bandeja.de(g.empresa, duena)
+    lista = [{**a, "cuando": datetime.fromisoformat(a["fecha"]), "leido": g.usuario["id"] in a["vistos"]} for a in todos]
+
+    def por_dia(suyos: list[dict]) -> dict:
+        dias: dict = {}
+        for a in suyos:
+            dias.setdefault(reglas.dia_local(a["cuando"], _zona()), []).append(a)
+        return dias
+    leidos = [a for a in lista if a["leido"]]
+    return render_template("negocio/avisos.html", **{"hoy": _hoy(), "hace_cosas": False, **x}, sin_leer=por_dia([a for a in lista if not a["leido"]]), leidos=por_dia(leidos),
+                           cuantos_leidos=len(leidos), clave_push=c.notificador.clave_publica)
+
+
+@negocio.post("/avisos/leidos")
+@requiere_usuario
+def leer_todos():
+    duena, c = _solo_con_app(), ctx()
+    c.servicios.leer_avisos(g.empresa, g.usuario["id"], [a["id"] for a in bandeja.de(g.empresa, duena)], c.ahora())
+    flash("Todos los avisos quedaron leídos.", "ok")
+    return redirect(url_for(".avisos"))
+
+
+@negocio.route("/avisos/<int:aid>", methods=["GET", "POST"])
+@requiere_usuario
+def aviso(aid):
+    """De quién habla el aviso: qué quiere, lo último que escribió, y los botones para llamar, escribirle o resolverlo.
+    Abrirlo lo deja leído; el POST lo devuelve a los pendientes."""
+    duena, c, eid = _solo_con_app(), ctx(), g.empresa["id"]
+    a = next((a for a in bandeja.de(g.empresa, duena) if a["id"] == aid), None)
+    if not a:  # ya pasó un mes, o es de la dueña
+        flash("Ese aviso ya no está.", "error")
+        return redirect(url_for(".avisos"))
+    leido = request.method == "GET"
+    if (g.usuario["id"] in a["vistos"]) != leido:
+        c.servicios.leer_avisos(g.empresa, g.usuario["id"], [aid], c.ahora(), leido)
+        g.empresa = {**g.empresa, "bandeja": c.almacen.empresa(eid)["bandeja"]}
+    if not leido:
+        flash("Quedó otra vez en los avisos por leer.", "ok")
+        return redirect(url_for(".avisos"))
+    citas = [x for x in (c.almacen.cita(eid, i) for i in a["citas"]) if x]
+    con_cita = {x["paciente_telefono"] for x in citas if x.get("paciente_telefono")}
+    tarjetas = [t for t in (c.almacen.contacto_por_numero(eid, n) for n in a["numeros"] if n not in con_cita) if t]
+    gente = [_de_quien_es(x.get("paciente_telefono") or "", cita=x) for x in citas] + [_de_quien_es(t["numero"], t) for t in tarjetas]
+    if not gente:
+        return redirect(a["enlace"] if a["enlace"].startswith("/negocio") else url_for(".hoy"))
+    return render_template("negocio/aviso.html", a=a, cuando=datetime.fromisoformat(a["fecha"]), gente=gente, mi_bot=a["enlace"] == preguntas.ENLACE,
+                           **_para_resolver([], url_for(".aviso", aid=aid)))
+
+
+def _de_quien_es(numero: str, tarjeta: dict | None = None, cita: dict | None = None) -> dict:
+    """Todo lo que ayuda a contestarle a una persona, en una sola tarjeta."""
+    c, eid = ctx(), g.empresa["id"]
+    tarjeta = tarjeta or (c.almacen.contacto_por_numero(eid, numero) if numero else None)
+    paciente = c.almacen.paciente_por_telefono(eid, numero) if numero else None
+    if not cita and paciente:
+        cita = A.cita_en_curso(c.almacen.citas_de_paciente(eid, paciente["id"]), c.ahora())
+    t = tarjeta or {}
+    dichos = [m["content"] for m in c.almacen.historial(eid, numero)[-8:] if m["role"] == "user"] if numero else []
+    return {"numero": numero, "es_telefono": bool(numero) and reglas.canal_de(numero) == "whatsapp", "cita": cita, "tarjeta": tarjeta, "paciente": paciente,
+            "nombre": cita["paciente_nombre"] if cita else K.nombre_de(t) or telefono(numero), "comentario": t.get("notas") or "",
+            "quiere": t.get("resumen") or t.get("interes") or "", "pedido": t.get("pedido") or "", "motivo": t.get("llamar_por") or "",
+            "espera": bool(t.get("llamar") or t.get("pedido")), "dichos": [reglas.recortar(" ".join(d.split()), 280) for d in dichos[-3:]], "ultimo": t.get("ultimo_contacto"),
+            "sede": A.leer_pedido_guardado(t.get("pedido") or "", A.sedes(g.empresa))["sede"]}
 
 
 @negocio.route("/solicitudes", methods=["GET", "POST"])
@@ -464,10 +624,27 @@ def solicitudes():
             error = "Escribe qué necesitas."
         else:
             s = c.servicios.crear_solicitud(g.empresa, g.usuario["nombre"], texto, request.form.get("urgente") == "1", "panel", c.ahora())
-            flash(f"Enviada: es tu solicitud n.º {s['id']}. Aquí ves cuándo está lista.", "ok")
+            flash(f"Enviada: es tu solicitud n.º {s['id']}. Aquí ves cuándo está resuelta.", "ok")
             return redirect(url_for(".solicitudes"))
-    return render_template("negocio/solicitudes.html", solicitudes=c.almacen.solicitudes(g.empresa["id"], 50), estados=S.ESTADOS,
+    todas = c.almacen.solicitudes(g.empresa["id"], 50)
+    return render_template("negocio/solicitudes.html", abiertas=[s for s in todas if s["estado"] in S.ABIERTAS],
+                           cerradas=[s for s in todas if s["estado"] not in S.ABIERTAS], estados=S.ESTADOS, hace_cosas=ordenes.activas(g.empresa),
                            error=error, texto=texto, maximo=S.LARGO_MAXIMO)
+
+
+@negocio.post("/solicitudes/<int:sid>/resuelta")
+@requiere_usuario
+def solicitud_resuelta(sid):
+    """v3.46: ella ya vio que está hecho. No se borra: pasa a «Ya resueltos»."""
+    _solo_si_activo()
+    c, s = ctx(), ctx().almacen.solicitud(sid)
+    if not s or s["empresa_id"] != g.empresa["id"]:
+        abort(404)
+    if s["estado"] in S.ABIERTAS:
+        c.almacen.actualizar_solicitud(sid, "lista", s["respuesta"], c.ahora())
+        c.almacen.registrar_evento(g.empresa["id"], "solicitud", f"{g.usuario['nombre']} marcó como resuelto el pedido n.º {sid}.", c.ahora())
+        flash(f"El pedido n.º {sid} quedó en «Ya resueltos».", "ok")
+    return redirect(url_for(".solicitudes"))
 
 
 @negocio.post("/notificaciones")
@@ -853,6 +1030,14 @@ def colores():
         return {}
     menu = W.menu(g.empresa, (request.endpoint or "").removeprefix("negocio.")) if g.get("empresa") else None
     return {"marca": m, "tonos": marca.tonos(m), "fuentes_de": marca.FUENTES, "menu": menu, "app_android": app_android.de(m["slug"])}
+
+
+@negocio.app_context_processor
+def campana():
+    """v3.46: cuántos avisos no leyó. None: el negocio no usa la app."""
+    if not g.get("empresa") or not g.get("usuario") or not request.path.startswith("/negocio") or not P.config(g.empresa)["por_app"]:
+        return {"avisos_nuevos": None}
+    return {"avisos_nuevos": bandeja.sin_leer(g.empresa, g.usuario)}
 
 
 @negocio.app_context_processor

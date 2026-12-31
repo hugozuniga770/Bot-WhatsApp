@@ -6,7 +6,7 @@ nunca cambia nada sola: siempre pasa por quien administra.
 """
 import re
 
-ESTADOS = {"nueva": "Nueva", "en_marcha": "En marcha", "lista": "Lista", "descartada": "No se hará"}
+ESTADOS = {"nueva": "Nueva", "en_marcha": "En marcha", "lista": "Resuelto", "descartada": "No se hará"}
 ABIERTAS = ("nueva", "en_marcha")
 LARGO_MAXIMO = 2000
 LARGO_AVISO = 300
@@ -41,7 +41,7 @@ def texto_para_claude(solicitud: dict, empresa: dict, fecha: str) -> str:
 
 def texto_de_estado(solicitud: dict) -> tuple[str, str]:
     """El aviso a la dueña cuando cambia el estado."""
-    titulos = {"en_marcha": "Ya estamos con tu solicitud", "lista": "Tu solicitud está lista", "descartada": "Respuesta a tu solicitud",
+    titulos = {"en_marcha": "Ya estamos con tu solicitud", "lista": "Resuelto: lo que pediste ya está", "descartada": "Respuesta a tu solicitud",
                "nueva": "Tu solicitud está anotada"}
     pedido = " ".join(solicitud["texto"].split())
     return titulos[solicitud["estado"]], solicitud["respuesta"] or (pedido if len(pedido) <= 120 else pedido[:119].rstrip() + "…")

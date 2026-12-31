@@ -13,7 +13,12 @@
     <a class="boton" href="{{ url_for('negocio.hoy', d=siguiente.isoformat()) }}" aria-label="Día siguiente">›</a>
   </div></div>
 <div class="acciones">
-  <a class="boton{% if pendientes %} principal{% endif %}" href="{{ url_for('negocio.pendientes') }}">Pendientes{% if pendientes %} <span class="contador" aria-label="{{ pendientes }} por resolver">{{ pendientes }}</span>{% endif %}</a>
+  {% if avisos_nuevos is not none %}
+  <a class="boton{% if urgentes or pendientes %} principal{% endif %}" href="{{ url_for('negocio.avisos') }}">{% if urgentes %}Urgente{{ ' y pendientes' if pendientes }}{% else %}Pendientes{% endif %}{% if urgentes or pendientes %} <span class="contador" aria-label="{{ urgentes + pendientes }} por resolver">{{ urgentes + pendientes }}</span>{% endif %}</a>
+  {% else %}
+  {% if urgentes %}<a class="boton principal" href="{{ url_for('negocio.pendientes') }}#t-llamar">Urgente <span class="contador" aria-label="{{ urgentes }} por llamar">{{ urgentes }}</span></a>{% endif %}
+  <a class="boton{% if pendientes and not urgentes %} principal{% endif %}" href="{{ url_for('negocio.pendientes') }}{% if urgentes %}#pendientes{% endif %}">Pendientes{% if pendientes %} <span class="contador" aria-label="{{ pendientes }} por resolver">{{ pendientes }}</span>{% endif %}</a>
+  {% endif %}
   {% if con_solicitudes %}<a class="boton" href="{{ url_for('negocio.solicitudes') }}">Pedir un cambio{% if abiertas %} <span class="contador" aria-label="{{ abiertas }} sin terminar">{{ abiertas }}</span>{% endif %}</a>{% endif %}</div>
 
 <section class="seccion" aria-labelledby="t-citas">
