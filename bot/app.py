@@ -379,11 +379,21 @@ def _tareas_de_fondo(contexto, cada_minutos: int | None = None, vigilante=None):
 
     cada = (cada_minutos or vigilancia.minutos_tareas()) * 60
     vigilante = vigilante or vigilancia.VigilanteNeon()
+    render = vigilancia.VigilanteRender()
     time.sleep(AL_ARRANCAR)
+    _revisar_render(contexto, render)  # aquí también: de madrugada se duerme antes de la primera vuelta
     _retomar_chats(contexto)
     while True:
         time.sleep(cada)
         _una_vuelta(contexto, vigilante)
+        _revisar_render(contexto, render)
+
+
+def _revisar_render(contexto, vigilante) -> None:
+    try:
+        vigilante.revisar(contexto, contexto.ahora())
+    except Exception:
+        log.exception("Error al contar las horas de Render")
 
 
 def _retomar_chats(contexto) -> None:
