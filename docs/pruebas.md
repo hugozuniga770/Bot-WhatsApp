@@ -243,6 +243,19 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.47: agendar por el chat (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **927 passed**, 30 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #27, commit `58fa80c`) | **957 passed**, 0 saltadas |
+| Conversación real con Claude y WhatsApp | **Pendiente:** los tests usan respuestas escritas de antemano, así que no muestran cómo suena Claude al preguntar |
+| En vivo (Render) | **Pendiente** |
+
+| Requisito | Tests (`test_reserva_chat.py`) |
+|---|---|
+| BOT-RF-140 | `test_RF140_agenda_en_el_chat_y_manda_un_solo_resumen`, `test_RF140_en_los_demas_queda_por_confirmar_aunque_lo_nombren_distinto`, `test_RF140_no_anota_sin_el_si_ni_una_hora_que_no_existe`, `test_RF140_el_apellido_y_el_correo_no_se_exigen`, `test_RF140_si_ya_tiene_cita_la_cambia_y_no_la_duplica`, `test_RF140_ofrece_la_pagina_una_sola_vez`, `test_RF140_a_los_5_minutos_pregunta_una_vez`, `test_RF140_no_pregunta_si_ya_reservo_o_lo_atiende_ella`, `test_RF140_no_pregunta_si_el_chat_esta_callado`, `test_RF140_si_sigue_la_charla_no_pregunta_dos_veces`, `test_RF140_la_tarea_de_fondo_pregunta_si_hubo_un_reinicio`, `test_RF140_a_quien_pregunta_tratamientos_le_va_la_pagina_sin_reservar`, `test_RF140_apagado_sigue_como_antes`, `test_RF140_se_enciende_en_sentirse_unica` |
+
 ## v3.6: ventas y velocidad (28/11/2026)
 
 | Entorno | Resultado |
