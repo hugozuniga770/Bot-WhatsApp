@@ -248,6 +248,8 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | Corrida | Resultado |
 |---|---|
 | Entorno de armado, sin base (memoria) | **1.014 passed**, 31 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #29) | **1.045 passed**, 0 saltadas |
+| En vivo (Render) | Publicada el 31/12/2026 a las 03:59, sin errores al encender |
 
 | Requisito | Pruebas |
 |---|---|
@@ -264,6 +266,10 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | Migración | El esquema nuevo sobre una base con el de la v3.47, dos veces seguidas: la huella que ya estaba sigue igual y entra una del administrador |
 | En pantalla de iPhone, con un lector de huella simulado | Activar la huella, salir y volver a entrar sin contraseña; las 12 pantallas sin desbordes ni errores en la consola |
 | APK | Firmado con su propia llave (v1, v2 y v3); la firma es la que publica el bot en `assetlinks.json` |
+| GitHub Actions, con PostgreSQL (PR #28) | **1.028 passed**, 0 saltadas |
+| En vivo (Render) | Publicada el 31/12/2026 a las 03:52, sin errores al encender |
+| APK publicado, en un Android simulado (repositorio `app-negocios`) | Pasa: se instala desde `/app/panel.apk`, reconoce la firma y abre a pantalla completa, sin la barra de direcciones. La de Sentirse Única sigue pasando |
+| En un iPhone de verdad, con Face ID | **Pendiente:** lo prueba Hugo |
 
 | Requisito | Pruebas |
 |---|---|
