@@ -31,6 +31,13 @@ APP = "v3.45"  # después: la app con sus colores, y hablarle a la dueña por ah
 ORDENES = "v3.46"  # después: «Mi bot» hace lo que la dueña le cuenta
 COLORES = {"activa": True, "fondo": "#3a2a22", "acento": "#e9822a", "letras": "elegante", "logo": "sentirse-unica"}  # los de sentirse-unica.com
 CHAT = "v3.47"  # después: agendar por el chat a quien no se registra en la página (Hugo, 31/12/2026)
+VECINO = "v3.49"  # después: avisar que el 13 C no es Sentirse Única (Hugo, 31/12/2026)
+AVISO_13C = ("⚠️ No te confundas: Sentirse Única está solo en el 13 B. En el 13 C hay otro consultorio que no es nuestro ni tiene relación "
+             "con la Dra. Giovanna Daza. Si te quieren atender ahí, no es con nosotras: escríbenos por este chat.")
+INSTRUCCION_13C = ("Top Center (Av. Beni): Sentirse Única está solo en el piso 13, consultorio 13 B. En el 13 C hay otro consultorio que no es de Sentirse Única "
+                   "ni tiene relación con la doctora. El mensaje de la ubicación ya lo avisa; si das esa dirección tú, avísalo también. Si preguntan por el 13 C "
+                   "o dicen que los atendieron ahí, acláralo con amabilidad y ofréceles su cita en el 13 B. No opines de ese lugar: ni de su calidad, ni de sus "
+                   "permisos, ni de quienes trabajan ahí.")
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
@@ -196,7 +203,32 @@ def encender(almacen, ahora: datetime) -> list[int]:
         almacen.registrar_evento(e["id"], "aviso", "El bot ya agenda por el chat, y a los 5 minutos le pregunta a quien no reservó en la página, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", CHAT, e["id"])
         hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or VECINO in (e.get("encendidos") or []):
+            continue
+        extra = (e.get("instrucciones_extra") or "").strip()
+        info = con_el_aviso(e.get("sedes_info") or "", "top center", AVISO_13C)
+        puesto = any(s["aviso"] for s in avisos.leer_sedes(info))
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), VECINO], "sedes_info": info,
+                                             "instrucciones_extra": f"{extra}\n\n{INSTRUCCION_13C}".strip()}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya avisa que el 13 C de Top Center no es Sentirse Única, a pedido del administrador."
+                                 + ("" if puesto else " Falta ponerlo en la sede: no se encontró Top Center en «Cómo llegar»."), ahora)
+        log.info("Encendido %s en la empresa %s: aviso_en_la_sede=%s", VECINO, e["id"], puesto)
+        hechos.append(e["id"])
     return sorted(set(hechos))
+
+
+def con_el_aviso(sedes_info: str, clave: str, aviso: str) -> str:
+    """Pone el aviso (la sexta parte de la línea) en la sede que tiene ese nombre, si no tenía uno. Lo demás queda igual."""
+    lineas = []
+    for linea in sedes_info.splitlines():
+        partes = [p.strip() for p in linea.split("|")]
+        if not linea.lstrip().startswith("#") and clave in " ".join(partes[:2]).casefold():
+            partes += [""] * (6 - len(partes))
+            partes[5] = partes[5] or aviso
+            linea = " | ".join(partes)
+        lineas.append(linea)
+    return "\n".join(lineas)
 
 
 def con_los_dias(turnos: list[dict]) -> list[dict]:

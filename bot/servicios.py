@@ -1455,6 +1455,8 @@ class Servicios:
         texto = reserva_web.texto(empresa, r, ahora, self._zona, bool(qr))
         sede = avisos.sede_de(empresa, cita["sede"])
         mapa = sede["mapa"] if sede and sede["mapa"].startswith("https://") else ""
+        if sede and sede["aviso"]:
+            texto = f"{texto}\n\n{sede['aviso']}"  # v3.49
         envio = whatsapp.enviar_enlace(numero, texto, "Abrir en Maps", mapa) if mapa and hasattr(whatsapp, "enviar_enlace") else None
         a_la_vista = f"{texto}\n\n📍 {mapa}" if mapa else texto
         envio = envio or whatsapp.enviar_texto(numero, a_la_vista)

@@ -243,6 +243,17 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.49: el aviso de una sede (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.022 passed**, 31 saltadas (las de PostgreSQL) |
+| En vivo (Render) | **Pendiente:** publicar y mirar en el registro que diga `aviso_en_la_sede=True` |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-143 (`test_aviso_sede.py`) | `test_RF143_se_pone_una_vez_solo_en_top_center_y_sin_tocar_lo_demas`, `test_RF143_los_demas_negocios_no_cambian`, `test_RF143_va_con_la_ubicacion_de_top_center_y_no_con_la_de_otra`, `test_RF143_va_en_la_confirmacion_y_los_recordatorios`, `test_RF143_va_en_el_resumen_de_la_reserva`, `test_RF143_no_opina_del_otro_consultorio` |
+
 ## v3.48.1: seis detalles corregidos (31/12/2026)
 
 | Corrida | Resultado |
