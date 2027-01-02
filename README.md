@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.50
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.50.1
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 02/01/2027 (mañana): con la **v3.50.1**, desde el panel se le puede escribir a quien quedó sin respuesta aunque ya pasaron las 24 horas, con una plantilla que aprueba Meta (BOT-RF-145, C-98). 1.043 pruebas (31 más corren con PostgreSQL en GitHub).
 - Estado al 02/01/2027: con la **v3.50**, sábado y domingo se atiende solo a pedido y con la reserva pagada, e INCOR y CIES no aceptan a nadie fuera de lunes, miércoles y viernes: ni el bot, ni la página, ni el panel, ni «Mi bot» (BOT-RF-144, C-97, D-78 y D-79). 1.041 pruebas (31 más corren con PostgreSQL en GitHub).
 - Antes, con la **v3.49.2**, al volver del descanso el bot también contesta a quien recibió un aviso después de su último mensaje; antes le llegaba solo una disculpa (BOT-RF-116, C-96). 1.024 pruebas (31 más corren con PostgreSQL en GitHub).
 - Estado al 31/12/2026 (tarde): con la **v3.49**, cada sede puede llevar un aviso que va siempre con su ubicación, el resumen de la reserva, la confirmación y los recordatorios. En Sentirse Única dice que el 13 C de Top Center no es de ellas (BOT-RF-143, C-94, D-77). Publicada a las 16:22 con el texto que aprobó Hugo. La **v3.49.1** cambia el enlace de Top Center por el de su ficha de Google Maps (C-95).
@@ -183,6 +184,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-142 | **El administrador entra con Face ID o huella**, después de la primera vez con la contraseña. Se vuelve a pedir tras 12 horas sin uso. La de un negocio no abre este panel, ni al revés. «Quitarla de todos» borra las huellas y cierra la sesión en los otros aparatos donde se activó |
 | BOT-RF-143 | **Aviso de una sede**, opcional: la sexta parte de su línea en «Cómo llegar» del panel. Va siempre que se manda esa sede: la ubicación, el resumen de la reserva, la confirmación, el recordatorio del día y el de una hora antes. En Sentirse Única avisa que el 13 C de Top Center es otro consultorio; el bot también lo aclara si le preguntan, sin opinar de ese lugar |
 | BOT-RF-144 | **Días a pedido y cada consultorio en sus días**, por negocio (`agenda.a_pedido`): en los días a pedido el bot y la página no ofrecen horas; si la persona lo pide, el bot anota su pedido como «Por confirmar», le manda el QR y guarda su comprobante en esa cita, y la dueña confirma. Además, no se puede anotar ni mover una cita a un consultorio en un día que no atiende, desde ningún lado. Si la persona no dijo el día, el bot pone uno de ese consultorio. En Sentirse Única: sábado y domingo en Top Center; INCOR y CIES, lunes, miércoles y viernes |
+| BOT-RF-145 | **Escribir después de las 24 horas**: en «Escribir a un cliente» del panel, una casilla manda la plantilla `consulta_pendiente` («tu mensaje quedó sin respuesta») en vez del mensaje libre. Solo funciona si Meta ya la aprobó, cuesta unos USD 0,011 y queda en la conversación para que el bot siga cuando contesten |
 
 ## 2. Cómo funciona
 

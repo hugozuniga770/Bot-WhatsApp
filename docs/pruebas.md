@@ -243,6 +243,16 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.50.1: escribir después de las 24 horas (02/01/2027)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.043 passed**, 31 saltadas (las de PostgreSQL) |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-145 (`test_panel.py`) | `test_RF145_despues_de_24_horas_va_la_plantilla_y_no_el_texto`, `test_RF145_se_puede_crear_esa_sola_plantilla` |
+
 ## v3.50: fin de semana a pedido y cada consultorio en sus días (02/01/2027)
 
 | Corrida | Resultado |
@@ -261,6 +271,7 @@ Cambiaron dos pruebas de BOT-RF-123, porque Top Center ya no tiene sábado y el 
 | Corrida | Resultado |
 |---|---|
 | Entorno de armado, sin base (memoria) | **1.024 passed**, 31 saltadas (las de PostgreSQL) |
+| En vivo (Render) | Publicada el 02/01/2027 a las 05:47, sin errores al encender |
 | Chat de prueba del panel, v3.49.1 en vivo | «Cuál es su ubicación y horarios?», «Dónde queda Top Center?» y «Quiero ir a Top Center, cuánto cuesta la consulta?»: en las 3 salió el aviso del 13 C y el enlace de la ficha nueva |
 
 | Requisito | Pruebas |
