@@ -81,22 +81,9 @@ def activa(empresa: dict) -> bool:
     return bool(empresa.get("agendar_chat") and (empresa.get("agenda") or {}).get("turnos"))
 
 
-def _sede(empresa: dict, nombre: str) -> str:
-    """El consultorio como está en la agenda, aunque lo nombren de otra manera («Clínica INCOR» es «INCOR»). «» si no se reconoce."""
-    plano = reglas._plano(nombre or "")
-    if not plano:
-        return ""
-    ficha = avisos.sede_de(empresa, nombre)
-    for s in agenda.sedes(empresa):
-        suyo = reglas._plano(s)
-        if suyo in plano or plano in suyo or ficha and avisos.sede_de(empresa, s) == ficha:
-            return s
-    return ""
-
-
 def horas(libres: list[dict], empresa: dict, entrada: dict) -> dict:
     """Lo que ve Claude: hasta MAX_DIAS días con sus horas."""
-    sede, desde = _sede(empresa, str(entrada.get("sede") or "")), str(entrada.get("desde") or "")
+    sede, desde = agenda.sede_conocida(empresa, str(entrada.get("sede") or "")), str(entrada.get("desde") or "")
     dias = [d for d in libres if (not sede or d["sede"] == sede) and d["fecha"] >= desde][:MAX_DIAS]
     return {"dias": dias} if dias else {"dias": [], "nota": "No hay horas libres para eso en la agenda. Ofrécele otro día u otro consultorio, o anota lo que prefiere con pedir_cita."}
 
@@ -104,7 +91,7 @@ def horas(libres: list[dict], empresa: dict, entrada: dict) -> dict:
 def leer(empresa: dict, entrada: dict) -> tuple[dict, str]:
     """(el pedido para `reserva_web.guardar`, qué falta). El apellido se pide, pero no se exige."""
     p, _ = reserva_web.leer(entrada)
-    p["turno"] = f"{str(entrada.get('fecha') or '').strip()}T{str(entrada.get('hora') or '').strip().zfill(5)}|{_sede(empresa, str(entrada.get('sede') or ''))}"
+    p["turno"] = f"{str(entrada.get('fecha') or '').strip()}T{str(entrada.get('hora') or '').strip().zfill(5)}|{agenda.sede_conocida(empresa, str(entrada.get('sede') or ''))}"
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", p["correo"]):
         p["correo"] = ""
     if len(p["nombre"]) < 2:
@@ -132,13 +119,13 @@ def instrucciones(empresa: dict, cita: dict | None, paga: bool, zona: str, con_p
             f"- Con todo eso, resúmelo en una frase y pregunta si está bien, contándole de paso que la puede cambiar hasta 24 horas antes{pago}. Cuando diga que sí, usa {AGENDAR}.\n"
             "- El sistema le manda solo el resumen con el mapa. No lo repitas ni escribas nada más, salvo que te haya preguntado otra cosa.\n"
             "- Si duda o no quiere agendar todavía, no insistas: responde y deja la puerta abierta.\n"
-            f"- pedir_cita queda solo para esto: quiere que la llamen, viene con otra persona, pide un domingo, o ninguna hora libre le sirve. Ahí {dueno} confirma.\n" + suya)
+            f"- pedir_cita queda solo para esto: quiere que la llamen, viene con otra persona, pide un día que se atiende solo a pedido, o ninguna hora libre le sirve. Ahí {dueno} confirma.\n" + suya)
 
 
 def pedir_cita(herramienta: dict) -> dict:
     """La misma herramienta, para lo que no entra solo en la agenda."""
     return {**herramienta, "description": "Deja anotado para la persona a cargo un pedido que no puedes agendar tú: quiere que la llamen, viene con otra persona, pide un "
-                                          f"domingo, o ninguna hora libre le sirve. Para una cita normal usa {AGENDAR}."}
+                                          f"día que se atiende solo a pedido, o ninguna hora libre le sirve. Para una cita normal usa {AGENDAR}."}
 
 
 def paga_antes(almacen, empresa: dict, numero: str) -> bool:

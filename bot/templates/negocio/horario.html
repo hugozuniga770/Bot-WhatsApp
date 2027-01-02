@@ -32,6 +32,8 @@
     {% endfor %}
   </div>
   <p class="suave chico">Para quitar un bloque, borra sus horas y guarda. Para agregar más de tres, guarda y vuelven a aparecer filas vacías.</p>
+  {% for sede, dias in a_pedido %}<p class="suave">{{ dias | capitalize }} en {{ sede }}: solo a pedido y con la reserva pagada. El bot y la página no los ofrecen.</p>{% endfor %}
+  {% if a_pedido %}<p class="suave">En los demás consultorios no se puede anotar a nadie fuera de los días de esta lista.</p>{% endif %}
   <div class="acciones"><button class="boton principal" type="submit">Guardar horario</button></div>
 </form>
 

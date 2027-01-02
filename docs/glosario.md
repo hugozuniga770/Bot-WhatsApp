@@ -50,3 +50,4 @@ Para leer el código y los `docs/` sin perderse. Si algo de aquí contradice a o
 | **Doble (de prueba)** | Objeto falso que reemplaza a Meta, Claude o el verificador en los tests. |
 | **Contrato (tests)** | Los mismos tests corren contra los dos almacenes para garantizar que se comportan igual (D-12). |
 | **[ACUERDO] / [PROPUESTA] / [PROVISIONAL]** | Estado de una decisión: la tomó Hugo / la propuso Claude y falta confirmarla / vale mientras no se resuelva algo abierto. |
+| Día a pedido | Un día sin horario fijo: se atiende solo si la persona lo pide y paga la reserva antes. En Sentirse Única, sábado y domingo en Top Center |

@@ -362,7 +362,7 @@ def test_RF66_el_admin_escribe_a_un_cliente_y_queda_en_la_conversacion(admin, em
     assert almacen.historial(empresa["id"], "59170001234")[-1] == {"role": "assistant", "content": "Disculpe, hoy la agenda está llena."}
 
 
-def test_RF144_despues_de_24_horas_va_la_plantilla_y_no_el_texto(admin, empresa, almacen, whatsapp, verificador, ahora):
+def test_RF145_despues_de_24_horas_va_la_plantilla_y_no_el_texto(admin, empresa, almacen, whatsapp, verificador, ahora):
     web, csrf = admin
     mandadas = []
     whatsapp.enviar_plantilla = lambda *a: mandadas.append(a) or Envio(True)
@@ -378,7 +378,7 @@ def test_RF144_despues_de_24_horas_va_la_plantilla_y_no_el_texto(admin, empresa,
     assert not any(x[0] == "prueba" for x in verificador.llamadas)
 
 
-def test_RF144_se_puede_crear_esa_sola_plantilla(admin, empresa, almacen, whatsapp, ahora):
+def test_RF145_se_puede_crear_esa_sola_plantilla(admin, empresa, almacen, whatsapp, ahora):
     web, csrf = admin
     almacen.actualizar_empresa(empresa["id"], {"coexistencia": {"waba_id": "123"}}, ahora)
     creadas = []

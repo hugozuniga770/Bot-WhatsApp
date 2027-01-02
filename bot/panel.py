@@ -622,7 +622,7 @@ def plantillas_meta(eid):
     creadas, errores = [], []
     if request.form.get("accion") == "crear":
         cfg = V.config(empresa)
-        solo = request.form.get("solo")  # v3.50: crear una sola, sin las demás que falten
+        solo = request.form.get("solo")  # v3.50.1: crear una sola, sin las demás que falten
         for tipo, p in V.PLANTILLAS.items():
             if p["nombre"] in estados or solo and tipo != solo:
                 continue
@@ -673,7 +673,7 @@ def pedidos_a_agenda(eid):
 def mensaje_cliente(eid):
     """v3.14: el admin escribe a un cliente desde el número del negocio (queda en la conversación del bot).
     Meta solo deja mandar texto libre si el cliente escribió en las últimas 24 horas.
-    v3.50: después de las 24 horas, con `pendiente` va la plantilla consulta_pendiente en vez del texto."""
+    v3.50.1: después de las 24 horas, con `pendiente` va la plantilla consulta_pendiente en vez del texto."""
     from . import avisos as V
     c = ctx()
     empresa = _empresa_o_404(eid)

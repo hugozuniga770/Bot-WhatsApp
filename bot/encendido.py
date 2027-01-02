@@ -7,6 +7,7 @@ Los demás negocios no se tocan.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 
 from . import avisos, coexistencia, pendientes, precios, reglas
@@ -40,6 +41,12 @@ INSTRUCCION_13C = ("Top Center (Av. Beni): Sentirse Única está solo en el piso
                    "permisos, ni de quienes trabajan ahí.")
 FICHA = "v3.49.1"  # después: el enlace de la ficha de Google Maps de Top Center (Hugo, 31/12/2026). INCOR y CIES, cuando Google las muestre
 MAPA_TOP_CENTER = "https://www.google.com/maps?cid=12031081856242884629"
+FINDE = "v3.50"  # después: sábado y domingo solo a pedido y pagados, y cada consultorio en sus días (Hugo, 02/01/2027)
+FINES_DE_SEMANA = ("Sábados y domingos: no hay horario fijo. Se atiende solo a pedido, solo en Top Center y con la reserva pagada antes con el QR. No los ofrezcas tú. Si la persona "
+                   "pide uno de esos días, dile que es solo a pedido y con pago por adelantado; si acepta, anota su pedido con pedir_cita, con el día y la hora que quiere, y mándale "
+                   "el QR. No confirmes la cita ni prometas la hora: recién queda cuando llega el pago y la doctora le confirma por este chat. En la página no salen esos días. "
+                   "INCOR y CIES atienden solo lunes, miércoles y viernes: nunca ofrezcas ni anotes otro día ahí, aunque lo pidan o paguen.")
+EN_TOP_CENTER = "lunes a viernes de 18:30 a 22:00; sábado y domingo solo a pedido y con la reserva pagada"
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
@@ -226,7 +233,39 @@ def encender(almacen, ahora: datetime) -> list[int]:
                                  else "No se cambió el mapa de Top Center: no se encontró en «Cómo llegar».", ahora)
         log.info("Encendido %s en la empresa %s: cambiado_en=%s", FICHA, e["id"], sorted(cambios))
         hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or FINDE in (e.get("encendidos") or []):
+            continue
+        cambios, quitados = con_fin_de_semana_a_pedido(e)
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), FINDE], **cambios}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "Sábado y domingo quedan solo a pedido y con la reserva pagada, e INCOR y CIES solo en sus días, a pedido del administrador."
+                                 + (f" Se borraron {len(quitados)} cosas aprendidas que ofrecían el sábado." if quitados else ""), ahora)
+        for texto in quitados:  # queda en el registro por si hay que volver a ponerla
+            log.info("Encendido %s en la empresa %s: ya no vale «%s»", FINDE, e["id"], texto)
+        log.info("Encendido %s en la empresa %s: cambiado_en=%s horario=%s", FINDE, e["id"], sorted(cambios),
+                 [(t.get("dia"), t.get("sede")) for t in (cambios.get("agenda") or {}).get("turnos") or []])
+        hechos.append(e["id"])
     return sorted(set(hechos))
+
+
+def con_fin_de_semana_a_pedido(empresa: dict) -> tuple[dict, list[str]]:
+    """(los campos que cambian, lo aprendido que ya no vale). Top Center deja de tener sábado y domingo fijos, y los textos dicen lo mismo."""
+    cambios, agenda = {}, empresa.get("agenda") or {}
+    turnos = agenda.get("turnos") or []
+    top = next((t["sede"] for t in turnos if "top center" in str(t.get("sede") or "").casefold()), "")
+    if top:
+        cambios["agenda"] = {**agenda, "turnos": [t for t in turnos if t.get("dia") not in (5, 6)], "a_pedido": {top: [5, 6]}}
+    extra = (empresa.get("instrucciones_extra") or "").replace(DOMINGOS, "").replace(" Recuerda que el sábado también atiende en Top Center de 18:30 a 22:00.", "")
+    cambios["instrucciones_extra"] = f"{re.sub(chr(10) + '{3,}', chr(10) * 2, extra).strip()}\n\n{FINES_DE_SEMANA}".strip()
+    info = empresa.get("info") or {}
+    nueva = {k: v.replace("lunes, miércoles, viernes y sábado de 18:30 a 22:00", EN_TOP_CENTER) if isinstance(v, str) else v for k, v in info.items()}
+    if nueva != info:
+        cambios["info"] = nueva
+    aprendido = empresa.get("aprendido") or {}
+    viejos = [d for d in aprendido.get("datos") or [] if re.search(r"s[áa]bado", str(d.get("texto") or ""), re.I)]
+    if viejos:
+        cambios["aprendido"] = {**aprendido, "datos": [d for d in aprendido["datos"] if d not in viejos]}
+    return cambios, [d["texto"] for d in viejos]
 
 
 def con_el_aviso(sedes_info: str, clave: str, aviso: str) -> str:
