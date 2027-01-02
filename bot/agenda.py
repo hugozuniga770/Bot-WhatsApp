@@ -172,13 +172,17 @@ def _guardar_cita(almacen, empresa: dict, form, ahora: datetime, zona: str, cita
             o = ocupadas[0]
             errores["hora"] = (f"Ese horario ya está ocupado por {o['paciente_nombre']} "
                                f"({o['inicio'].astimezone(inicio.tzinfo):%H:%M} a {o['fin'].astimezone(inicio.tzinfo):%H:%M}).")
+    sede = form.get("sede", "").strip()[:60]
+    igual = bool(cita and dia and reglas.dia_local(cita["inicio"], zona) == dia and cita["sede"] == sede)  # corregir otra cosa de la cita no se frena
+    if dia and not igual and (problema := fuera_de_sus_dias(empresa, dia, sede)):
+        errores["fecha"] = f"{problema} Elige otro día u otro consultorio."
     if errores:
         return None, errores
 
     if not paciente:  # paciente nuevo: se crea recién cuando todo lo demás está bien
         paciente = almacen.crear_paciente(eid, datos["nombre"], datos["telefono"], ahora)
     valores = {"paciente_id": paciente["id"], "inicio": inicio, "fin": inicio + timedelta(minutes=duracion),
-               "sede": form.get("sede", "").strip()[:60], "servicio": " ".join(form.get("servicio", "").split())[:120],
+               "sede": sede, "servicio": " ".join(form.get("servicio", "").split())[:120],
                "adelanto": adelanto}
     if cita:
         return almacen.actualizar_cita(eid, cita["id"], valores, ahora), {}
@@ -324,14 +328,21 @@ def cita_de_pedido(almacen, empresa: dict, numero: str, pedido: dict, ahora: dat
         inicio, del_paciente = _cuando(empresa, pedido, desde, ahora, zona)
         dia = dia_pedido(pedido, desde) or reglas.fecha_de_preferencia(pedido.get("notas") or "", desde)[0]
         inventado = "" if dia and dia >= reglas.dia_local(ahora, zona) else inicio.isoformat()
+        sede = (pedido.get("sede") or "")[:60] or ("" if inventado else sede_del_dia(empresa, inicio.astimezone(ZoneInfo(zona)).date()))
+        su_dia = inicio.astimezone(ZoneInfo(zona)).date()
+        if fuera_de_sus_dias(empresa, su_dia, sede) or inventado and es_a_pedido(empresa, su_dia, sede):  # v3.50: nadie queda en un día que ese consultorio no atiende
+            otro = _proximo_dia(almacen, empresa, sede_conocida(empresa, sede), max(inicio, ahora), zona)
+            if otro:
+                inicio, del_paciente, inventado = otro, False, otro.isoformat()
         duracion = int((empresa.get("agenda") or {}).get("duracion") or reglas.DURACION_POR_DEFECTO)
-        datos = {"inicio": inicio, "fin": inicio + timedelta(minutes=duracion), "sede": (pedido.get("sede") or "")[:60],
+        pagar = {"pago": "esperando"} if es_a_pedido(empresa, inicio.astimezone(ZoneInfo(zona)).date(), sede) else {}  # su comprobante se guarda en esta cita
+        datos = {"inicio": inicio, "fin": inicio + timedelta(minutes=duracion), "sede": sede,
                  "servicio": (pedido.get("motivo") or "")[:120]}
         if futuras:
-            datos["avisos"] = {**(futuras[0].get("avisos") or {}), "hora_del_paciente": del_paciente, "dia_inventado": inventado}
+            datos["avisos"] = {**pagar, **(futuras[0].get("avisos") or {}), "hora_del_paciente": del_paciente, "dia_inventado": inventado}
             cita = almacen.actualizar_cita(eid, futuras[0]["id"], datos, ahora)
         else:
-            datos["avisos"] = {"hora_del_paciente": del_paciente, "dia_inventado": inventado}
+            datos["avisos"] = {**pagar, "hora_del_paciente": del_paciente, "dia_inventado": inventado}
             cita = almacen.crear_cita(eid, {**datos, "paciente_id": paciente["id"], "estado": POR_CONFIRMAR, "origen": "bot"}, ahora)
         for otra in pedido.get("acompanantes") or []:
             _cita_de_acompanante(almacen, empresa, cita, telefono, otra, ahora, zona)
@@ -547,6 +558,60 @@ def sedes(empresa: dict) -> list[str]:
         if t.get("sede") and t["sede"] not in vistas:
             vistas.append(t["sede"])
     return vistas
+
+
+def sede_conocida(empresa: dict, nombre: str) -> str:
+    """El consultorio como está en la agenda, aunque lo nombren de otra manera («Clínica INCOR» es «INCOR»). «» si no se reconoce."""
+    plano = reglas._plano(nombre or "")
+    if not plano:
+        return ""
+    ficha = avisos.sede_de(empresa, nombre)
+    for s in sedes(empresa):
+        suyo = reglas._plano(s)
+        if suyo in plano or plano in suyo or ficha and avisos.sede_de(empresa, s) == ficha:
+            return s
+    return ""
+
+
+def dias_de(empresa: dict, sede: str) -> set[int]:
+    return {t["dia"] for t in (empresa.get("agenda") or {}).get("turnos", []) if t.get("sede") == sede}
+
+
+def es_a_pedido(empresa: dict, dia: date, sede: str) -> bool:
+    """v3.50: ese día ese consultorio atiende solo a pedido y con la reserva pagada (en Sentirse Única, sábado y domingo en Top Center)."""
+    conocida = sede_conocida(empresa, sede)
+    return bool(conocida) and dia.weekday() in reglas.a_pedido(empresa.get("agenda") or {}).get(conocida, []) and dia.weekday() not in dias_de(empresa, conocida)
+
+
+def fuera_de_sus_dias(empresa: dict, dia: date, sede: str) -> str:
+    """v3.50: «» si ese consultorio atiende ese día; si no, qué días atiende, para decirlo.
+    Solo en los negocios que tienen días a pedido: en los demás no cambia nada."""
+    conocida = sede_conocida(empresa, sede)
+    if not conocida or not reglas.a_pedido(empresa.get("agenda") or {}) or dia.weekday() in dias_de(empresa, conocida) or es_a_pedido(empresa, dia, conocida):
+        return ""
+    return f"{conocida} atiende solo {reglas.en_palabras(dias_de(empresa, conocida))}; el {dia:%d/%m} es {reglas.DIAS[dia.weekday()]}."
+
+
+def sede_del_dia(empresa: dict, dia: date) -> str:
+    """v3.50: si no dijo el consultorio y ese día atiende uno solo, es ese."""
+    if not reglas.a_pedido(empresa.get("agenda") or {}):
+        return ""
+    ese_dia = [s for s in sedes(empresa) if dia.weekday() in dias_de(empresa, s) or es_a_pedido(empresa, dia, s)]
+    return ese_dia[0] if len(ese_dia) == 1 else ""
+
+
+def _proximo_dia(almacen, empresa: dict, sede: str, desde: datetime, zona: str) -> datetime | None:
+    """El primer turno de ese consultorio en uno de sus días, desde ese momento."""
+    dia, cfg = reglas.dia_local(desde, zona), empresa.get("agenda") or {}
+    bloqueos = almacen.bloqueos(empresa["id"], dia, dia + timedelta(days=60))
+    for n in range(60):
+        este = dia + timedelta(days=n)
+        if reglas.esta_bloqueado(este, bloqueos) or reglas.cerrado_siempre(este, cfg):
+            continue
+        for t in reglas.turnos_del_horario(este, cfg, zona):
+            if t["sede"] == sede and t["inicio"] >= desde:
+                return t["inicio"]
+    return None
 
 
 def leer_bloqueo(form) -> tuple[dict, dict]:

@@ -243,6 +243,19 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.50: fin de semana a pedido y cada consultorio en sus días (02/01/2027)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.041 passed**, 31 saltadas (las de PostgreSQL) |
+| En vivo (Render) | Pendiente |
+
+Cambiaron dos pruebas de BOT-RF-123, porque Top Center ya no tiene sábado y el texto de los domingos ahora es el del fin de semana.
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-144 (`test_fin_de_semana.py`) | `test_RF144_al_publicar_el_sabado_deja_de_ser_fijo_y_los_textos_dicen_lo_mismo`, `test_RF144_ni_el_bot_ni_la_pagina_ofrecen_el_fin_de_semana`, `test_RF144_un_sabado_pedido_queda_por_confirmar_y_esperando_el_pago`, `test_RF144_el_bot_no_anota_incor_ni_cies_fuera_de_sus_dias`, `test_RF144_si_no_dijo_el_dia_el_bot_pone_uno_de_ese_consultorio`, `test_RF144_desde_el_panel_tampoco_se_puede`, `test_RF144_una_cita_mal_puesta_se_puede_corregir`, `test_RF144_los_demas_negocios_no_cambian`, `test_RF144_guardar_el_horario_en_el_panel_no_borra_los_dias_a_pedido` |
+
 ## v3.49.2: contestar al volver del descanso (02/01/2027)
 
 | Corrida | Resultado |

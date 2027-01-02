@@ -817,6 +817,18 @@ DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "doming
 _NOMBRE_MES = ("", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 
 
+def en_palabras(dias) -> str:
+    """{0, 2, 4}: «lunes, miércoles y viernes»."""
+    nombres = [DIAS[d] for d in sorted(dias)]
+    return " y ".join(x for x in (", ".join(nombres[:-1]), nombres[-1]) if x) if nombres else ""
+
+
+def a_pedido(agenda: dict) -> dict[str, list[int]]:
+    """v3.50: {consultorio: días} en que se atiende solo si la persona lo pide y paga antes (agenda["a_pedido"]).
+    Un negocio que lo tiene cargado además no deja anotar a nadie en un consultorio fuera de sus días."""
+    return {s: sorted(d for d in dias if d in range(7)) for s, dias in ((agenda or {}).get("a_pedido") or {}).items()}
+
+
 def texto_horario(agenda: dict) -> str:
     """v3.8.2: el horario semanal de la agenda (pestaña Horario del panel del negocio), en palabras.
 
@@ -828,9 +840,16 @@ def texto_horario(agenda: dict) -> str:
         sede = f" ({t['sede']})" if t.get("sede") else ""
         por_dia.setdefault(t["dia"], []).append(f"{t['desde']} a {t['hasta']}{sede}")
     lineas = [f"- {DIAS[d]}: {', '.join(tramos)}" for d, tramos in sorted(por_dia.items())]
-    sin = [DIAS[d] for d in range(7) if d not in por_dia]
+    pedidos = a_pedido(agenda)
+    especiales = {d for dias in pedidos.values() for d in dias} - set(por_dia)
+    sin = [DIAS[d] for d in range(7) if d not in por_dia and d not in especiales]
     if lineas and sin:
         lineas.append(f"- No atiende: {', '.join(sin)}.")
+    for sede, dias in pedidos.items():
+        if suyos := [d for d in dias if d in especiales]:
+            lineas.append(f"- {en_palabras(suyos).capitalize()}: no hay horario fijo. Solo a pedido, en {sede}, y con la reserva pagada antes. No lo ofrezcas tú.")
+    if lineas and pedidos:
+        lineas.append("- Cada consultorio atiende solo los días que dice aquí. Nunca anotes ni ofrezcas uno en un día que no es suyo.")
     if cerrados := (agenda or {}).get("cerrados"):
         lineas.append(f"- Ningún año atiende: {', '.join(f'{int(d[3:])} de {_NOMBRE_MES[int(d[:2])]}' for d in cerrados)}. No anotes citas esos días.")
     if cupos(agenda) > 1:

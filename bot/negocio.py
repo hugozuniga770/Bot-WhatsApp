@@ -954,11 +954,12 @@ def horario():
     if request.method == "POST":
         propuesta, errores = A.leer_horario(request.form)
         if not errores:
-            c.almacen.actualizar_empresa(g.empresa["id"], {"agenda": propuesta}, c.ahora())
+            c.almacen.actualizar_empresa(g.empresa["id"], {"agenda": {**propuesta, **{k: v for k, v in (g.empresa.get("agenda") or {}).items() if k == "a_pedido"}}}, c.ahora())
             flash("Horario guardado. Los turnos libres de la agenda ya salen con este horario.", "ok")
             return redirect(url_for(".horario"))
     hoy = _hoy()
     return render_template("negocio/horario.html", agenda=propuesta or g.empresa.get("agenda") or {}, errores=errores,
+                           a_pedido=[(s, reglas.en_palabras(d)) for s, d in reglas.a_pedido(g.empresa.get("agenda") or {}).items() if d],
                            bloqueos=c.almacen.bloqueos(g.empresa["id"], hoy, hoy + timedelta(days=730)), hoy=hoy)
 
 
