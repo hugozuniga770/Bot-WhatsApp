@@ -158,7 +158,7 @@ class WhatsApp:
             return Envio(False, None, f"Sin conexión con Meta: {e.__class__.__name__}")
         if r.ok:
             log.info("Plantilla %s enviada a %s", nombre, ocultar_numero(numero))
-            return Envio(True)
+            return Envio(True, id=_id_de(r))
         codigo, mensaje = error_de_meta(r)
         log.error("Meta rechazo la plantilla %s para %s: %s %s", nombre, ocultar_numero(numero), codigo, mensaje)
         return Envio(False, codigo, mensaje)

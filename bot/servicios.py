@@ -2175,7 +2175,8 @@ class Servicios:
             if envio is None or not envio and envio.codigo == 131047:
                 return {"ok": False, "a_mano": True, "motivo": f"Pasaron más de 24 horas desde que {nombre} escribió, y WhatsApp no deja que el bot le escriba primero. Desde "
                         "su celular ella sí puede: debajo de tu respuesta le sale un botón con el mensaje ya escrito. Díselo, y no digas que lo mandaste."}
-            en_cola = not envio and envio.codigo == descanso.SIN_PAGO and bool(empresa.get("descansar"))
+            # la fila del descanso guarda los mensajes normales, no las plantillas
+            en_cola = not envio and envio.codigo == descanso.SIN_PAGO and bool(empresa.get("descansar")) and bool(ultimo and ahora - ultimo < avisos.VENTANA)
             if not envio and not en_cola:
                 self._almacen.registrar_evento(eid, "error", f"No se pudo mandar lo que pidió {quien} a ...{numero[-4:]} (código {envio.codigo}).", ahora)
                 return {"ok": False, "a_mano": True, "motivo": "WhatsApp no aceptó el mensaje. Debajo de tu respuesta le sale un botón para mandarlo ella desde su celular."}
@@ -2326,7 +2327,7 @@ class Servicios:
             def anota(t):
                 for m in t["mensajes"]:
                     if m["numero"] == elegido["numero"] and m["estado"] == "saliendo":
-                        m["estado"] = quedo
+                        m.update({"como": "a_mano", "estado": ""} if quedo == "a_mano" else {"estado": quedo})
 
             self._cambiar_tanda(eid, tid, momento, anota)
             self._dormir(tandas.SEGUNDOS)
@@ -2346,7 +2347,7 @@ class Servicios:
         if ultimo and ultimo > desde:
             return "salto:escribio" if tarjeta.get("ultimo_de") == "cliente" else "salto:escrito"
         r = self.escribir_por_encargo(empresa, m["numero"], m["nombre"], tandas.al_momento(m["texto"], ahora, self._zona), tanda["quien"], ahora, tanda["dicho"])
-        return "mandado" if r["ok"] else "fallo"
+        return "mandado" if r["ok"] else "a_mano" if r.get("a_mano") else "fallo"
 
     def recordar_si_no_responde(self, empresa: dict, numero: str, nombre: str, quien: str, ahora: datetime, horas: float = encargos.HORAS, texto: str = "",
                                 dicho: str = "", cancelar: bool = False) -> dict:
@@ -2441,7 +2442,7 @@ class Servicios:
                 self.olvidar_pendiente(eid, numero, ahora)
                 return {"ok": True, "nota": "Lo que escriba sale en Pendientes para que le conteste ella."}
             guardada = (self._almacen.contacto_por_numero(eid, numero) or {}).get("en_agenda")
-            if guardada and not encargos.atiende(empresa, numero, ahora):
+            if not encargos.atiende(empresa, numero, ahora):
                 self._guardar_encargo(eid, numero, ahora, {"texto": "", "fecha": ahora.isoformat(), "quien": quien, "id": "", "bot": False, "atiende": True, "contesto": ahora.isoformat(),
                                                            "recordar": "", "recordatorio": "", "recordado": "", "ultimo": ""})
         return {"ok": True, "nota": f"Está guardada en sus contactos: el bot le contesta por {encargos.VIGENCIA.days} días." if guardada else "Le contesta desde su próximo mensaje."}
@@ -2459,7 +2460,12 @@ class Servicios:
         if not e or e["contesto"]:
             return
         try:
-            self._seguir_encargo(empresa, msg.numero, ahora, contesto=ahora.isoformat(), recordar="")
+            with self._lock_de(empresa["id"], "encargos"):  # si manda varios mensajes seguidos, avisa uno solo
+                todos = self._almacen.empresa(empresa["id"]).get("encargos") or {}
+                e = todos.get(msg.numero)
+                if not e or e["contesto"]:
+                    return
+                self._almacen.actualizar_empresa(empresa["id"], {"encargos": {**todos, msg.numero: {**e, "contesto": ahora.isoformat(), "recordar": ""}}}, ahora)
             nombre = (self._almacen.paciente_por_telefono(empresa["id"], msg.numero) or {}).get("nombre") or clientes.nombre_de(tarjeta or {}) or reglas.etiqueta_contacto(msg.numero)
             sigue = e["atiende"] and msg.numero not in (empresa.get("callados") or [])
             self.notificar(empresa, f"{nombre} contestó", "Toca para ver qué dijo." + (" Tu bot le sigue respondiendo." if sigue else " Contéstale tú."),

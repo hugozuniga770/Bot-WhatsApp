@@ -5,6 +5,7 @@ import pytest
 
 from bot import encargos, ordenes, tandas
 from bot.reglas import FallaDeEntrega
+from bot.whatsapp import Envio
 from test_encargos import ILMA, llega, nuevo, quien
 from test_encargos import chat  # noqa: F401
 from test_hoy_y_solicitudes import ANA, LUIS, ZONA, entrar, notificador  # noqa: F401
@@ -184,3 +185,10 @@ def test_RF149_sin_saludo_no_se_come_el_mensaje():
     assert tandas.sin_saludo("Hola Ana, ¿cómo estás? Queríamos saber si vienes.") == "¿cómo estás? Queríamos saber si vienes."
     assert tandas.sin_saludo("Hola.") == "Hola." and tandas.sin_saludo("Tu cita sigue en pie, ¿verdad?") == "Tu cita sigue en pie, ¿verdad?"
     assert encargos.LARGO >= 300
+
+
+def test_RF150_lo_que_whatsapp_rechaza_queda_listo_para_ella(o, almacen, servicios, whatsapp, monkeypatch, ahora):  # noqa: F811
+    prepara(o, Ilma=A_ILMA)
+    monkeypatch.setattr(whatsapp, "enviar_texto", lambda *a, **k: Envio(False, 131047))
+    servicios.mandar_tanda(almacen.empresa(1), la_tanda(almacen)["id"], None, set(), ahora)
+    assert tandas.a_mano(la_tanda(almacen)) and "listo para mandarlo tú" in almacen.empresa(1)["chat_app"][-1]["texto"]

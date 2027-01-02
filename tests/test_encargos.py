@@ -1,12 +1,13 @@
 """v3.51: el bot le escribe a un paciente cuando la dueña lo pide. Requisitos BOT-RF-146 (escribirle), 147 (recordarle si no responde) y 148 (desde donde sea)."""
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from bot import avisos, encargos, ordenes, preguntas
 from bot import pendientes as P
 from bot.reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante
-from bot.whatsapp import Envio
+from bot.whatsapp import Envio, WhatsApp
 from test_encuesta_y_vistas import bo
 from test_hoy_y_solicitudes import ANA, LUIS, ZONA, entrar, notificador  # noqa: F401
 from test_hoy_y_solicitudes import app, servicios  # noqa: F401
@@ -209,3 +210,41 @@ def test_RF148_un_pedido_corto_no_se_confunde_con_una_respuesta(activa, ahora, d
 
 def test_RF148_dos_sesiones_y_cobre_200_sigue_siendo_una_respuesta(activa, ahora):  # noqa: F811
     assert not ordenes.es_para_hacer(activa, "Le faltan dos y cobré 200", ahora)
+
+
+# ------------------------------------------------------------------ v3.52: lo que encontró la revisión automática del PR 36
+def test_RF146_una_plantilla_sin_pago_no_se_promete(almacen, servicios, chat, whatsapp, monkeypatch, ahora):  # noqa: F811
+    almacen.actualizar_empresa(1, {"descansar": True, "avisos": {"activo": True, "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
+    monkeypatch.setattr(whatsapp, "enviar_plantilla", lambda *a: Envio(False, 131042))
+    o = nuevo(almacen, servicios, ahora)
+    assert not escribe(o, "Ana", "¿Qué se le ofrece?")["ok"] and o.a_mano and o.hechos == []
+
+
+def test_RF147_un_recordatorio_a_tres_dias_sale_y_se_le_sigue_contestando(ahora):
+    e = {"fecha": ahora.isoformat(), "recordar": (ahora + timedelta(hours=72)).isoformat(), "recordado": "", "atiende": True}
+    assert encargos.de({"encargos": {ILMA: e}}, ILMA, ahora + timedelta(hours=73))
+    e.update(recordar="", recordado=(ahora + timedelta(hours=73)).isoformat())
+    assert encargos.atiende({"encargos": {ILMA: e}}, ILMA, ahora + timedelta(hours=100))
+    assert not encargos.atiende({"encargos": {ILMA: e}}, ILMA, ahora + timedelta(hours=200))
+
+
+def test_RF146_seguir_tambien_vale_para_quien_dice_que_ya_es_paciente(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
+    o.ejecutar("bot_en_el_chat", {"persona": quien(o, "Ilma"), "que": "seguir"})
+    asistente.respuestas = ["Claro, ¿para qué día?"]
+    assert llega(servicios, almacen, "Ya soy paciente, quiero cambiar mi cita", ahora + timedelta(minutes=5)) == "respondido"
+    assert whatsapp.enviados[-1] == (ILMA, "Claro, ¿para qué día?")
+
+
+def test_RF146_varios_mensajes_seguidos_avisan_una_vez(o, servicios, almacen, ahora):  # noqa: F811
+    escribe(o)
+    vieja = almacen.empresa(1)  # los dos mensajes llegaron a la vez y leyeron lo mismo
+    for n in range(2):
+        servicios._contesto_el_encargo(vieja, MensajeEntrante(f"m{n}", ILMA, "text", "Hola"), None, ahora)
+    assert sum("contestó" in a["titulo"] for a in almacen.empresa(1)["bandeja"]) == 1
+
+
+def test_RF146_la_plantilla_guarda_el_id_para_saber_si_llego():
+    class Sesion:
+        def post(self, *a, **k):
+            return SimpleNamespace(ok=True, json=lambda: {"messages": [{"id": "wamid.9"}]})
+    assert WhatsApp("t", "1", sesion=Sesion()).enviar_plantilla(ILMA, "x", "es", ["Ilma"]).id == "wamid.9"

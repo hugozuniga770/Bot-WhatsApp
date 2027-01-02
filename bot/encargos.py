@@ -40,7 +40,10 @@ def nota(encargo: dict, dueno: str) -> str:
 def de(empresa: dict, numero: str, ahora: datetime) -> dict | None:
     """El encargo de esa persona, si todavía vale."""
     e = (empresa.get("encargos") or {}).get(numero)
-    return e if e and ahora - datetime.fromisoformat(e["fecha"]) <= VIGENCIA else None
+    if not e:
+        return None
+    desde = max(e["fecha"], e.get("recordado") or "", e["recordar"])  # v3.52: con un recordatorio puesto sigue valiendo hasta que salga, y después
+    return e if ahora - datetime.fromisoformat(desde) <= VIGENCIA else None
 
 
 def atiende(empresa: dict, numero: str, ahora: datetime) -> bool:

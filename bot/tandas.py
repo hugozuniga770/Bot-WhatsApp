@@ -66,4 +66,6 @@ def resumen(tanda: dict) -> str:
         partes.append("No le escribí a " + "; ".join(f"{m['nombre']} ({SALTO.get(m['estado'][6:], 'ya no hacía falta')})" for m in salto) + ".")
     if no:
         partes.append("No pude confirmar que saliera el de " + ", ".join(m["nombre"] for m in no) + ": mira el chat en tu WhatsApp antes de repetirlo.")
+    if de_ella := a_mano(tanda):
+        partes.append(f"WhatsApp no me deja escribirle a {', '.join(m['nombre'] for m in de_ella)}: abajo tienes el mensaje listo para mandarlo tú.")
     return " ".join(partes)
