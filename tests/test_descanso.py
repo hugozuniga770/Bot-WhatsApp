@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from bot import app as aplicacion
-from bot import descanso, reglas
+from bot import descanso, reglas, retomar
 from bot.encendido import SENTIRSE_UNICA, encender
 from bot.reglas import EcoDelNegocio, FallaDeEntrega
 from bot.servicios import DESCANSO, FALLA_REGISTRADA, RESPONDIDO, Servicios
@@ -77,6 +77,16 @@ def test_RF116_al_volver_manda_lo_que_no_llego_y_contesta_a_los_demas(dormido, w
     assert wa.enviados[2:] == [primera, (OTRO, "Sí, hay turno mañana.")]
     assert len(asistente.historiales) == 2 and [m["content"] for m in asistente.historiales[-1]] == ["Hola", "¿Hay turno?"]
     assert not dormido.estado()["activo"] and not dormido.estado()["esperando"]
+
+
+def test_RF116_al_volver_contesta_aunque_despues_de_su_mensaje_haya_salido_un_aviso(dormido, asistente, almacen, mensaje, ahora):
+    """v3.49.2: Claude no acepta una charla que termina en el bot, y la persona recibía solo la disculpa."""
+    dormido.escribe(mensaje("¿Hay turno?", numero=OTRO))
+    almacen.agregar(1, OTRO, "assistant", "Le recordamos su cita.", ahora + MIN)
+    dormido.registrar_entrega(almacen.empresa(1), dormido.estado()["prueba"]["id"], ahora + 2 * MIN)
+    assert len(asistente.historiales) == 2 and not dormido.estado()["esperando"]
+    assert asistente.historiales[-1][-1] == {"role": "user", "content": retomar.NADIE_SIGUIO}
+    assert retomar.NADIE_SIGUIO not in str(almacen.historial(1, OTRO))
 
 
 def test_RF116_si_meta_no_rechazo_el_saludo_la_tarea_de_fondo_lo_despierta(dormido, almacen, asistente, mensaje, ahora):

@@ -243,6 +243,17 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.49.2: contestar al volver del descanso (02/01/2027)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.024 passed**, 31 saltadas (las de PostgreSQL) |
+| Chat de prueba del panel, v3.49.1 en vivo | «Cuál es su ubicación y horarios?», «Dónde queda Top Center?» y «Quiero ir a Top Center, cuánto cuesta la consulta?»: en las 3 salió el aviso del 13 C y el enlace de la ficha nueva |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-116 (`test_descanso.py`) | `test_RF116_al_volver_contesta_aunque_despues_de_su_mensaje_haya_salido_un_aviso` |
+
 ## v3.49: el aviso de una sede (31/12/2026)
 
 | Corrida | Resultado |
