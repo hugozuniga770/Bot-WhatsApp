@@ -209,7 +209,7 @@ def test_RF150_en_la_pantalla_elige_mandarlo_ella_o_que_lo_mande_el_bot(app, alm
     web, csrf, _ = entrar(app, almacen, activa, ahora)
     prepara(nuevo(almacen, s, ahora, TODOS), Ana="Hola, Ana. ¿Te ayudo con tu cita?")
     html = web.get("/negocio/preguntar").text
-    assert "Mandarlo yo, gratis" in html and "Que lo mande el bot" not in html  # Meta todavía no aprobó la plantilla
+    assert ">Mandar</a>" in html and "Que lo mande el bot" not in html  # Meta todavía no aprobó la plantilla
     almacen.actualizar_empresa(1, {"avisos": {"activo": True, "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
     html = web.get("/negocio/preguntar").text
     assert "Que lo mande el bot" in html and "Meta cobra de 1 a 7 centavos" in html

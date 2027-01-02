@@ -1,5 +1,18 @@
 {# Quiénes esperan una respuesta, por secciones. La usan «Avisos» (con la app) y «Pendientes» (sin ella) #}
-{% from "negocio/_resolver.html" import persona, resolver, mini, recordar with context %}
+{% from "negocio/_resolver.html" import persona, resolver, mini, recordar, vencido with context %}
+{% macro por_confirmar(c) %}
+<li><strong>{{ c.paciente_nombre }}</strong>
+      <p>{% if sin_dia(c) %}No dijo qué día{% else %}{{ c.inicio | dia_local | dia_largo | capitalize }} a las {{ c.inicio | hora }}{% endif %}{% if c.sede %} en {{ c.sede }}{% endif %}.</p>
+      <div class="acciones">
+        {% set wa = escribirle(c) %}{% if wa %}<a class="boton principal" href="tel:+{{ c.paciente_telefono }}">Llamar</a>
+        <a class="boton" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>{% endif %}
+        <a class="boton texto" href="{{ url_for('negocio.cita', cid=c.id) }}">Ver y confirmar</a>
+      </div>
+      {{ mini('cita', c.id, c.paciente_telefono) }}
+      <div class="rapidas">{{ recordar('cita', c.id, c.paciente_telefono) }}
+      {% if c.paciente_telefono %}{{ vencido('cita', c.id, c.paciente_nombre) }}{% endif %}</div>
+      {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono, plegado=hace_cosas) }}</li>
+{% endmacro %}
 {% if llamar %}
 <section class="seccion" aria-labelledby="t-llamar" data-zona="urgente">
   <h2 id="t-llamar">Urgente: llámales <span class="contador" data-cuenta="urgente">{{ llamar | length }}</span></h2>
@@ -22,16 +35,7 @@
   <h2 id="t-confirmar">Pendientes: citas por confirmar <span class="contador" data-cuenta="confirmar">{{ p.confirmar | length }}</span></h2>
   <ul class="pendientes">
     {% for c in p.confirmar %}
-    <li><strong>{{ c.paciente_nombre }}</strong>
-      <p>{% if sin_dia(c) %}No dijo qué día{% else %}{{ c.inicio | dia_local | dia_largo | capitalize }} a las {{ c.inicio | hora }}{% endif %}{% if c.sede %} en {{ c.sede }}{% endif %}.</p>
-      <div class="acciones">
-        {% set wa = escribirle(c) %}{% if wa %}<a class="boton principal" href="tel:+{{ c.paciente_telefono }}">Llamar</a>
-        <a class="boton" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>{% endif %}
-        <a class="boton texto" href="{{ url_for('negocio.cita', cid=c.id) }}">Ver y confirmar</a>
-      </div>
-      {{ mini('cita', c.id, c.paciente_telefono) }}
-      {{ recordar('cita', c.id, c.paciente_telefono) }}
-      {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono, plegado=hace_cosas) }}</li>
+    {{ por_confirmar(c) }}
     {% endfor %}
   </ul>
 </section>
@@ -53,9 +57,10 @@
 </section>
 {% endif %}
 
-{% if escritos %}
-<section class="seccion" aria-labelledby="t-escritos">
-  <h2 id="t-escritos">Ya les escribiste, falta cerrar</h2>
-  <ul class="pendientes">{% for i in escritos %}{{ persona(i) }}{% endfor %}</ul>
+{% if escritos or hablados %}
+<section class="seccion" aria-labelledby="t-escritos" data-zona="hablando">
+  <h2 id="t-escritos">En comunicación <span class="contador" data-cuenta="hablando">{{ (escritos | length) + (hablados | length) }}</span></h2>
+  <p class="suave">Ya les escribiste, les llamaste o dejaste un comentario. Cuando contestan, vuelven a Pendientes.</p>
+  <ul class="pendientes">{% for i in escritos %}{{ persona(i) }}{% endfor %}{% for c in hablados %}{{ por_confirmar(c) }}{% endfor %}</ul>
 </section>
 {% endif %}

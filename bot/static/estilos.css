@@ -462,3 +462,19 @@ img.comprobante.qr { max-width: 220px; }
 .tanda .elige span { font-weight: 400; }
 .tanda .elige input { flex: none; width: 1.35rem; height: 1.35rem; margin: .1rem 0 0; }
 .chat .acciones form, .respuesta .acciones form { margin: 0; }
+/* v3.53: mandarlos de a uno */
+.tanda .salio { display: inline-flex; align-items: center; gap: .35rem; margin-top: .5rem; color: var(--ok); font-weight: 700; }
+.tanda .salio svg { width: 1.2rem; height: 1.2rem; }
+.tanda .mensaje .acciones { align-items: center; }
+.tanda .mensaje .acciones .boton { display: inline-flex; align-items: center; margin-top: 0; }
+.tanda h2 + .suave { margin-bottom: .8rem; }
+.rapidas { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; margin-top: .6rem; }
+.rapidas > * { margin-top: 0; }
+.rapidas > details[open] { flex-basis: 100%; }
+.tanda .de-una { padding-top: .9rem; border-top: 1px solid var(--linea); }
+.tanda .de-una summary { display: inline-flex; align-items: center; list-style: none; }
+.tanda .de-una summary::-webkit-details-marker { display: none; }
+.tanda .de-una details > label { display: flex; gap: .7rem; align-items: center; margin: 0; padding: .45rem 0; font-weight: 400; }
+.tanda .de-una details > label input { flex: none; width: 1.35rem; height: 1.35rem; margin: 0; }
+.tanda .de-una details > label span { font-weight: 400; }
+.tanda .de-una details > .boton { margin: .6rem 0; }

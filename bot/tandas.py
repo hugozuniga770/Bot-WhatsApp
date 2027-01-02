@@ -6,6 +6,7 @@ Hay una sola tanda por negocio, en `empresa["tanda"]`: {«id», «fecha», «qui
 - `estado` de la tanda: «lista» (falta su sí), «mandando», «hecha».
 - Cada mensaje: {«numero», «nombre», «texto», «fecha», «como», «estado»}. `como`: «libre» (escribió hace menos de 24 horas), «a_mano» (lo manda ella,
   sin costo) o «plantilla» (ella eligió que lo mande el bot y Meta la cobra). `estado`: «» | saliendo | mandado | fallo | salto | quitado.
+- v3.53: cualquiera lo puede mandar ella con «Mandar», de a uno, desde su WhatsApp. Cuando sale queda «mandado» con «de_ella».
 """
 from __future__ import annotations
 
@@ -33,9 +34,13 @@ def de(empresa: dict, ahora: datetime) -> dict | None:
 
 
 def lista(empresa: dict, ahora: datetime) -> dict | None:
-    """La que espera su sí."""
+    """La que espera su sí, mientras quede alguno sin mandar."""
     t = de(empresa, ahora)
-    return t if t and t["estado"] == "lista" and t["mensajes"] else None
+    return t if t and t["estado"] == "lista" and sin_mandar(t) else None
+
+
+def sin_mandar(tanda: dict) -> list[dict]:
+    return [m for m in tanda["mensajes"] if not m["estado"]]
 
 
 def por_salir(tanda: dict) -> list[dict]:
@@ -60,7 +65,7 @@ def sin_saludo(texto: str) -> str:
 
 
 def resumen(tanda: dict) -> str:
-    salio = [m for m in tanda["mensajes"] if m["estado"] == "mandado"]
+    salio = [m for m in tanda["mensajes"] if m["estado"] == "mandado" and not m.get("de_ella")]
     no = [m for m in tanda["mensajes"] if m["estado"] in ("fallo", "saliendo")]
     salto = [m for m in tanda["mensajes"] if m["estado"].startswith("salto")]
     partes = [f"Ya le escribí a {len(salio)} {'persona' if len(salio) == 1 else 'personas'}. Te aviso cuando contesten." if salio else "No salió ningún mensaje."]

@@ -61,14 +61,18 @@ Desde la v3.46, en **Mi bot** se le cuenta lo que pasó, como a una asistente, y
 Si falta el día o hay dos personas con un nombre parecido, pregunta antes de hacer nada. Llamar sí es cosa de ella.
 En el chat de WhatsApp consigo misma también hace lo que se le pide, escrito o por audio, y la respuesta le llega como notificación.
 
-**A varios a la vez.** Los mensajes salen en una lista, en «Mi bot». Se quita la marca a quien no haya que escribirle y se toca
-**Enviar**, o se le dice «mándalos». Para cambiar uno: «el de Ana que diga…». Son hasta 30 por vez, de 8:00 a 21:00.
+**A varios a la vez.** Los mensajes salen en una lista, en «Mi bot», a nombre de ella y con la idea de que la persona reserve. Son hasta 30 por vez.
+
+1. Toca **Mandar** en el primero: se abre su WhatsApp Business con el texto escrito, y le da enviar.
+2. Vuelve a la app: ese mensaje dice **Enviado**, y sigue con el próximo.
+3. Cuando la persona contesta, sigue el bot.
+
+Si no quiere ir de a uno, toca **Que los mande tu bot** o le dice «mándalos»: salen solos, de 8:00 a 21:00. Para cambiar uno: «el de Ana que diga…».
 
 ![Los mensajes preparados, con datos inventados](capturas/app-contactar-pendientes.jpg)
 
-**Pasadas 24 horas** desde el último mensaje del paciente, WhatsApp no deja que el bot le escriba primero. Ahí sale el botón
-**Mandarlo yo, gratis**, que abre su WhatsApp con el mensaje ya escrito: le da enviar y listo, sin costo. Cuando la persona contesta, sigue el bot. Si lo cambia por otra
-cosa, la atiende ella. La otra opción es **Que lo mande el bot**: Meta cobra de 1 a 7 centavos de dólar por mensaje. Sale solo si ella lo elige.
+**Pasadas 24 horas** desde el último mensaje del paciente, WhatsApp no deja que el bot le escriba primero. Lo manda ella con
+**Mandar** (o **Mandarlo yo, gratis**, si pidió uno solo), sin costo. Si lo cambia por otra cosa, la atiende ella. La otra opción es **Que lo mande el bot**: Meta cobra de 1 a 7 centavos de dólar por mensaje. Sale solo si ella lo elige.
 
 ## Avisos
 
@@ -77,7 +81,8 @@ Todo lo que suena en el celular queda también aquí, y al tocar la notificació
 ![Avisos, una persona resuelta, un aviso abierto y la semana, con datos inventados](capturas/app-avisos.jpg)
 
 - **Urgente: llámales:** quien pidió que le llamen, o un caso que el bot no pudo resolver.
-- **Pendientes:** quien quiere venir y no quedó en un día, las citas por confirmar y los pagos por revisar.
+- **Pendientes:** quien quiere venir y no quedó en un día, las citas por confirmar y los pagos por revisar. Primero, el último que escribió.
+- **En comunicación:** a quien ya le escribió, le llamó o le dejó un comentario. No cuenta como pendiente. Cuando la persona contesta, vuelve sola a Pendientes.
 - **Por leer** y **Leídos:** al abrir un aviso pasa a «Leídos», y ahí se queda 30 días. El que no se abre sigue en «Por leer».
 
 En cada persona está qué quiere, **Llamar**, **Escribirle** y **Cuéntame o pídeme**, que es «Mi bot» en chiquito: se le cuenta o se le pide ahí mismo,
@@ -86,8 +91,12 @@ sin decir el nombre, y si quedó resuelto sale de la lista. Si se le pide que es
 
 ![Pedirle que le escriba, y el recordatorio, con datos inventados](capturas/app-escribirle.jpg)
 
- **Ya le llamé** la pasa de Urgente a Pendientes hasta que
-acuerden un día. En **Más opciones** siguen los botones de antes.
+**Ya le llamé** la pasa a «En comunicación» hasta que acuerden un día. En **Más opciones** siguen los botones de antes.
+
+**Dar por vencido** es para quien no está interesado: sale de Pendientes y no se le escribe más. Si vuelve a escribir, el bot le contesta, y a Pendientes
+vuelve solo si pide algo.
+
+![Pendientes, En comunicación y Dar por vencido, con datos inventados](capturas/app-en-comunicacion.jpg)
 
 ## Agenda
 

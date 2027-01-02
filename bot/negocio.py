@@ -339,12 +339,16 @@ def _pendientes(nuevo: bool = False) -> dict:
     p = P.lista(c.almacen, g.empresa, c.ahora(), _zona())
     if g.sin_dinero:
         p["pagos"] = []
-    sin_escribir, sin_cerrar = [i for i in p["escribir"] if not i["escrito"]], P.sin_cerrar(c.almacen, g.empresa, c.ahora())
+    sin_cerrar = P.sin_cerrar(c.almacen, g.empresa, c.ahora())
     sin_cerrar = [i for i in sin_cerrar if i["numero"] not in {x["numero"] for x in p["escribir"]}]
     ya_estan = {i["numero"] for i in p["escribir"] + sin_cerrar} | {x.get("paciente_telefono") for x in p["confirmar"]}
-    return {"p": p, "llamar": [i for i in sin_escribir if i["tipo"] == "espera"],
-            "por_venir": [i for i in sin_escribir if i["tipo"] in ("pedido", "llamada")] + P.sin_dia(c.almacen, g.empresa, c.ahora(), ya_estan),
-            "escritos": [i for i in p["escribir"] if i["escrito"]], "sin_cerrar": sin_cerrar}
+    todos = P.recientes(p["escribir"] + P.sin_dia(c.almacen, g.empresa, c.ahora(), ya_estan))
+    faltan = [i for i in todos if not i["escrito"]]
+    # v3.53: con quien ya habló (le escribió, le llamó o dejó un comentario) queda «En comunicación» hasta que la persona conteste
+    hablados = [x for x in p["confirmar"] if x.get("paciente_telefono") in p["hablando"]]
+    p["confirmar"] = [x for x in p["confirmar"] if x.get("paciente_telefono") not in p["hablando"]]
+    return {"p": p, "llamar": [i for i in faltan if i["tipo"] == "espera"], "por_venir": [i for i in faltan if i["tipo"] != "espera"],
+            "escritos": [i for i in todos if i["escrito"]], "hablados": hablados, "sin_cerrar": sin_cerrar}
 
 
 @negocio.get("/hoy")
@@ -357,7 +361,7 @@ def hoy():
     desde, hasta = reglas.rango_del_dia(dia, _zona())
     citas = [x for x in c.almacen.citas(eid, desde, hasta) if reglas.dia_local(x["inicio"], _zona()) == dia and not A.sin_dia(x)]
     x = _pendientes()
-    por_acordar = len(x["por_venir"]) + len(x["escritos"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"])
+    por_acordar = len(x["por_venir"]) + len(x["p"]["confirmar"]) + len(x["p"]["pagos"]) + len(x["sin_cerrar"])
     return render_template("negocio/hoy.html", dia=dia, citas=citas, anterior=dia - timedelta(days=1), siguiente=dia + timedelta(days=1),
                            urgentes=len(x["llamar"]), pendientes=por_acordar,
                            abiertas=len(c.almacen.solicitudes(eid, None, S.ABIERTAS)), con_solicitudes="solicitudes" in W.visibles(g.empresa),
@@ -388,7 +392,7 @@ def _los_que_esperan(volver: str) -> dict:
     recordables = {t["numero"] for t in c.almacen.contactos(g.empresa["id"], limite=P.MAXIMO_CONTACTOS) if t.get("ultimo_de") in ("bot", "negocio")
                    and c.ahora() - t["ultimo_contacto"] < V.VENTANA} if ordenes.activas(g.empresa) else set()
     x["recordables"] = recordables
-    return {**x, **_para_resolver(x["p"]["confirmar"], volver)}
+    return {**x, **_para_resolver(x["p"]["confirmar"] + x["hablados"], volver)}
 
 
 @negocio.post("/hoy/<accion>")
@@ -415,14 +419,14 @@ def resolver(accion):
             abort(404)
         tarjeta = tarjeta or c.almacen.anotar_contacto(eid, numero, ahora)
         texto = S.limpiar(form.get("comentario", ""))[:2000]
-        c.almacen.actualizar_contacto(eid, tarjeta["id"], {"notas": texto})
+        c.almacen.actualizar_contacto(eid, tarjeta["id"], {"notas": texto, **({"hablado": ahora} if texto and texto != (tarjeta.get("notas") or "") else {})})
         flash(f"Comentario de {nombre} {'guardado' if texto else 'borrado'}.", "ok")
     elif accion == "llamada":  # v3.46
         if not tarjeta:
             abort(404)
         A.anotar_comentario(c.almacen, eid, tarjeta, "le llamé", ahora, _zona())
         sigue = A.anotar_llamada(c.almacen, eid, tarjeta, cita, ahora, _zona())
-        flash(f"Anotado: ya le llamaste a {nombre}. " + ("Queda en Pendientes hasta que acuerden el día: si ya quedaron, cuéntaselo a tu bot." if sigue else "Ya tiene su cita."), "ok")
+        flash(f"Anotado: ya le llamaste a {nombre}. " + ("Queda en «En comunicación» hasta que acuerden el día: si ya quedaron, cuéntaselo a tu bot." if sigue else "Ya tiene su cita."), "ok")
     elif accion == "recordar":  # v3.51: solicitud n.º 5 de la doctora
         numero = numero or (tarjeta or {}).get("numero") or ""
         if not ordenes.activas(g.empresa) or not numero or form.get("horas") not in encargos.OPCIONES and not form.get("cancelar"):
@@ -430,6 +434,9 @@ def resolver(accion):
         r = c.servicios.recordar_si_no_responde(g.empresa, numero, nombre, g.usuario["nombre"], ahora, float(form.get("horas") or 0), cancelar=bool(form.get("cancelar")))
         flash(r["motivo"] if not r["ok"] else f"Listo: a {nombre} ya no se le recuerda." if form.get("cancelar") else f"Listo: si {nombre} no responde, tu bot le recuerda {r['recuerda']}.",
               "ok" if r["ok"] else "error")
+    elif accion == "vencido":  # v3.53
+        r = c.servicios.dar_por_vencido(g.empresa, numero or (tarjeta or {}).get("numero") or "", nombre, g.usuario["nombre"], ahora)
+        flash(f"Listo: a {nombre} ya no se le escribe. Si vuelve a escribir, tu bot le contesta." if r["ok"] else r["motivo"], "ok" if r["ok"] else "error")
     elif accion == "quitar":
         A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
         flash(f"{nombre} ya no sale en la lista.", "ok")
@@ -487,6 +494,8 @@ def preguntar():
     tanda = tandas.de(g.empresa, c.ahora()) if ordenes.activas(g.empresa) else None
     if tanda and (tanda["privado"] and not duena or not (tanda["estado"] == "mandando" or tanda["estado"] == "lista" or tanda.get("fallas") or tandas.a_mano(tanda))):
         tanda = None
+    if tanda:  # v3.53: el saludo es el de la hora en que ella lo manda
+        tanda = {**tanda, "mensajes": [{**m, "texto": tandas.al_momento(m["texto"], c.ahora(), _zona()) if not m["estado"] else m["texto"]} for m in tanda["mensajes"]]}
     return render_template("negocio/preguntar.html", chat=chat, tanda=tanda, puede_pagar=c.servicios.puede_pagar(g.empresa), listos=g.empresa.get("listos") or {}, de_dia=encargos.es_de_dia(c.ahora(), _zona()), clave_push=c.notificador.clave_publica, **_para_contar())
 
 
@@ -522,6 +531,20 @@ def pagar_listo():
     return redirect(url_for(".preguntar") + "#ultimo")
 
 
+@negocio.post("/preguntar/vencido")
+@requiere_usuario
+def vencer_de_la_tanda():
+    """v3.53: «Dar por vencido» desde los mensajes preparados."""
+    c, numero = ctx(), request.form.get("numero", "")
+    tanda = tandas.de(g.empresa, c.ahora()) if ordenes.activas(g.empresa) else None
+    m = next((m for m in tanda["mensajes"] if m["numero"] == numero), None) if tanda else None
+    if not m or tanda["privado"] and g.usuario["rol"] != "dueno":
+        abort(404)
+    r = c.servicios.dar_por_vencido(g.empresa, numero, m["nombre"], g.usuario["nombre"], c.ahora())
+    flash(f"Listo: a {m['nombre']} ya no se le escribe. Si vuelve a escribir, tu bot le contesta." if r["ok"] else r["motivo"], "ok" if r["ok"] else "error")
+    return redirect(url_for(".preguntar") + "#tanda")
+
+
 def _contar_de_alguien(texto: str, duena: bool):
     """v3.46: «Mi bot» chiquito de cada persona en «Avisos». Con JavaScript contesta ahí mismo; sin él, abre el chat."""
     c, eid, form = ctx(), g.empresa["id"], request.form
@@ -536,7 +559,7 @@ def _contar_de_alguien(texto: str, duena: bool):
     if not turno:
         return jsonify(respuesta="No te entendí. Dime en qué quedaron, o pídeme algo: por ejemplo, «pregúntale qué se le ofrece».", hechos="", pendiente=True)
     x, quien = _pendientes(nuevo=True), numero or (tarjeta or {}).get("numero")
-    esperan = {i["numero"] for lista in ("llamar", "por_venir", "escritos", "sin_cerrar") for i in x[lista]} | {i.get("paciente_telefono") for i in x["p"]["confirmar"]}
+    esperan = {i["numero"] for lista in ("llamar", "por_venir", "escritos", "sin_cerrar") for i in x[lista]} | {i.get("paciente_telefono") for i in x["p"]["confirmar"] + x["hablados"]}
     sigue = quien in esperan if quien else bool(cita) and cita["id"] in {i["id"] for i in x["p"]["confirmar"]}
     encargo = encargos.de(c.almacen.empresa(eid), quien, c.ahora()) if quien else None
     sigue = sigue or bool(encargo and encargo["bot"] and encargo["fecha"] == turno["fecha"])  # el bot le acaba de escribir: falta ver qué dice
@@ -588,7 +611,7 @@ def avisos():
     duena, c = _solo_con_app(), ctx()
     x = _los_que_esperan(url_for(".avisos")) if P.config(g.empresa)["activo"] else {}
     a_la_vista = {i["numero"] for lista in ("llamar", "por_venir", "escritos", "sin_cerrar") for i in x.get(lista, [])} \
-        | {i.get("paciente_telefono") for i in (x["p"]["confirmar"] if x else [])}
+        | {i.get("paciente_telefono") for i in (x["p"]["confirmar"] + x["hablados"] if x else [])}
     todos = bandeja.de(g.empresa, duena)
     # quien ya sale arriba con todo su detalle no se repite en «Por leer»
     repetidos = [a["id"] for a in todos if g.usuario["id"] not in a["vistos"] and a["numeros"] and not a["citas"] and set(a["numeros"]) <= a_la_vista]
@@ -923,6 +946,8 @@ def cliente(cid):
             cambios.update(K.cambios_por_etapa_manual(etapa))
         elif etapa == "auto":
             cambios.update(etapa_manual=False, por_clasificar=bool(actual.get("extracto")))
+        if cambios["notas"] and cambios["notas"] != (actual.get("notas") or "").strip():
+            cambios["hablado"] = c.ahora()  # v3.53: dejó un comentario
         c.almacen.actualizar_contacto(eid, cid, cambios)
         flash("Tarjeta guardada." + (" El bot ya no le responde." if cambios.get("etapa") in K.ETAPAS_SIN_BOT else ""), "ok")
         return redirect(url_for(".cliente", cid=cid))

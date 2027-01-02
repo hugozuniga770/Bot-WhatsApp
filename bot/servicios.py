@@ -1783,6 +1783,7 @@ class Servicios:
             if self._mando_el_listo(eid, eco, ahora):
                 self._almacen.marcar_actividad(eid, "eco", ahora)
                 return ECO
+            self._marcar_en_la_tanda(eid, eco.cliente, ahora, "salto:escrito")  # le escribió otra cosa: el preparado ya no hace falta
             self._seguir_encargo(empresa, eco.cliente, ahora, atiende=False)
             self._anotar_aprendizaje(empresa, eco, ahora)
             self._cerrar_encuesta(empresa, eco.cliente, ahora)
@@ -2104,12 +2105,13 @@ class Servicios:
                 self._almacen.actualizar_empresa(empresa["id"], {"encargos": {**fresca["encargos"], numero: e}}, ahora)
             return e
 
-    def _dejar_listo(self, eid: int, textos: dict[str, str], quien: str, ahora: datetime) -> None:
-        """v3.52: el mensaje que ella va a mandar desde su celular. Cuando salga, el bot sabe que es ese y sigue la charla."""
+    def _dejar_listo(self, eid: int, textos: dict[str, str], quien: str, ahora: datetime, gratis: bool = False) -> None:
+        """v3.52: el mensaje que ella va a mandar desde su celular. Cuando salga, el bot sabe que es ese y sigue la charla.
+        `gratis`: todavía se lo podía mandar el bot sin costo, así que no se le ofreció pagar (v3.53)."""
         if textos:
             with self._lock_de(eid, "encargos"):
                 antes = {n: x for n, x in (self._almacen.empresa(eid).get("listos") or {}).items() if ahora - datetime.fromisoformat(x["fecha"]) <= encargos.VIGENCIA}
-                self._almacen.actualizar_empresa(eid, {"listos": {**antes, **{n: {"texto": t, "fecha": ahora.isoformat(), "quien": quien} for n, t in textos.items()}}}, ahora)
+                self._almacen.actualizar_empresa(eid, {"listos": {**antes, **{n: {"texto": t, "fecha": ahora.isoformat(), "quien": quien, **({"gratis": True} if gratis else {})} for n, t in textos.items()}}}, ahora)
 
     def _mando_el_listo(self, eid: int, eco: EcoDelNegocio, ahora: datetime) -> bool:
         """Ella tocó «Mandarlo yo»: es el mensaje del bot, así que el bot no se calla. Va con el candado del chat tomado."""
@@ -2125,16 +2127,22 @@ class Servicios:
         self._callar(eid, eco.cliente, ahora, False)
         self._guardar_encargo(eid, eco.cliente, ahora, {"texto": eco.texto, "fecha": ahora.isoformat(), "quien": listo["quien"], "id": eco.id, "bot": True, "atiende": True, "contesto": "",
                                                         "recordar": "", "recordatorio": "", "recordado": "", "ultimo": ultimo.isoformat() if ultimo else ""})
-        self._ya_salio_el_listo(eid, eco.cliente, ahora)
+        self._ya_salio_el_listo(eid, eco.cliente, ahora, de_ella=True)
         return True
 
-    def _ya_salio_el_listo(self, eid: int, numero: str, ahora: datetime) -> None:
+    def _ya_salio_el_listo(self, eid: int, numero: str, ahora: datetime, de_ella: bool = False, quedo: str = "mandado") -> None:
+        self._olvidar_listos(eid, {numero}, ahora)
+        self._marcar_en_la_tanda(eid, numero, ahora, quedo, de_ella)
+
+    def _olvidar_listos(self, eid: int, numeros: set[str], ahora: datetime) -> None:
         with self._lock_de(eid, "encargos"):
             listos = self._almacen.empresa(eid).get("listos") or {}
-            if numero in listos:
-                self._almacen.actualizar_empresa(eid, {"listos": {n: x for n, x in listos.items() if n != numero}}, ahora)
+            if numeros & set(listos):
+                self._almacen.actualizar_empresa(eid, {"listos": {n: x for n, x in listos.items() if n not in numeros}}, ahora)
+
+    def _marcar_en_la_tanda(self, eid: int, numero: str, ahora: datetime, quedo: str, de_ella: bool = False) -> None:
         if tanda := tandas.de(self._almacen.empresa(eid), ahora):
-            self._cambiar_tanda(eid, tanda["id"], ahora, lambda t: None if [m.update(estado="mandado") for m in tandas.a_mano(t) if m["numero"] == numero] else False)
+            self._cambiar_tanda(eid, tanda["id"], ahora, lambda t: None if [m.update(estado=quedo, **({"de_ella": True} if de_ella else {})) for m in tandas.sin_mandar(t) if m["numero"] == numero] else False)
 
     def pagar_el_listo(self, empresa: dict, numero: str, ahora: datetime) -> dict:
         """Ella eligió que el mensaje que quedó listo lo mande el bot, con la plantilla que Meta cobra."""
@@ -2150,7 +2158,7 @@ class Servicios:
             if numero not in listos:
                 return {"ok": False, "motivo": "Ese mensaje ya salió."}
             self._almacen.actualizar_empresa(eid, {"listos": {n: x for n, x in listos.items() if n != numero}}, ahora)
-        r = self.escribir_por_encargo(empresa, numero, nombre, tandas.al_momento(listo["texto"], ahora, self._zona), listo["quien"], ahora, listo["texto"], pagado=True)
+        r = self.escribir_por_encargo(empresa, numero, nombre, tandas.al_momento(listo["texto"], ahora, self._zona), listo["quien"], ahora, listo["texto"], pagado=not listo.get("gratis"))
         if not r["ok"]:
             self._dejar_listo(eid, {numero: listo["texto"]}, listo["quien"], ahora)
         return {**r, "nombre": nombre or reglas.etiqueta_contacto(numero)}
@@ -2201,10 +2209,16 @@ class Servicios:
     def _datos_de_plantilla(nombre: str, texto: str) -> list[str]:
         return [avisos.primer_nombre(nombre), avisos.limpiar_parametro(tandas.sin_saludo(texto))]
 
+    def _ya_hablo(self, eid: int, numero: str, cuando: datetime | None) -> None:
+        """v3.53: queda «En comunicación» hasta que la persona conteste. None: el mensaje no le llegó."""
+        if tarjeta := self._almacen.contacto_por_numero(eid, numero):
+            self._almacen.actualizar_contacto(eid, tarjeta["id"], {"hablado": cuando})
+
     def _anotar_lo_mandado(self, eid: int, numero: str, texto: str, ahora: datetime) -> None:
         self._almacen.agregar(eid, numero, "assistant", texto, ahora)
         self._almacen.marcar_actividad(eid, "respuesta", ahora)
         self._anotar_seguro(eid, numero, ahora, fecha=ahora, de="bot", lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
+        self._ya_hablo(eid, numero, ahora)
         self._almacen.pausar(eid, numero, ahora)  # lo que conteste lo atiende el bot
 
     def _precios_que_no_dijo(self, empresa: dict, numero: str, texto: str, dicho: str) -> list[str]:
@@ -2267,18 +2281,17 @@ class Servicios:
         """(los de «Pendientes» a los que se les puede escribir, por qué los demás no)."""
         eid = empresa["id"]
         escribir = pendientes.lista(self._almacen, empresa, ahora, self._zona)["escribir"]
-        todos = escribir + pendientes.sin_dia(self._almacen, empresa, ahora, {i["numero"] for i in escribir})
+        todos = pendientes.recientes(escribir + pendientes.sin_dia(self._almacen, empresa, ahora, {i["numero"] for i in escribir}))
         van, fuera = [], []
         for i in todos:
-            tarjeta = self._almacen.contacto_por_numero(eid, i["numero"]) or {}
             if motivo := self._por_que_no_escribirle(empresa, i["numero"], i["nombre"]):
                 fuera.append(motivo)
             elif (self._almacen.paciente_por_telefono(eid, i["numero"]) or {}).get("sin_recordatorios"):
                 fuera.append(f"{i['nombre']} pidió no recibir recordatorios.")
             elif encargos.espera_respuesta(empresa, i["numero"], ahora):
                 fuera.append(f"A {i['nombre']} ya le escribió el bot y todavía no contesta.")
-            elif i["escrito"] and tarjeta.get("ultimo_contacto") and ahora - tarjeta["ultimo_contacto"] < timedelta(hours=12):
-                fuera.append(f"A {i['nombre']} ella le escribió hace poco.")
+            elif i["escrito"]:
+                fuera.append(f"Con {i['nombre']} ya está en comunicación: falta que conteste.")
             else:
                 van.append(i)
         return van, fuera
@@ -2308,7 +2321,7 @@ class Servicios:
                     no.append(f"{nombre} pidió no recibir recordatorios.")
                 elif malos := self._precios_que_no_dijo(empresa, numero, texto, dicho):
                     no.append(f"El de {nombre} nombra un precio que no está en la lista ({', '.join(malos)}).")
-                elif numero not in base and len(base) >= tandas.MAXIMO:
+                elif numero not in base and sum(not m["estado"] for m in base.values()) >= tandas.MAXIMO:
                     no.append(f"{nombre} queda para después: van {tandas.MAXIMO} por vez.")
                 else:
                     base[numero] = {"numero": numero, "nombre": nombre, "texto": texto, "fecha": ahora.isoformat(), "como": self._como_le_llega(empresa, numero, ahora), "estado": ""}
@@ -2318,9 +2331,11 @@ class Servicios:
                 tanda = {"id": secrets.token_hex(6), "fecha": ahora.isoformat(), "quien": quien, "dicho": dicho, "estado": "lista", "avance": "", "mensajes": todos,
                          "privado": any(ordenes.habla_de_dinero(x) for x in (dicho, *(m["texto"] for m in todos)))}
                 self._almacen.actualizar_empresa(eid, {"tanda": tanda}, ahora)
-            self._dejar_listo(eid, {m["numero"]: m["texto"] for m in base.values() if m["como"] == "a_mano"}, quien, ahora)
-        cuenta = Counter(m["como"] for m in base.values())
-        return {"cuantos": len(base), "nuevos": len(nuevos), "a_mano": cuenta["a_mano"], "no": no}
+            faltan = [m for m in base.values() if not m["estado"]]
+            for libre in (False, True):  # v3.53: también los que el bot podría mandar gratis: ella los puede mandar de a uno
+                self._dejar_listo(eid, {m["numero"]: m["texto"] for m in faltan if (m["como"] == "libre") == libre}, quien, ahora, gratis=libre)
+        cuenta = Counter(m["como"] for m in faltan)
+        return {"cuantos": len(faltan), "nuevos": len(nuevos), "a_mano": cuenta["a_mano"], "no": no}
 
     def _cambiar_tanda(self, eid: int, tid: str, ahora: datetime, cambio) -> dict | None:
         """`cambio(tanda)` la modifica, o devuelve False para dejarla igual. None: ya no es esa tanda, o no cambió."""
@@ -2360,7 +2375,43 @@ class Servicios:
         return {"ok": True, "cuantos": cuantos}
 
     def descartar_tanda(self, empresa: dict, tid: str, ahora: datetime) -> None:
-        self._cambiar_tanda(empresa["id"], tid, ahora, lambda t: False if t["estado"] == "mandando" else t.update(estado="hecha", mensajes=[]))
+        eid, quitados = empresa["id"], set()
+
+        def descarta(t):
+            if t["estado"] == "mandando":
+                return False
+            quitados.update(m["numero"] for m in tandas.sin_mandar(t))
+            t.update(estado="hecha", mensajes=[])
+
+        if self._cambiar_tanda(eid, tid, ahora, descarta) and quitados:
+            self._olvidar_listos(eid, quitados, ahora)
+
+    def dar_por_vencido(self, empresa: dict, numero: str, nombre: str, quien: str, ahora: datetime) -> dict:
+        """v3.53: la persona no está interesada. Sale de Pendientes, no se le escribe más y, si vuelve a escribir, el bot le contesta.
+        A «Pendientes» vuelve solo si pide algo."""
+        eid = empresa["id"]
+        if not numero:
+            return {"ok": False, "motivo": f"{nombre} no tiene teléfono guardado."}
+        with self._lock_de(eid, numero):
+            tarjeta = self._almacen.contacto_por_numero(eid, numero) or self._almacen.anotar_contacto(eid, numero, ahora)
+            paciente = self._almacen.paciente_por_telefono(eid, numero)
+            citas = [c for c in self._almacen.citas_de_paciente(eid, paciente["id"]) if c["estado"] in agenda_negocio.ACTIVAS and c["fin"] > ahora] if paciente else []
+            if firme := next((c for c in citas if c["estado"] != agenda_negocio.POR_CONFIRMAR), None):
+                return {"ok": False, "motivo": f"{nombre} tiene una cita el {reservas.texto_dia(firme['inicio'], self._zona)}. Si no va a venir, primero márcala como «Canceló»."}
+            for c in citas:  # lo que anotó el bot y nadie confirmó: se libera el horario, sin escribirle
+                estado = avisos.estado_avisos(c)
+                estado["enviados"]["cancelada"] = "omitido: la dueña se dio por vencida"
+                self._almacen.actualizar_cita(eid, c["id"], {"estado": "cancelada", "avisos": estado}, ahora)
+            self.olvidar_pendiente(eid, numero, ahora)
+            self.olvidar_espera(eid, numero, ahora)
+            self._seguir_encargo(self._almacen.empresa(eid), numero, ahora, recordar="")
+            self._ya_salio_el_listo(eid, numero, ahora, quedo="quitado")
+            self._callar(eid, numero, ahora, False)
+            self._almacen.pausar(eid, numero, ahora)
+            agenda_negocio.anotar_comentario(self._almacen, eid, tarjeta, "no mostró interés, se dio por vencido", ahora, self._zona)
+            agenda_negocio.cerrar_pendiente(self._almacen, eid, tarjeta, ahora)
+            self._almacen.registrar_evento(eid, "aviso", f"{quien} dio por vencido el chat de ...{numero[-4:]}: el bot no le escribe, salvo que vuelva a escribir.", ahora)
+        return {"ok": True, "nota": "No se le escribe más. Si vuelve a escribir, el bot le contesta, y a Pendientes vuelve solo si pide algo."}
 
     def seguir_tanda(self, empresa: dict, ahora: datetime) -> None:
         """Tarea de fondo: si el servidor se reinició a la mitad, sigue con los que faltan."""
@@ -2551,6 +2602,7 @@ class Servicios:
         if not numero:
             return
         self._seguir_encargo(empresa, numero, ahora, recordar="", fallo=True)
+        self._ya_hablo(empresa["id"], numero, None)
         if (tanda := tandas.de(empresa, ahora)) and any(m["numero"] == numero and m["estado"] in ("mandado", "saliendo") for m in tanda["mensajes"]):
             primera = not tanda.get("fallas")  # v3.52: si Meta rechaza toda la tanda, un solo aviso y no uno por persona
             self._cambiar_tanda(empresa["id"], tanda["id"], ahora, lambda t: t.update(fallas=[*(t.get("fallas") or []), numero]))

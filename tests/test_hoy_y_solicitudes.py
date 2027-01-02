@@ -112,10 +112,12 @@ def test_RF90_hoy_separa_a_quien_falta_escribirle_de_quien_ya_tiene_respuesta(al
     pide_cita(almacen, ANA, "Ana", ahora - timedelta(hours=2))
     pide_cita(almacen, LUIS, "Luis", ahora - timedelta(hours=3))
     servicios.registrar_eco(activa, EcoDelNegocio("e1", LUIS, "text", "Hola Luis, te espero"), ahora - timedelta(hours=1))
-    # Luis contesta: sigue contando como que ya le escribió
-    almacen.anotar_contacto(1, LUIS, ahora, fecha=ahora, de="cliente", lineas_despues=[("cliente", "¡Gracias!")])
     p = P.lista(almacen, activa, ahora, ZONA)
     assert [(i["nombre"], i["escrito"]) for i in p["escribir"]] == [("Ana", False), ("Luis", True)]
+    # v3.53: Luis contesta y vuelve a los pendientes, primero por ser el último que escribió
+    almacen.anotar_contacto(1, LUIS, ahora, fecha=ahora, de="cliente", lineas_despues=[("cliente", "¡Gracias!")])
+    p = P.lista(almacen, activa, ahora, ZONA)
+    assert [(i["nombre"], i["escrito"]) for i in p["escribir"]] == [("Luis", False), ("Ana", False)]
 
 
 def test_RF90_quien_pidio_hablar_y_volvio_a_escribir_sigue_esperando(almacen, servicios, asistente, activa, mensaje, ahora):
