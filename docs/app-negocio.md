@@ -51,10 +51,18 @@ Desde la v3.46, en **Mi bot** se le cuenta lo que pasó, como a una asistente, y
 | «Ana está de viaje, vuelve el martes» | Lo guarda como comentario en su tarjeta |
 | «El viernes no atiendo» | Cierra ese día y dice quiénes ya tenían cita |
 | «¿Quién viene mañana?» | Contesta |
+| «Escríbele a Ana y pregúntale qué se le ofrece» | Le escribe, sigue la charla y avisa cuando Ana contesta |
+| «Si Ana no responde, recuérdale en tres horas» | Le manda un recordatorio, una sola vez |
+| «¿Qué dijo Ana?» | Le cuenta la conversación |
+| «A Ana le contesto yo» | El bot se calla con ella |
 | «Que el bot ya no ofrezca láser» | Se lo manda como pedido al administrador |
 
-Si falta el día o hay dos personas con un nombre parecido, pregunta antes de hacer nada. No le escribe al paciente por ella: para eso
-están **Escribirle** y **Llamar**. En el chat de WhatsApp consigo misma sigue contestando preguntas, pero no cambia nada.
+Si falta el día o hay dos personas con un nombre parecido, pregunta antes de hacer nada. Llamar sí es cosa de ella.
+En el chat de WhatsApp consigo misma también hace lo que se le pide, escrito o por audio, y la respuesta le llega como notificación.
+
+**Pasadas 24 horas** desde el último mensaje del paciente, WhatsApp no deja que el bot le escriba primero. Ahí sale el botón
+**Mandárselo a…**, que abre su WhatsApp con el mensaje ya escrito. Si en el panel se crea la plantilla `mensaje_del_consultorio` y Meta la
+aprueba, lo manda el bot; Meta cobra cada plantilla.
 
 ## Avisos
 
@@ -66,8 +74,13 @@ Todo lo que suena en el celular queda también aquí, y al tocar la notificació
 - **Pendientes:** quien quiere venir y no quedó en un día, las citas por confirmar y los pagos por revisar.
 - **Por leer** y **Leídos:** al abrir un aviso pasa a «Leídos», y ahí se queda 30 días. El que no se abre sigue en «Por leer».
 
-En cada persona está qué quiere, **Llamar**, **Escribirle** y **¿En qué quedaron?**, que es «Mi bot» en chiquito: se le cuenta ahí mismo,
-sin decir el nombre, y si quedó resuelto sale de la lista. **Ya le llamé** la pasa de Urgente a Pendientes hasta que
+En cada persona está qué quiere, **Llamar**, **Escribirle** y **Cuéntame o pídeme**, que es «Mi bot» en chiquito: se le cuenta o se le pide ahí mismo,
+sin decir el nombre, y si quedó resuelto sale de la lista. Si se le pide que escriba, debajo se ve qué mandó y si ya contestaron.
+**Recordarle si no responde** deja puesto un recordatorio. El mismo cuadro está en «Hoy», en la cita, en la ficha y en la tarjeta.
+
+![Pedirle que le escriba, y el recordatorio, con datos inventados](capturas/app-escribirle.jpg)
+
+ **Ya le llamé** la pasa de Urgente a Pendientes hasta que
 acuerden un día. En **Más opciones** siguen los botones de antes.
 
 ## Agenda

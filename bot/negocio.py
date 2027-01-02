@@ -17,7 +17,7 @@ from . import avisos as V
 from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
-from . import app_android, audios, bandeja, huella, marca, ordenes, preguntas, reglas, retomar, tablero
+from . import app_android, audios, bandeja, encargos, huella, marca, ordenes, preguntas, reglas, retomar, tablero
 from . import encuesta as Q
 from . import solicitudes as S
 from . import vistas as W
@@ -324,8 +324,11 @@ def _para_resolver(citas: list[dict], volver: str) -> dict:
 
 def _para_contar() -> dict:
     """Lo que usa el cuadro para escribirle o hablarle al bot (plantilla `_escribir.html`)."""
-    hace = ordenes.activas(g.empresa)
-    return {"hace_cosas": hace, "largo": preguntas.LARGO, "segundos": audios.SEGUNDOS, "oye": bool(g.empresa.get("preguntas_duena")) and ctx().servicios.puede_oir(g.empresa)}
+    c, hace = ctx(), ordenes.activas(g.empresa)
+    vivos = encargos.vigentes(c.almacen.empresa(g.empresa["id"]), c.ahora()) if hace else {}
+    a_hora = lambda t: datetime.fromisoformat(t) if t else None  # noqa: E731
+    return {"encargos": {n: {**e, **{k: a_hora(e[k]) for k in ("fecha", "contesto", "recordar", "recordado")}} for n, e in vivos.items()},
+            "horas_recordar": encargos.OPCIONES, "hace_cosas": hace, "largo": preguntas.LARGO, "segundos": audios.SEGUNDOS, "oye": bool(g.empresa.get("preguntas_duena")) and ctx().servicios.puede_oir(g.empresa)}
 
 
 def _pendientes(nuevo: bool = False) -> dict:
@@ -381,6 +384,10 @@ def _los_que_esperan(volver: str) -> dict:
     for i in x["llamar"] + x["por_venir"] + x["escritos"]:
         i["sede"] = A.leer_pedido_guardado(i["pedido"], A.sedes(g.empresa))["sede"]
         i["en_curso"] = i["cita"] or A.cita_en_curso(en_curso.get(i["numero"], []), c.ahora())
+    # v3.51: a quién se le puede recordar: lo último se lo escribieron el bot o ella, y no contestó
+    recordables = {t["numero"] for t in c.almacen.contactos(g.empresa["id"], limite=P.MAXIMO_CONTACTOS) if t.get("ultimo_de") in ("bot", "negocio")
+                   and c.ahora() - t["ultimo_contacto"] < V.VENTANA} if ordenes.activas(g.empresa) else set()
+    x["recordables"] = recordables
     return {**x, **_para_resolver(x["p"]["confirmar"], volver)}
 
 
@@ -416,6 +423,13 @@ def resolver(accion):
         A.anotar_comentario(c.almacen, eid, tarjeta, "le llamé", ahora, _zona())
         sigue = A.anotar_llamada(c.almacen, eid, tarjeta, cita, ahora, _zona())
         flash(f"Anotado: ya le llamaste a {nombre}. " + ("Queda en Pendientes hasta que acuerden el día: si ya quedaron, cuéntaselo a tu bot." if sigue else "Ya tiene su cita."), "ok")
+    elif accion == "recordar":  # v3.51: solicitud n.º 5 de la doctora
+        numero = numero or (tarjeta or {}).get("numero") or ""
+        if not ordenes.activas(g.empresa) or not numero or form.get("horas") not in encargos.OPCIONES and not form.get("cancelar"):
+            abort(404)
+        r = c.servicios.recordar_si_no_responde(g.empresa, numero, nombre, g.usuario["nombre"], ahora, float(form.get("horas") or 0), cancelar=bool(form.get("cancelar")))
+        flash(r["motivo"] if not r["ok"] else f"Listo: a {nombre} ya no se le recuerda." if form.get("cancelar") else f"Listo: si {nombre} no responde, tu bot le recuerda {r['recuerda']}.",
+              "ok" if r["ok"] else "error")
     elif accion == "quitar":
         A.cerrar_pendiente(c.almacen, eid, tarjeta, ahora)
         flash(f"{nombre} ya no sale en la lista.", "ok")
@@ -485,12 +499,14 @@ def _contar_de_alguien(texto: str, duena: bool):
     if not request.headers.get("X-Mini"):
         return redirect(url_for(".preguntar") + "#ultimo")
     if not turno:
-        return jsonify(respuesta="No te entendí. Dime en qué quedaron: el día, la hora y el consultorio, o si ya no va a venir.", hechos="", pendiente=True)
+        return jsonify(respuesta="No te entendí. Dime en qué quedaron, o pídeme algo: por ejemplo, «pregúntale qué se le ofrece».", hechos="", pendiente=True)
     x, quien = _pendientes(nuevo=True), numero or (tarjeta or {}).get("numero")
     esperan = {i["numero"] for lista in ("llamar", "por_venir", "escritos", "sin_cerrar") for i in x[lista]} | {i.get("paciente_telefono") for i in x["p"]["confirmar"]}
     sigue = quien in esperan if quien else bool(cita) and cita["id"] in {i["id"] for i in x["p"]["confirmar"]}
+    encargo = encargos.de(c.almacen.empresa(eid), quien, c.ahora()) if quien else None
+    sigue = sigue or bool(encargo and encargo["bot"] and encargo["fecha"] == turno["fecha"])  # el bot le acaba de escribir: falta ver qué dice
     return jsonify(respuesta=turno["respuesta"], pendiente=sigue,
-                   hechos=render_template("negocio/_hechos.html", hechos_de=turno["hechos"]) if turno["hechos"] else "")
+                   hechos=render_template("negocio/_hechos.html", hechos_de=turno["hechos"], a_mano_de=turno.get("a_mano")) if turno["hechos"] or turno.get("a_mano") else "")
 
 
 def _con_audio(vista):
@@ -762,7 +778,7 @@ def cita(cid):
     comprobante = c.almacen.archivo(g.empresa["id"], actual["comprobante_id"]) if actual.get("comprobante_id") else None
     return render_template("negocio/cita.html", cita=actual, paciente=None, valores=valores, errores=errores,
                            comprobante_pdf=bool(comprobante) and reglas.tipo_de_archivo(comprobante["datos"]) == "application/pdf",
-                           sedes=A.sedes(g.empresa), hoy=_hoy())
+                           sedes=A.sedes(g.empresa), hoy=_hoy(), **_para_contar())
 
 
 @negocio.post("/citas/<int:cid>/estado")
@@ -809,7 +825,8 @@ def paciente(pid):
             return redirect(url_for(".paciente", pid=pid))
         valores = request.form
     citas = c.almacen.citas_de_paciente(g.empresa["id"], pid)
-    return render_template("negocio/paciente.html", paciente=actual, citas=citas, resumen=A.resumen_paciente(citas),
+    return render_template("negocio/paciente.html", paciente=actual, citas=citas, resumen=A.resumen_paciente(citas), **_para_contar(),
+                           tarjeta=c.almacen.contacto_por_numero(g.empresa["id"], actual["telefono"]) if actual.get("telefono") else None,
                            seguimientos={s["cita_id"]: {**s, "plan": plan[:1].upper() + plan[1:] if (plan := texto_plan(s, not g.sin_dinero)) else ""}
                                          for s in c.almacen.seguimientos(g.empresa["id"], pid)},
                            errores=errores, valores=valores)
@@ -877,7 +894,7 @@ def cliente(cid):
     pausa = c.almacen.pausado_hasta(eid, actual["numero"])
     tarjeta["pausado_hasta"] = pausa if reglas.esta_pausado(pausa, c.ahora()) else None
     paciente = c.almacen.paciente_por_telefono(eid, actual["numero"])
-    return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS, e=g.empresa)
+    return render_template("negocio/cliente.html", t=tarjeta, paciente=paciente, etapas=K.ETAPAS, e=g.empresa, volver=url_for(".cliente", cid=cid), **_para_contar())
 
 
 @negocio.post("/clientes/<int:cid>/reactivar")
@@ -887,6 +904,7 @@ def reactivar_bot(cid):
     c = ctx()
     actual = _contacto_o_404(cid)
     c.almacen.pausar(g.empresa["id"], actual["numero"], c.ahora())
+    c.servicios.bot_en_el_chat(g.empresa, actual["numero"], "", True, g.usuario["nombre"], c.ahora())
     if actual["numero"] in retomar.estado(g.empresa)["esperando"]:  # v3.36
         c.ejecutar(c.servicios.retomar_chat, g.empresa["id"], actual["numero"], c.ahora(), True)
         flash("Listo: el bot contesta ahora lo que esta persona había escrito.", "ok")

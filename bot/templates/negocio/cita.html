@@ -1,5 +1,7 @@
 {% extends "negocio/_base.html" %}
 {% from "negocio/_campos.html" import fila %}
+{% from "negocio/_resolver.html" import mini with context %}
+{% block cabeza %}{% if hace_cosas %}<script src="{{ url_for('static', filename='microfono.js') }}" defer></script><script src="{{ url_for('static', filename='mini.js') }}" defer></script>{% endif %}{% endblock %}
 {% block titulo %}{{ cita.paciente_nombre if cita else 'Nueva cita' }} · Agenda{% endblock %}
 {% macro campos_horario(v, errores, sedes) -%}
   {{ fila('fecha', 'Fecha', v.get('fecha'), errores, tipo='date', extra='required') }}
@@ -30,6 +32,7 @@
 </dl>
 <div class="acciones">{% set wa = escribirle(cita) %}{% if wa %}<a class="boton principal" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle por WhatsApp</a>{% endif %}<a class="boton" href="{{ url_for('negocio.paciente', pid=cita.paciente_id) }}">Ver paciente</a></div>
 {% if wa %}<p class="suave chico">Abre su chat con el mensaje «¿me confirmas tu cita?» ya escrito; lo revisas y lo envías tú.</p>{% endif %}
+{{ mini('cita', cita.id, cita.paciente_telefono, True) }}
 
 {% set pago_web = cita.estado in ('confirmada', 'por_confirmar') and (cita.avisos or {}).get('pago') %}
 {% if not g.sin_dinero and (cita.estado in ('pendiente_pago', 'por_revisar') or pago_web or cita.comprobante_id or cita.adelanto_pedido) %}

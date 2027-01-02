@@ -48,13 +48,34 @@
 </div>
 {% endmacro %}
 {# v3.46: contarle al bot en qué quedaron, desde la misma persona. `campo` es «contacto» o «cita» #}
-{% macro mini(campo, id) %}
+{# v3.51: y pedirle que le escriba. `fija`: la persona no está en una lista de la que tenga que salir #}
+{% macro mini(campo, id, numero='', fija=False) %}
 {% if hace_cosas %}
-<form method="post" action="{{ url_for('negocio.preguntar') }}" class="escribir mini" data-mini data-por-hacer>
+{% if numero %}{{ encargo_de(numero) }}{% endif %}
+<form method="post" action="{{ url_for('negocio.preguntar') }}" class="escribir mini" data-mini data-por-hacer{% if fija %} data-fija{% endif %}>
   <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="{{ campo }}" value="{{ id }}">
-  {{ cuadro('¿En qué quedaron?') }}
+  {{ cuadro('Cuéntame o pídeme') }}
 </form>
 <div class="respuesta" aria-live="polite"></div>
+{% endif %}
+{% endmacro %}
+{# v3.51: en qué va lo que ella le pidió al bot que le escriba #}
+{% macro encargo_de(numero) %}{% set x = encargos.get(numero) %}
+{% if x and (x.bot or x.recordar or x.recordado) %}
+<p class="encargo texto-pedido">{% if x.bot %}Tu bot le escribió {{ hace(x.fecha) }}: «{{ x.texto }}» {% endif %}{% if x.fallo %}<strong>WhatsApp no lo entregó: escríbele tú.</strong>{% else %}{% if x.recordado %}Le recordó {{ hace(x.recordado) }}. {% endif %}{% if x.contesto %}<strong>Contestó {{ hace(x.contesto) }}.</strong>{% elif x.recordar %}Si no responde, le recuerda el {{ x.recordar | dia_local | dia_largo }} a las {{ x.recordar | hora }}.{% else %}Todavía no responde.{% endif %}{% endif %}</p>
+{% endif %}
+{% endmacro %}
+{# v3.51: solicitud n.º 5 de la doctora #}
+{% macro recordar(campo, id, numero) %}{% set x = encargos.get(numero) %}
+{% if hace_cosas and x and x.recordar %}
+<form method="post" action="{{ url_for('negocio.resolver', accion='recordar') }}" class="ya-llame" data-por-hacer>{{ ocultos(campo, id) }}<input type="hidden" name="cancelar" value="1"><button class="boton" type="submit">Ya no recordarle</button></form>
+{% elif hace_cosas and numero in recordables and not (x and x.fallo) %}
+<details class="recordar" data-por-hacer><summary class="boton">Recordarle si no responde</summary>
+  <form method="post" action="{{ url_for('negocio.resolver', accion='recordar') }}">{{ ocultos(campo, id) }}
+    <label>¿Cuándo? <select name="horas">{% for h, dice in horas_recordar.items() %}<option value="{{ h }}"{% if h == '3' %} selected{% endif %}>{{ dice }}</option>{% endfor %}</select></label>
+    <p class="suave chico">Tu bot le escribe una sola vez, y solo si no contestó antes.</p>
+    <button class="boton principal" type="submit">Dejarlo listo</button>
+  </form></details>
 {% endif %}
 {% endmacro %}
 {% macro ya_llame(id, otra=False) %}
@@ -77,8 +98,8 @@
     <a class="boton texto" href="{{ url_for('negocio.cliente', cid=i.id) }}">Ver tarjeta</a>
     {% endif %}
   </div>
-  {{ mini('contacto', i.id) }}
-  {% if hace_cosas %}{{ ya_llame(i.id, i.llamada) }}{% endif %}
+  {{ mini('contacto', i.id, i.numero) }}
+  {% if hace_cosas %}{{ ya_llame(i.id, i.llamada) }}{{ recordar('contacto', i.id, i.numero) }}{% endif %}
   {{ resolver('contacto', i.id, i.comentario, i.en_curso, sede=i.sede, plegado=hace_cosas, quitar='Listo, quitar de la lista' if i.tipo == 'espera' else 'No va a venir: quitar de la lista' if i.tipo in ('sin_dia', 'llamada') else 'Quitar de la lista' if i.en_curso else 'Canceló: quitar de la lista') }}
 </li>
 {% endmacro %}

@@ -117,6 +117,13 @@ PLANTILLAS = {
         "botones": [],
         "ejemplo": ["Ana"],
     },
+    # v3.51: lo que la dueña le pide al bot que le diga a un paciente que no escribió en 24 horas
+    "mensaje": {
+        "nombre": "mensaje_del_consultorio",
+        "cuerpo": "Hola, {{1}}. Te escribimos de parte de {doctora}: {{2}} Puedes responder a este mensaje y te ayudamos por aquí.",
+        "botones": [],
+        "ejemplo": ["Ana", "¿qué se te ofrece? Queremos ayudarte con tu consulta."],
+    },
     # v3.21: aviso técnico para Hugo (por ejemplo, la base de Neon por agotar sus horas gratis)
     "tecnico": {
         "nombre": "aviso_tecnico_bot",

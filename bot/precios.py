@@ -115,6 +115,11 @@ def de_la_duena(tarjeta: dict | None) -> set:
                              if de == "negocio" and not str(texto).startswith("[Automático]")))
 
 
+def de_lo_dicho(texto: str) -> set:
+    """v3.51: los montos que la dueña nombró al pedirle al bot que le escriba a alguien."""
+    return _permisos(texto)
+
+
 def fuera_de_lista(texto: str, permitidos: set) -> list[str]:
     """Lo que el mensaje dice de dinero y no está en la lista; [] si está todo bien."""
     malos = [f"«{escrito}»" for valor, escrito in montos(texto).items() if valor not in permitidos]

@@ -1,5 +1,5 @@
 {# Quiénes esperan una respuesta, por secciones. La usan «Avisos» (con la app) y «Pendientes» (sin ella) #}
-{% from "negocio/_resolver.html" import persona, resolver, mini with context %}
+{% from "negocio/_resolver.html" import persona, resolver, mini, recordar with context %}
 {% if llamar %}
 <section class="seccion" aria-labelledby="t-llamar" data-zona="urgente">
   <h2 id="t-llamar">Urgente: llámales <span class="contador" data-cuenta="urgente">{{ llamar | length }}</span></h2>
@@ -29,7 +29,8 @@
         <a class="boton" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>{% endif %}
         <a class="boton texto" href="{{ url_for('negocio.cita', cid=c.id) }}">Ver y confirmar</a>
       </div>
-      {{ mini('cita', c.id) }}
+      {{ mini('cita', c.id, c.paciente_telefono) }}
+      {{ recordar('cita', c.id, c.paciente_telefono) }}
       {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono, plegado=hace_cosas) }}</li>
     {% endfor %}
   </ul>

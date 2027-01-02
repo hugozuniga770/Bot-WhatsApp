@@ -24,7 +24,7 @@ document.addEventListener("DOMContentLoaded", () => {
       crecer(campo);
       decir(r.respuesta);
       if (r.hechos) respuesta.insertAdjacentHTML("beforeend", r.hechos.trim()); // la plantilla del bot, con todo escapado
-      if (r.pendiente === false && tarjeta) {
+      if (r.pendiente === false && tarjeta && !("fija" in form.dataset)) {
         tarjeta.classList.add("resuelta");
         tarjeta.querySelectorAll("[data-por-hacer]").forEach((x) => x.remove());
         const cuenta = document.querySelector(`[data-cuenta="${tarjeta.closest("[data-zona]")?.dataset.zona}"]`);

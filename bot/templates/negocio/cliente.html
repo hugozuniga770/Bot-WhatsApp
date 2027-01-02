@@ -1,4 +1,6 @@
 {% extends "negocio/_base.html" %}
+{% from "negocio/_resolver.html" import mini with context %}
+{% block cabeza %}{% if hace_cosas %}<script src="{{ url_for('static', filename='microfono.js') }}" defer></script><script src="{{ url_for('static', filename='mini.js') }}" defer></script>{% endif %}{% endblock %}
 {% block titulo %}{{ t.nombre_visible or (t.numero | telefono) }} · Clientes{% endblock %}
 {% block contenido %}
 <p><a href="{{ url_for('negocio.clientes') }}">Todas las tarjetas</a></p>
@@ -30,7 +32,7 @@
   {% endif %}
   {% if t.pausado_hasta %}
   <div class="caja">
-    <p class="chico">⏸ {% if e.retomar_siempre and e.retomar_min %}El bot espera a que le contestes tú. Si escribe y nadie le contesta en {{ e.retomar_min }} minutos, sigue el bot.{% else %}El bot no le responde hasta las {{ t.pausado_hasta | hora }} (respondiste tú o pidió hablar con una persona).{% endif %}</p>
+    <p class="chico">⏸ {% if t.numero in (e.callados or []) %}El bot no le contesta porque la atiendes tú.{% elif e.retomar_siempre and e.retomar_min %}El bot espera a que le contestes tú. Si escribe y nadie le contesta en {{ e.retomar_min }} minutos, sigue el bot.{% else %}El bot no le responde hasta las {{ t.pausado_hasta | hora }} (respondiste tú o pidió hablar con una persona).{% endif %}</p>
     <form method="post" action="{{ url_for('negocio.reactivar_bot', cid=t.id) }}">
       <input type="hidden" name="csrf" value="{{ csrf() }}">
       <button class="boton chico" type="submit">Que el bot vuelva a responder</button>
@@ -55,6 +57,7 @@
     {% endif %}
   </div>
 </div>
+{{ mini('contacto', t.id, t.numero, True) }}
 
 <section class="seccion">
   <h2>Ordenar esta tarjeta</h2>
