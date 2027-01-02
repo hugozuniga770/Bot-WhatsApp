@@ -622,8 +622,9 @@ def plantillas_meta(eid):
     creadas, errores = [], []
     if request.form.get("accion") == "crear":
         cfg = V.config(empresa)
+        solo = request.form.get("solo")  # v3.50.1: crear una sola, sin las demás que falten
         for tipo, p in V.PLANTILLAS.items():
-            if p["nombre"] in estados:
+            if p["nombre"] in estados or solo and tipo != solo:
                 continue
             envio = whatsapp.crear_plantilla(waba, V.definicion_meta(tipo, cfg))
             (creadas if envio else errores).append(p["nombre"] if envio else f"{p['nombre']} ({envio.detalle or envio.codigo})")
@@ -671,21 +672,34 @@ def pedidos_a_agenda(eid):
 @requiere_admin
 def mensaje_cliente(eid):
     """v3.14: el admin escribe a un cliente desde el número del negocio (queda en la conversación del bot).
-    Meta solo deja mandar texto libre si el cliente escribió en las últimas 24 horas."""
+    Meta solo deja mandar texto libre si el cliente escribió en las últimas 24 horas.
+    v3.50.1: después de las 24 horas, con `pendiente` va la plantilla consulta_pendiente en vez del texto."""
+    from . import avisos as V
     c = ctx()
     empresa = _empresa_o_404(eid)
     numero = "".join(ch for ch in request.form.get("numero", "") if ch.isdigit())
     if len(numero) == 8:
         numero = "591" + numero
     texto = request.form.get("texto", "").strip()[:2000]
+    plantilla = None
+    if request.form.get("pendiente") == "1":
+        plantilla = V.plantilla_aprobada("pendiente", (empresa.get("avisos_plantillas") or {}).get("estados") or {})
+        if not plantilla:
+            flash("Meta todavía no aprobó la plantilla consulta_pendiente: créala o revisa su estado en «Plantillas de Meta».", "error")
+            return redirect(url_for(".detalle", eid=eid) + "#avisos")
+        nombre = V.limpiar_parametro(request.form.get("nombre", "").strip()[:40] or "buen día").rstrip(".")
+        texto = V.texto("pendiente", [nombre], V.config(empresa))
     como_json = request.form.get("formato") == "json"
     if len(numero) < 10 or not texto:
         if como_json:
             return {"ok": False, "motivo": "faltan_datos"}, 400
         flash("Escribe el número del cliente y el mensaje.", "error")
         return redirect(url_for(".detalle", eid=eid))
-    s = E.secretos_de(empresa, c.cifrador)
-    envio = c.verificador.enviar_prueba(s["whatsapp_token"], empresa.get("phone_number_id", ""), numero, texto)
+    if plantilla:
+        envio = c.servicios.whatsapp_de(empresa).enviar_plantilla(numero, plantilla, "es", [nombre])
+    else:
+        s = E.secretos_de(empresa, c.cifrador)
+        envio = c.verificador.enviar_prueba(s["whatsapp_token"], empresa.get("phone_number_id", ""), numero, texto)
     ahora = c.ahora()
     if envio.ok:
         c.almacen.agregar(eid, numero, "assistant", texto, ahora)
