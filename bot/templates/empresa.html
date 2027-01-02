@@ -122,7 +122,9 @@
     <form method="post" action="{{ url_for('panel.mensaje_cliente', eid=e.id) }}" style="display:grid;gap:8px;margin-top:10px">
       <input type="hidden" name="csrf" value="{{ csrf() }}">
       <label>Número del cliente <input name="numero" inputmode="tel" placeholder="Por ejemplo 70012345" required></label>
-      <label>Mensaje <textarea name="texto" rows="3" required></textarea></label>
+      <label>Mensaje <textarea name="texto" rows="3"></textarea></label>
+      <label><input type="checkbox" name="pendiente" value="1"> Ya pasaron 24 horas: mandar «quedó sin respuesta» en vez del mensaje (cuesta unos USD 0,011)</label>
+      <label>Nombre, solo para ese aviso <input name="nombre" maxlength="40"></label>
       <p class="ayuda">Meta solo deja mandar mensajes libres a quien escribió en las últimas 24 horas. El mensaje queda en la conversación, así el bot sabe qué se le dijo.</p>
       <button class="boton" type="submit" data-ocupado="Enviando…">Enviar</button>
     </form>

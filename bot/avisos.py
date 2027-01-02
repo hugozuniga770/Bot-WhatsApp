@@ -109,6 +109,14 @@ PLANTILLAS = {
         "botones": [],
         "ejemplo": ["Giovanna", "Mañana tienes 3 citas. Falta confirmar: Ana a las 18:30."],
     },
+    # v3.50: a quien quedó sin respuesta y ya pasaron las 24 horas (lo manda el admin desde el panel)
+    "pendiente": {
+        "nombre": "consulta_pendiente",
+        "cuerpo": "Hola, {{1}}. Perdón por la demora: el mensaje que le escribiste a {doctora} quedó sin respuesta. "
+                  "Si todavía necesitas ayuda, responde aquí y seguimos con tu consulta.",
+        "botones": [],
+        "ejemplo": ["Ana"],
+    },
     # v3.21: aviso técnico para Hugo (por ejemplo, la base de Neon por agotar sus horas gratis)
     "tecnico": {
         "nombre": "aviso_tecnico_bot",

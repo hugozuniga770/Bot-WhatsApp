@@ -362,6 +362,32 @@ def test_RF66_el_admin_escribe_a_un_cliente_y_queda_en_la_conversacion(admin, em
     assert almacen.historial(empresa["id"], "59170001234")[-1] == {"role": "assistant", "content": "Disculpe, hoy la agenda está llena."}
 
 
+def test_RF144_despues_de_24_horas_va_la_plantilla_y_no_el_texto(admin, empresa, almacen, whatsapp, verificador, ahora):
+    web, csrf = admin
+    mandadas = []
+    whatsapp.enviar_plantilla = lambda *a: mandadas.append(a) or Envio(True)
+    datos = {"csrf": csrf, "numero": "59170001234", "pendiente": "1", "nombre": "Ana"}
+    r = web.post(f"/panel/empresas/{empresa['id']}/mensaje-cliente", data=datos, follow_redirects=True)
+    assert "todavía no aprobó" in r.get_data(as_text=True) and not mandadas
+    almacen.actualizar_empresa(empresa["id"], {"avisos_plantillas": {"estados": {"consulta_pendiente": "APPROVED"}}}, ahora)
+    web.post(f"/panel/empresas/{empresa['id']}/mensaje-cliente", data=datos)
+    web.post(f"/panel/empresas/{empresa['id']}/mensaje-cliente", data={**datos, "nombre": ""})
+    assert mandadas == [("59170001234", "consulta_pendiente", "es", [n]) for n in ("Ana", "buen día")]
+    dicho = [m["content"] for m in almacen.historial(empresa["id"], "59170001234")]
+    assert dicho[0].startswith("Hola, Ana. Perdón por la demora") and dicho[1].startswith("Hola, buen día.") and "{" not in "".join(dicho)
+    assert not any(x[0] == "prueba" for x in verificador.llamadas)
+
+
+def test_RF144_se_puede_crear_esa_sola_plantilla(admin, empresa, almacen, whatsapp, ahora):
+    web, csrf = admin
+    almacen.actualizar_empresa(empresa["id"], {"coexistencia": {"waba_id": "123"}}, ahora)
+    creadas = []
+    whatsapp.plantillas = lambda waba: {}
+    whatsapp.crear_plantilla = lambda waba, d: creadas.append(d["name"]) or Envio(True)
+    web.post(f"/panel/empresas/{empresa['id']}/plantillas", data={"csrf": csrf, "accion": "crear", "solo": "pendiente"})
+    assert creadas == ["consulta_pendiente"]
+
+
 def test_RF66_si_meta_lo_rechaza_se_explica_la_regla_de_las_24_horas(admin, empresa, verificador):
     web, csrf = admin
     verificador.envio = Envio(False, 131047, "Re-engagement message")
