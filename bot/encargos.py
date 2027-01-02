@@ -1,4 +1,4 @@
-"""v3.51: la dueña le pide al bot que le escriba a una persona, y él le cuenta qué contestó (BOT-RF-145 y 146).
+"""v3.51: la dueña le pide al bot que le escriba a una persona, y él le cuenta qué contestó (BOT-RF-146 y 147).
 
 Pedido de Hugo del 02/01/2027: «háblale a tal paciente y pregúntale qué necesita, y que el bot le diga: buenas tardes, ¿qué se le ofrece?».
 Y solicitud n.º 5 de la doctora: si la paciente no responde, mandarle un recordatorio pasado un rato. Se guarda con la empresa (campo «encargos»):

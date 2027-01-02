@@ -264,7 +264,7 @@ def test_RF132_un_pedido_no_se_confunde_con_la_respuesta_a_lo_que_pregunto_el_bo
     assert almacen.cita(1, gente["luis"]["id"])["estado"] == "no_asistio"
 
 
-def test_RF147_desde_su_propio_chat_de_whatsapp_tambien_hace(servicios, almacen, asistente, activa, gente, ahora):  # noqa: F811
+def test_RF148_desde_su_propio_chat_de_whatsapp_tambien_hace(servicios, almacen, asistente, activa, gente, ahora):  # noqa: F811
     asistente.herramientas_a_usar = [("buscar_paciente", {"texto": "Luis"}), ("marcar", lambda antes: {"persona": antes[0]["pacientes"][0]["persona"], "que": "no_vino"})]
     asistente.respuestas = ["Anotado: Luis no vino."]
     turno = servicios.preguntar(activa, "Luis no vino", ahora)

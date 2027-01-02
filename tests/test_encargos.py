@@ -1,4 +1,4 @@
-"""v3.51: el bot le escribe a un paciente cuando la dueña lo pide. Requisitos BOT-RF-145 (escribirle), 146 (recordarle si no responde) y 147 (desde donde sea)."""
+"""v3.51: el bot le escribe a un paciente cuando la dueña lo pide. Requisitos BOT-RF-146 (escribirle), 147 (recordarle si no responde) y 148 (desde donde sea)."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -46,8 +46,8 @@ def llega(servicios, almacen, texto, cuando, numero=ILMA, tipo="text", id_=None)
     return servicios.atender(almacen.empresa(1), MensajeEntrante(id_ or f"w{cuando.timestamp()}", numero, tipo, texto), cuando)
 
 
-# ------------------------------------------------------------------ RF-145
-def test_RF145_le_escribe_y_cuando_contesta_sigue_el_bot_y_ella_se_entera(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
+# ------------------------------------------------------------------ RF-146
+def test_RF146_le_escribe_y_cuando_contesta_sigue_el_bot_y_ella_se_entera(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
     r = escribe(o)
     assert r["ok"] and whatsapp.enviados == [(ILMA, HOLA)] and o.hechos[0]["texto"] == f"Ilma Rojas: el bot le escribió «{HOLA}»"
     assert almacen.historial(1, ILMA)[-1] == {"role": "assistant", "content": HOLA}
@@ -63,18 +63,18 @@ def test_RF145_le_escribe_y_cuando_contesta_sigue_el_bot_y_ella_se_entera(o, ser
     assert sum("contestó" in a["titulo"] for a in almacen.empresa(1)["bandeja"]) == 1
 
 
-def test_RF145_solo_a_quien_busco_y_una_vez_por_pedido(o, whatsapp):  # noqa: F811
+def test_RF146_solo_a_quien_busco_y_una_vez_por_pedido(o, whatsapp):  # noqa: F811
     assert "Busca primero" in o.ejecutar("escribirle", {"persona": "c99", "texto": "Hola"})["motivo"]
     assert escribe(o)["ok"] and "ya le escribiste" in escribe(o)["motivo"] and len(whatsapp.enviados) == 1
 
 
-def test_RF145_pasadas_24_horas_se_lo_deja_listo_para_mandarlo_ella(o, almacen, whatsapp, ahora):  # noqa: F811
+def test_RF146_pasadas_24_horas_se_lo_deja_listo_para_mandarlo_ella(o, almacen, whatsapp, ahora):  # noqa: F811
     r = escribe(o, "Ana", "¿Qué se te ofrece?")
     assert not r["ok"] and "24 horas" in r["motivo"] and whatsapp.enviados == [] and o.hechos == []
     assert o.a_mano == [{"numero": ANA, "nombre": "Ana Paz", "texto": "¿Qué se te ofrece?"}]
 
 
-def test_RF145_con_la_plantilla_aprobada_sale_igual(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
+def test_RF146_con_la_plantilla_aprobada_sale_igual(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
     e = almacen.empresa(1)
     almacen.actualizar_empresa(1, {"avisos": {**e["avisos"], "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
     o = nuevo(almacen, servicios, ahora)
@@ -82,7 +82,7 @@ def test_RF145_con_la_plantilla_aprobada_sale_igual(almacen, servicios, chat, wh
     assert whatsapp.plantillas_enviadas == [(ANA, "mensaje_del_consultorio", ["Ana", "¿Qué se te ofrece?"])]
 
 
-def test_RF145_no_le_escribe_a_la_familia_ni_inventa_precios(almacen, servicios, chat, whatsapp, gente, ahora):  # noqa: F811
+def test_RF146_no_le_escribe_a_la_familia_ni_inventa_precios(almacen, servicios, chat, whatsapp, gente, ahora):  # noqa: F811
     almacen.actualizar_empresa(1, {"cuidar_precios": True}, ahora)
     o = nuevo(almacen, servicios, ahora)
     assert "precio" in escribe(o, texto="La sesión está Bs 777")["motivo"]
@@ -92,7 +92,7 @@ def test_RF145_no_le_escribe_a_la_familia_ni_inventa_precios(almacen, servicios,
     assert "familia" in escribe(nuevo(almacen, servicios, ahora))["motivo"] and len(whatsapp.enviados) == 1
 
 
-def test_RF145_a_un_contacto_guardado_en_el_celular_tambien_lo_atiende(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
+def test_RF146_a_un_contacto_guardado_en_el_celular_tambien_lo_atiende(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
     almacen.agenda_contacto(1, ILMA, "Ilma Rojas", True, ahora)
     assert llega(servicios, almacen, "Hola", ahora) == "en_agenda"
     assert escribe(o)["ok"]
@@ -101,7 +101,7 @@ def test_RF145_a_un_contacto_guardado_en_el_celular_tambien_lo_atiende(o, servic
     assert llega(servicios, almacen, "Gracias", ahora + timedelta(minutes=3)) == "en_agenda"
 
 
-def test_RF145_si_whatsapp_no_lo_entrega_se_le_dice(o, servicios, almacen, whatsapp, monkeypatch, ahora):  # noqa: F811
+def test_RF146_si_whatsapp_no_lo_entrega_se_le_dice(o, servicios, almacen, whatsapp, monkeypatch, ahora):  # noqa: F811
     monkeypatch.setattr(whatsapp, "enviar_texto", lambda n, t: Envio(True, id="wamid.X"))
     assert escribe(o, recordar_en_horas=3)["ok"]
     servicios.registrar_falla(almacen.empresa(1), FallaDeEntrega("wamid.X", ILMA, 131026), ahora)
@@ -109,7 +109,7 @@ def test_RF145_si_whatsapp_no_lo_entrega_se_le_dice(o, servicios, almacen, whats
     assert e["bandeja"][-1]["titulo"] == "No le llegó tu mensaje a Ilma Rojas" and e["encargos"][ILMA]["fallo"] and not e["encargos"][ILMA]["recordar"]
 
 
-def test_RF145_ver_conversacion_y_callar_de_verdad(o, servicios, almacen, whatsapp, ahora):  # noqa: F811
+def test_RF146_ver_conversacion_y_callar_de_verdad(o, servicios, almacen, whatsapp, ahora):  # noqa: F811
     almacen.actualizar_empresa(1, {"retomar_min": 10, "retomar_siempre": True}, ahora)
     almacen.anotar_contacto(1, ILMA, ahora, lineas_despues=[("cliente", "Me duele la rodilla")])
     r = o.ejecutar("ver_conversacion", {"persona": quien(o, "Ilma")})
@@ -120,8 +120,8 @@ def test_RF145_ver_conversacion_y_callar_de_verdad(o, servicios, almacen, whatsa
     assert llega(servicios, almacen, "¿Hola?", ahora + timedelta(minutes=2)) == "respondido"
 
 
-# ------------------------------------------------------------------ RF-146
-def test_RF146_si_no_responde_le_recuerda_una_sola_vez(o, servicios, almacen, whatsapp, ahora):  # noqa: F811
+# ------------------------------------------------------------------ RF-147
+def test_RF147_si_no_responde_le_recuerda_una_sola_vez(o, servicios, almacen, whatsapp, ahora):  # noqa: F811
     assert "a las 19:00" in escribe(o, recordar_en_horas=3)["hecho"]
     assert servicios.recordar_encargos(almacen.empresa(1), ahora + timedelta(hours=2)) == 0
     assert servicios.recordar_encargos(almacen.empresa(1), ahora + timedelta(hours=3)) == 1
@@ -130,7 +130,7 @@ def test_RF146_si_no_responde_le_recuerda_una_sola_vez(o, servicios, almacen, wh
 
 
 @pytest.mark.parametrize("que", ["contesta", "reacciona", "la_agendo", "cancela"])
-def test_RF146_no_le_recuerda_si_ya_no_hace_falta(o, servicios, almacen, whatsapp, gente, ahora, que):  # noqa: F811
+def test_RF147_no_le_recuerda_si_ya_no_hace_falta(o, servicios, almacen, whatsapp, gente, ahora, que):  # noqa: F811
     escribe(o, recordar_en_horas=3)
     luego = ahora + timedelta(hours=1)
     if que in ("contesta", "reacciona"):
@@ -144,7 +144,7 @@ def test_RF146_no_le_recuerda_si_ya_no_hace_falta(o, servicios, almacen, whatsap
     assert servicios.recordar_encargos(almacen.empresa(1), ahora + timedelta(hours=3)) == 0 and len(whatsapp.enviados) == antes
 
 
-def test_RF146_tambien_si_le_escribio_ella_a_mano(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
+def test_RF147_tambien_si_le_escribio_ella_a_mano(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
     pide = {"persona": quien(o, "Ilma"), "horas": 3, "texto": "¿Le agendo su cita?"}
     assert "nadie le contestó" in o.ejecutar("recordar_si_no_responde", pide)["motivo"]
     servicios.registrar_eco(almacen.empresa(1), EcoDelNegocio("e1", ILMA, "text", "¿Qué día puede venir?"), ahora)
@@ -157,13 +157,13 @@ def test_RF146_tambien_si_le_escribio_ella_a_mano(o, servicios, almacen, whatsap
     ("2026-11-07 16:00", 3, None, "2026-11-07 19:00"), ("2026-11-07 19:30", 3, None, "2026-11-08 08:30"), ("2026-11-07 23:30", 3, None, "2026-11-08 08:30"),
     ("2026-11-07 16:00", 20, "2026-11-08 10:00", "2026-11-08 09:30"), ("2026-11-07 16:00", 20, "2026-11-08 03:00", "2026-11-07 20:30"),
     ("2026-11-07 16:00", 3, "2026-11-07 16:40", None), ("2026-11-07 21:30", 3, "2026-11-08 02:00", None)])
-def test_RF146_de_dia_y_antes_de_que_whatsapp_cierre(ahora_es, horas, cierra, toca):
+def test_RF147_de_dia_y_antes_de_que_whatsapp_cierre(ahora_es, horas, cierra, toca):
     r = encargos.cuando_recordar(bo(ahora_es), horas, bo(cierra) if cierra else None, ZONA)
     assert r == (bo(toca) if toca else None)
 
 
-# ------------------------------------------------------------------ RF-147: desde cada pantalla
-def test_RF147_desde_la_persona_en_avisos_sigue_en_la_lista_y_se_ve_que_va(app, almacen, asistente, whatsapp, activa, gente, chat, ahora):  # noqa: F811
+# ------------------------------------------------------------------ RF-148: desde cada pantalla
+def test_RF148_desde_la_persona_en_avisos_sigue_en_la_lista_y_se_ve_que_va(app, almacen, asistente, whatsapp, activa, gente, chat, ahora):  # noqa: F811
     web, csrf, _ = entrar(app, almacen, activa, ahora)
     almacen.anotar_contacto(1, ILMA, ahora - timedelta(hours=2), lineas_despues=[("cliente", "¿Ese es el remedio?")])
     asistente.herramientas_a_usar = [("escribirle", {"persona": f"c{gente['ilma']['id']}", "texto": HOLA})]
@@ -182,7 +182,7 @@ def test_RF147_desde_la_persona_en_avisos_sigue_en_la_lista_y_se_ve_que_va(app, 
     assert web.post("/negocio/hoy/recordar", data={**datos, "horas": "99"}).status_code == 404
 
 
-def test_RF147_el_cuadro_esta_en_todas_las_pantallas_de_la_persona(app, almacen, activa, gente, ahora):  # noqa: F811
+def test_RF148_el_cuadro_esta_en_todas_las_pantallas_de_la_persona(app, almacen, activa, gente, ahora):  # noqa: F811
     web, csrf, _ = entrar(app, almacen, activa, ahora)
     luis = almacen.paciente_por_telefono(1, LUIS)
     rutas = ["/negocio/hoy", f"/negocio/citas/{gente['luis']['id']}", f"/negocio/pacientes/{luis['id']}", f"/negocio/clientes/{gente['ilma']['id']}"]
@@ -193,7 +193,7 @@ def test_RF147_el_cuadro_esta_en_todas_las_pantallas_de_la_persona(app, almacen,
     assert all("data-mini" not in web.get(ruta).text for ruta in rutas)
 
 
-def test_RF147_pasadas_24_horas_sale_el_boton_con_el_mensaje(app, almacen, asistente, activa, gente, chat, ahora):  # noqa: F811
+def test_RF148_pasadas_24_horas_sale_el_boton_con_el_mensaje(app, almacen, asistente, activa, gente, chat, ahora):  # noqa: F811
     web, csrf, _ = entrar(app, almacen, activa, ahora)
     asistente.herramientas_a_usar = [("escribirle", {"cita": gente["ana"]["id"], "texto": "¿Viene el lunes?"})]
     asistente.respuestas = ["Te dejo el mensaje listo para que se lo mandes."]
@@ -203,9 +203,9 @@ def test_RF147_pasadas_24_horas_sale_el_boton_con_el_mensaje(app, almacen, asist
 
 
 @pytest.mark.parametrize("dicho", ["Pregúntale qué necesita", "dile que sí", "Escríbele a Ana", "háblale a Luis", "recuérdale mañana", "contéstale que mañana", "mándale la ubicación"])
-def test_RF147_un_pedido_corto_no_se_confunde_con_una_respuesta(activa, ahora, dicho):  # noqa: F811
+def test_RF148_un_pedido_corto_no_se_confunde_con_una_respuesta(activa, ahora, dicho):  # noqa: F811
     assert ordenes.es_para_hacer(activa, dicho, ahora)
 
 
-def test_RF147_dos_sesiones_y_cobre_200_sigue_siendo_una_respuesta(activa, ahora):  # noqa: F811
+def test_RF148_dos_sesiones_y_cobre_200_sigue_siendo_una_respuesta(activa, ahora):  # noqa: F811
     assert not ordenes.es_para_hacer(activa, "Le faltan dos y cobré 200", ahora)
