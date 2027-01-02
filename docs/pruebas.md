@@ -248,11 +248,13 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | Corrida | Resultado |
 |---|---|
 | Entorno de armado, sin base (memoria) | **1.022 passed**, 31 saltadas (las de PostgreSQL) |
-| En vivo (Render) | **Pendiente:** publicar y mirar en el registro que diga `aviso_en_la_sede=True` |
+| En vivo (Render) | Publicada el 31/12/2026 a las 16:22, con `aviso_en_la_sede=True` en el registro |
+| v3.49.1 · entorno de armado, sin base (memoria) | **1.023 passed**, 31 saltadas (las de PostgreSQL) |
 
 | Requisito | Pruebas |
 |---|---|
 | BOT-RF-143 (`test_aviso_sede.py`) | `test_RF143_se_pone_una_vez_solo_en_top_center_y_sin_tocar_lo_demas`, `test_RF143_los_demas_negocios_no_cambian`, `test_RF143_va_con_la_ubicacion_de_top_center_y_no_con_la_de_otra`, `test_RF143_va_en_la_confirmacion_y_los_recordatorios`, `test_RF143_va_en_el_resumen_de_la_reserva`, `test_RF143_no_opina_del_otro_consultorio` |
+| BOT-RF-119 (`test_aviso_sede.py`) | `test_RF119_la_ficha_nueva_de_top_center_y_las_otras_igual` |
 
 ## v3.48.1: seis detalles corregidos (31/12/2026)
 

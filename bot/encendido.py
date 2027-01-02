@@ -38,6 +38,8 @@ INSTRUCCION_13C = ("Top Center (Av. Beni): Sentirse Única está solo en el piso
                    "ni tiene relación con la doctora. El mensaje de la ubicación ya lo avisa; si das esa dirección tú, avísalo también. Si preguntan por el 13 C "
                    "o dicen que los atendieron ahí, acláralo con amabilidad y ofréceles su cita en el 13 B. No opines de ese lugar: ni de su calidad, ni de sus "
                    "permisos, ni de quienes trabajan ahí.")
+FICHA = "v3.49.1"  # después: el enlace de la ficha de Google Maps de Top Center (Hugo, 31/12/2026). INCOR y CIES, cuando Google las muestre
+MAPA_TOP_CENTER = "https://www.google.com/maps?cid=12031081856242884629"
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
@@ -215,6 +217,15 @@ def encender(almacen, ahora: datetime) -> list[int]:
                                  + ("" if puesto else " Falta ponerlo en la sede: no se encontró Top Center en «Cómo llegar»."), ahora)
         log.info("Encendido %s en la empresa %s: aviso_en_la_sede=%s", VECINO, e["id"], puesto)
         hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or FICHA in (e.get("encendidos") or []):
+            continue
+        cambios = con_el_mapa(e, "top center", MAPA_TOP_CENTER)
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), FICHA], **cambios}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya manda la ficha de Google Maps de Top Center, a pedido del administrador." if cambios
+                                 else "No se cambió el mapa de Top Center: no se encontró en «Cómo llegar».", ahora)
+        log.info("Encendido %s en la empresa %s: cambiado_en=%s", FICHA, e["id"], sorted(cambios))
+        hechos.append(e["id"])
     return sorted(set(hechos))
 
 
@@ -229,6 +240,37 @@ def con_el_aviso(sedes_info: str, clave: str, aviso: str) -> str:
             linea = " | ".join(partes)
         lineas.append(linea)
     return "\n".join(lineas)
+
+
+def con_el_mapa(empresa: dict, clave: str, mapa: str) -> dict:
+    """Los campos que cambian al poner otro enlace de Maps en esa sede. El anterior se cambia también donde esté escrito:
+    si quedara en el manual, saldrían los dos."""
+    lineas, viejos = [], set()
+    for linea in (empresa.get("sedes_info") or "").splitlines():
+        partes = [p.strip() for p in linea.split("|")]
+        if not linea.lstrip().startswith("#") and clave in " ".join(partes[:2]).casefold():
+            partes += [""] * (5 - len(partes))
+            viejos.add(partes[4])
+            partes[4] = mapa
+            linea = " | ".join(partes)
+        lineas.append(linea)
+    if not viejos:
+        return {}
+    viejos = {v for v in viejos if v.startswith("https://") and v != mapa}
+
+    def nuevo(valor):
+        if isinstance(valor, dict):
+            return {k: nuevo(v) for k, v in valor.items()}
+        if isinstance(valor, str):
+            for v in viejos:
+                valor = valor.replace(v, mapa)
+        return valor
+
+    cambios = {"sedes_info": "\n".join(lineas)}
+    for campo in ("info", "instrucciones_extra", "respuestas_rapidas", "cobro"):
+        if empresa.get(campo) and nuevo(empresa[campo]) != empresa[campo]:
+            cambios[campo] = nuevo(empresa[campo])
+    return cambios
 
 
 def con_los_dias(turnos: list[dict]) -> list[dict]:
