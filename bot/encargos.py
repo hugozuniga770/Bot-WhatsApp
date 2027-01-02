@@ -12,9 +12,10 @@ Solo hay uno por persona: el último.
 """
 from __future__ import annotations
 
+import difflib
 from datetime import datetime, time, timedelta
 
-from . import avisos
+from . import avisos, reglas
 
 VIGENCIA = timedelta(days=3)             # lo que dura el encargo: después, la persona vuelve a ser atendida como siempre
 HORAS = 3                                # cuánto se espera para recordarle, si ella no dijo
@@ -37,10 +38,21 @@ def nota(encargo: dict, dueno: str) -> str:
             f"ella, salvo que pida algo que solo {dueno} puede resolver. No des diagnósticos ni cambies lo que le indicaron.\n")
 
 
+def es_el_listo(listo: dict | None, escrito: str, ahora: datetime) -> bool:
+    """Si lo que salió de su celular es el mensaje que el bot le dejó escrito, aunque lo haya retocado."""
+    if not listo or not escrito or ahora - datetime.fromisoformat(listo["fecha"]) > VIGENCIA:
+        return False
+    a, b = reglas._plano(listo["texto"]), reglas._plano(escrito)
+    return a in b or difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.7
+
+
 def de(empresa: dict, numero: str, ahora: datetime) -> dict | None:
     """El encargo de esa persona, si todavía vale."""
     e = (empresa.get("encargos") or {}).get(numero)
-    return e if e and ahora - datetime.fromisoformat(e["fecha"]) <= VIGENCIA else None
+    if not e:
+        return None
+    desde = max(e["fecha"], e.get("recordado") or "", e["recordar"])  # v3.52: con un recordatorio puesto sigue valiendo hasta que salga, y después
+    return e if ahora - datetime.fromisoformat(desde) <= VIGENCIA else None
 
 
 def atiende(empresa: dict, numero: str, ahora: datetime) -> bool:

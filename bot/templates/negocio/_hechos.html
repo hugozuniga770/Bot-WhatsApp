@@ -1,1 +1,1 @@
-{% from "negocio/_escribir.html" import hechos, a_mano with context %}{% if hechos_de %}{{ hechos(hechos_de) }}{% endif %}{% if a_mano_de %}{{ a_mano(a_mano_de) }}{% endif %}
+{% from "negocio/_escribir.html" import hechos, a_mano with context %}{% if hechos_de %}{{ hechos(hechos_de) }}{% endif %}{% if a_mano_de %}{{ a_mano(a_mano_de) }}{% endif %}{% if tanda %}<div class="acciones"><a class="boton principal" href="{{ url_for('negocio.preguntar') }}#tanda">Ver los mensajes</a></div>{% endif %}

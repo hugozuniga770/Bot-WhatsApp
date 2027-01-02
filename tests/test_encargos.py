@@ -1,12 +1,13 @@
 """v3.51: el bot le escribe a un paciente cuando la dueña lo pide. Requisitos BOT-RF-146 (escribirle), 147 (recordarle si no responde) y 148 (desde donde sea)."""
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from bot import avisos, encargos, ordenes, preguntas
 from bot import pendientes as P
 from bot.reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante
-from bot.whatsapp import Envio
+from bot.whatsapp import Envio, WhatsApp
 from test_encuesta_y_vistas import bo
 from test_hoy_y_solicitudes import ANA, LUIS, ZONA, entrar, notificador  # noqa: F401
 from test_hoy_y_solicitudes import app, servicios  # noqa: F401
@@ -74,11 +75,14 @@ def test_RF146_pasadas_24_horas_se_lo_deja_listo_para_mandarlo_ella(o, almacen, 
     assert o.a_mano == [{"numero": ANA, "nombre": "Ana Paz", "texto": "¿Qué se te ofrece?"}]
 
 
-def test_RF146_con_la_plantilla_aprobada_sale_igual(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
+def test_RF146_con_la_plantilla_aprobada_ella_elige_si_se_paga(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
     e = almacen.empresa(1)
     almacen.actualizar_empresa(1, {"avisos": {**e["avisos"], "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
     o = nuevo(almacen, servicios, ahora)
-    assert escribe(o, "Ana", "¿Qué se te ofrece?")["ok"]
+    r = escribe(o, "Ana", "¿Qué se te ofrece?", pagando=True)
+    assert not r["ok"] and "Dile las dos opciones" in r["motivo"] and whatsapp.plantillas_enviadas == []  # nunca se paga sin preguntarle antes
+    o = nuevo(almacen, servicios, ahora, "mándalo tú")
+    assert escribe(o, "Ana", "¿Qué se te ofrece?", pagando=True)["ok"] and not almacen.empresa(1)["listos"]
     assert whatsapp.plantillas_enviadas == [(ANA, "mensaje_del_consultorio", ["Ana", "¿Qué se te ofrece?"])]
 
 
@@ -198,8 +202,8 @@ def test_RF148_pasadas_24_horas_sale_el_boton_con_el_mensaje(app, almacen, asist
     asistente.herramientas_a_usar = [("escribirle", {"cita": gente["ana"]["id"], "texto": "¿Viene el lunes?"})]
     asistente.respuestas = ["Te dejo el mensaje listo para que se lo mandes."]
     r = mini(web, csrf, cita=gente["ana"]["id"], texto="pregúntale si viene")
-    assert f"https://wa.me/{ANA}?text=%C2%BFViene%20el%20lunes%3F" in r["hechos"] and "Mandárselo a Ana Paz" in r["hechos"]
-    assert "Mandárselo a Ana Paz" in web.get("/negocio/preguntar").text
+    assert f"https://wa.me/{ANA}?text=%C2%BFViene%20el%20lunes%3F" in r["hechos"] and "Mandarlo yo, gratis" in r["hechos"]
+    assert "Mandarlo yo, gratis" in web.get("/negocio/preguntar").text
 
 
 @pytest.mark.parametrize("dicho", ["Pregúntale qué necesita", "dile que sí", "Escríbele a Ana", "háblale a Luis", "recuérdale mañana", "contéstale que mañana", "mándale la ubicación"])
@@ -209,3 +213,64 @@ def test_RF148_un_pedido_corto_no_se_confunde_con_una_respuesta(activa, ahora, d
 
 def test_RF148_dos_sesiones_y_cobre_200_sigue_siendo_una_respuesta(activa, ahora):  # noqa: F811
     assert not ordenes.es_para_hacer(activa, "Le faltan dos y cobré 200", ahora)
+
+
+# ------------------------------------------------------------------ v3.52: lo que encontró la revisión automática del PR 36
+def test_RF146_una_plantilla_sin_pago_no_se_promete(almacen, servicios, chat, whatsapp, monkeypatch, ahora):  # noqa: F811
+    almacen.actualizar_empresa(1, {"descansar": True, "avisos": {"activo": True, "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
+    monkeypatch.setattr(whatsapp, "enviar_plantilla", lambda *a: Envio(False, 131042))
+    o = nuevo(almacen, servicios, ahora)
+    assert not escribe(o, "Ana", "¿Qué se le ofrece?")["ok"] and o.a_mano and o.hechos == []
+
+
+def test_RF147_un_recordatorio_a_tres_dias_sale_y_se_le_sigue_contestando(ahora):
+    e = {"fecha": ahora.isoformat(), "recordar": (ahora + timedelta(hours=72)).isoformat(), "recordado": "", "atiende": True}
+    assert encargos.de({"encargos": {ILMA: e}}, ILMA, ahora + timedelta(hours=73))
+    e.update(recordar="", recordado=(ahora + timedelta(hours=73)).isoformat())
+    assert encargos.atiende({"encargos": {ILMA: e}}, ILMA, ahora + timedelta(hours=100))
+    assert not encargos.atiende({"encargos": {ILMA: e}}, ILMA, ahora + timedelta(hours=200))
+
+
+def test_RF146_seguir_tambien_vale_para_quien_dice_que_ya_es_paciente(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
+    o.ejecutar("bot_en_el_chat", {"persona": quien(o, "Ilma"), "que": "seguir"})
+    asistente.respuestas = ["Claro, ¿para qué día?"]
+    assert llega(servicios, almacen, "Ya soy paciente, quiero cambiar mi cita", ahora + timedelta(minutes=5)) == "respondido"
+    assert whatsapp.enviados[-1] == (ILMA, "Claro, ¿para qué día?")
+
+
+def test_RF146_varios_mensajes_seguidos_avisan_una_vez(o, servicios, almacen, ahora):  # noqa: F811
+    escribe(o)
+    vieja = almacen.empresa(1)  # los dos mensajes llegaron a la vez y leyeron lo mismo
+    for n in range(2):
+        servicios._contesto_el_encargo(vieja, MensajeEntrante(f"m{n}", ILMA, "text", "Hola"), None, ahora)
+    assert sum("contestó" in a["titulo"] for a in almacen.empresa(1)["bandeja"]) == 1
+
+
+def test_RF146_la_plantilla_guarda_el_id_para_saber_si_llego():
+    class Sesion:
+        def post(self, *a, **k):
+            return SimpleNamespace(ok=True, json=lambda: {"messages": [{"id": "wamid.9"}]})
+    assert WhatsApp("t", "1", sesion=Sesion()).enviar_plantilla(ILMA, "x", "es", ["Ilma"]).id == "wamid.9"
+
+
+def test_RF146_si_ella_manda_el_mensaje_listo_desde_su_celular_sigue_el_bot(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
+    escribe(o, "Ana", "Hola, Ana. ¿Todavía quieres agendar tu consulta?")
+    assert o.a_mano and whatsapp.enviados == []
+    servicios.registrar_eco(almacen.empresa(1), EcoDelNegocio("e9", ANA, "text", "Hola, Ana. ¿Todavía quieres agendar tu consulta? 😊"), ahora + timedelta(minutes=1))
+    assert encargos.espera_respuesta(almacen.empresa(1), ANA, ahora + timedelta(minutes=2)) and not almacen.empresa(1)["listos"]
+    asistente.respuestas = ["¡Claro! ¿Qué día te queda bien?"]
+    assert llega(servicios, almacen, "Sí", ahora + timedelta(minutes=5), ANA) == "respondido"
+    assert almacen.empresa(1)["bandeja"][-1]["titulo"] == "Ana Paz contestó"
+
+
+def test_RF146_si_le_escribe_otra_cosa_la_atiende_ella(o, servicios, almacen, ahora):  # noqa: F811
+    escribe(o, "Ana", "Hola, Ana. ¿Todavía quieres agendar tu consulta?")
+    servicios.registrar_eco(almacen.empresa(1), EcoDelNegocio("e9", ANA, "text", "Anita, te llamo en un rato"), ahora + timedelta(minutes=1))
+    assert not encargos.atiende(almacen.empresa(1), ANA, ahora + timedelta(minutes=2))
+    assert almacen.pausado_hasta(1, ANA) > ahora + timedelta(hours=1)
+
+
+def test_RF146_sin_elegir_no_se_paga(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
+    almacen.actualizar_empresa(1, {"avisos": {"activo": True, "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
+    o = nuevo(almacen, servicios, ahora)
+    assert not escribe(o, "Ana", "¿Qué se le ofrece?")["ok"] and o.a_mano and not getattr(whatsapp, "plantillas_enviadas", [])

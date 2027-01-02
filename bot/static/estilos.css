@@ -444,3 +444,21 @@ img.comprobante.qr { max-width: 220px; }
 .resolver > .mas-opciones { flex: 1 0 100%; }
 .mas-opciones > div { display: flex; flex-wrap: wrap; gap: .5rem; padding-top: .3rem; }
 .ya-llame { margin-top: .6rem; }
+
+/* v3.52: los mensajes preparados para varios pacientes */
+.chat > .tanda { max-width: 100%; justify-self: stretch; }
+.chat .tanda h2 { margin: 0 0 .3rem; font-size: 1.05rem; }
+.chat .tanda form + h2, .chat .tanda .mensaje + h2 { margin-top: 1.2rem; }
+.tanda .mensaje { display: flex; gap: .7rem; align-items: flex-start; margin: 0; padding: .75rem 0; border-top: 1px solid var(--linea); font-weight: 400; }
+.tanda .mensaje input { flex: none; width: 1.35rem; height: 1.35rem; margin: .1rem 0 0; }
+.tanda .mensaje span { font-weight: 400; }
+.tanda .mensaje strong { display: block; }
+.tanda .mensaje .boton { display: inline-block; margin-top: .5rem; }
+.tanda .acciones { margin-top: .6rem; }
+.tanda .mensaje > span { flex: 1; min-width: 0; }
+.tanda .elige { margin: .4rem 0 .8rem; padding: .7rem 0 0; border: 0; border-top: 1px solid var(--linea); }
+.tanda .elige legend { float: left; width: 100%; margin-bottom: .3rem; font-weight: 700; }
+.tanda .elige label { clear: both; display: flex; gap: .7rem; align-items: flex-start; margin: 0; padding: .45rem 0; font-weight: 400; }
+.tanda .elige span { font-weight: 400; }
+.tanda .elige input { flex: none; width: 1.35rem; height: 1.35rem; margin: .1rem 0 0; }
+.chat .acciones form, .respuesta .acciones form { margin: 0; }
