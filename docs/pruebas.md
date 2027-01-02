@@ -243,6 +243,63 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 
 **Lo que no se prueba automáticamente:** la conversación real con Claude (las pruebas usan un doble que "decide" qué herramientas usar) y la descarga real de una foto desde Meta. Se prueban con el número de prueba, siguiendo `docs/despliegue.md`.
 
+## v3.49.2: contestar al volver del descanso (02/01/2027)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.024 passed**, 31 saltadas (las de PostgreSQL) |
+| Chat de prueba del panel, v3.49.1 en vivo | «Cuál es su ubicación y horarios?», «Dónde queda Top Center?» y «Quiero ir a Top Center, cuánto cuesta la consulta?»: en las 3 salió el aviso del 13 C y el enlace de la ficha nueva |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-116 (`test_descanso.py`) | `test_RF116_al_volver_contesta_aunque_despues_de_su_mensaje_haya_salido_un_aviso` |
+
+## v3.49: el aviso de una sede (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.022 passed**, 31 saltadas (las de PostgreSQL) |
+| En vivo (Render) | Publicada el 31/12/2026 a las 16:22, con `aviso_en_la_sede=True` en el registro |
+| v3.49.1 · entorno de armado, sin base (memoria) | **1.023 passed**, 31 saltadas (las de PostgreSQL) |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-143 (`test_aviso_sede.py`) | `test_RF143_se_pone_una_vez_solo_en_top_center_y_sin_tocar_lo_demas`, `test_RF143_los_demas_negocios_no_cambian`, `test_RF143_va_con_la_ubicacion_de_top_center_y_no_con_la_de_otra`, `test_RF143_va_en_la_confirmacion_y_los_recordatorios`, `test_RF143_va_en_el_resumen_de_la_reserva`, `test_RF143_no_opina_del_otro_consultorio` |
+| BOT-RF-119 (`test_aviso_sede.py`) | `test_RF119_la_ficha_nueva_de_top_center_y_las_otras_igual` |
+
+## v3.48.1: seis detalles corregidos (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **1.014 passed**, 31 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #29) | **1.045 passed**, 0 saltadas |
+| En vivo (Render) | Publicada el 31/12/2026 a las 03:59, sin errores al encender |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-132 (`test_ordenes.py`) | `test_RF132_lo_que_la_duena_cuenta_con_montos_no_lo_ve_la_asistente`, `test_RF132_reconoce_cuando_se_habla_de_dinero`, `test_RF132_confirma_a_quien_habia_cancelado_si_su_hora_sigue_libre`, `test_RF132_encuentra_a_la_ultima_de_una_lista_larga`, `test_RF132_despues_de_corregir_un_dato_usa_el_nuevo` |
+| BOT-RF-133 (`test_ordenes.py`) | `test_RF133_no_borra_lo_que_si_dijo_aunque_se_parezca_a_la_pista`, `test_RF133_borra_el_eco_de_la_pista` |
+| BOT-RF-142 (`test_panel_app.py`) | `test_RF142_quitarla_tambien_cierra_al_que_despues_entro_con_la_contrasena` |
+
+## v3.48: la app del administrador (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **997 passed**, 31 saltadas (las de PostgreSQL) |
+| Entorno de armado, con un PostgreSQL 16 temporal: almacén, huellas y panel | Sin fallas |
+| Migración | El esquema nuevo sobre una base con el de la v3.47, dos veces seguidas: la huella que ya estaba sigue igual y entra una del administrador |
+| En pantalla de iPhone, con un lector de huella simulado | Activar la huella, salir y volver a entrar sin contraseña; las 12 pantallas sin desbordes ni errores en la consola |
+| APK | Firmado con su propia llave (v1, v2 y v3); la firma es la que publica el bot en `assetlinks.json` |
+| GitHub Actions, con PostgreSQL (PR #28) | **1.028 passed**, 0 saltadas |
+| En vivo (Render) | Publicada el 31/12/2026 a las 03:52, sin errores al encender |
+| APK publicado, en un Android simulado (repositorio `app-negocios`) | Pasa: se instala desde `/app/panel.apk`, reconoce la firma y abre a pantalla completa, sin la barra de direcciones. La de Sentirse Única sigue pasando |
+| En un iPhone de verdad, con Face ID | **Pendiente:** lo prueba Hugo |
+
+| Requisito | Pruebas |
+|---|---|
+| BOT-RF-141 (`test_panel_app.py`) | `test_RF141_el_panel_es_negro_y_gris_y_se_lee`, `test_RF141_todo_el_panel_lleva_el_menu_y_el_estilo`, `test_RF141_los_negocios_y_lo_publico_no_cambian`, `test_RF141_agregar_una_empresa_desde_el_menu`, `test_RF141_se_instala_con_su_nombre_y_su_icono`, `test_RF141_el_apk_del_panel`, `test_RF141_ninguna_empresa_se_queda_con_la_direccion_de_la_app`, `test_RF141_si_la_base_no_responde_la_pantalla_igual_sale` |
+| BOT-RF-142 (`test_panel_app.py`) | `test_RF142_entra_sin_contrasena`, `test_RF142_la_huella_de_un_negocio_no_abre_el_panel_ni_al_reves`, `test_RF142_sin_sesion_de_administrador_no_se_activa_nada`, `test_RF142_otra_llave_no_entra_y_a_los_cinco_intentos_se_bloquea`, `test_RF142_se_vuelve_a_pedir_tras_12_horas_sin_uso`, `test_RF142_quitarla_cierra_la_sesion_de_los_otros_aparatos`, `test_RF142_entrar_a_un_panel_no_cierra_el_otro`, `test_RF142_los_dos_almacenes_guardan_la_del_administrador` |
+
 ## v3.47: agendar por el chat (31/12/2026)
 
 | Corrida | Resultado |
@@ -255,6 +312,45 @@ Requisitos cubiertos (más RF-20, agregado en v2.4; RF-08 y RF-09 ampliados en v
 | Requisito | Tests (`test_reserva_chat.py`) |
 |---|---|
 | BOT-RF-140 | `test_RF140_agenda_en_el_chat_y_manda_un_solo_resumen`, `test_RF140_en_los_demas_queda_por_confirmar_aunque_lo_nombren_distinto`, `test_RF140_no_anota_sin_el_si_ni_una_hora_que_no_existe`, `test_RF140_el_apellido_y_el_correo_no_se_exigen`, `test_RF140_si_ya_tiene_cita_la_cambia_y_no_la_duplica`, `test_RF140_ofrece_la_pagina_una_sola_vez`, `test_RF140_a_los_5_minutos_pregunta_una_vez`, `test_RF140_no_pregunta_si_ya_reservo_o_lo_atiende_ella`, `test_RF140_no_pregunta_si_el_chat_esta_callado`, `test_RF140_si_sigue_la_charla_no_pregunta_dos_veces`, `test_RF140_la_tarea_de_fondo_pregunta_si_hubo_un_reinicio`, `test_RF140_a_quien_pregunta_tratamientos_le_va_la_pagina_sin_reservar`, `test_RF140_apagado_sigue_como_antes`, `test_RF140_se_enciende_en_sentirse_unica` |
+
+## v3.46: «Mi bot» que hace, voz y avisos (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria), junto con la v3.47 | **981 passed**, 30 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #26) | En verde: es condición para unir |
+| Navegador de celular (Pixel 5), con datos inventados, un micrófono simulado y respuestas fijas de Claude y de Groq | Contarle en una persona que ya quedó y que salga de la lista, grabar, «Leerlo antes», enviar, ver lo que quedó hecho, abrir un aviso, Día, Semana y Mes, y los pedidos resueltos. Sin errores en la consola y sin desbordes a lo ancho |
+| Con Claude y Groq de verdad | **Pendiente:** se prueba al publicar |
+| La voz de la dueña en su celular | **Pendiente** |
+
+| Requisito | Tests |
+|---|---|
+| BOT-RF-132 (`test_ordenes.py`) | `test_RF132_encuentra_a_la_persona_aunque_el_dictado_la_escriba_distinto`, `test_RF132_no_confunde_nombres_que_no_se_parecen`, `test_RF132_solo_toca_a_quien_busco_en_ese_mensaje`, `test_RF132_reagenda_la_cita_que_ya_tenia_en_vez_de_crear_otra`, `test_RF132_agenda_a_quien_solo_habia_escrito_y_sale_de_pendientes`, `test_RF132_no_agenda_en_un_dia_u_hora_que_no_va_y_dice_por_que`, `test_RF132_fuera_de_horario_solo_si_ella_insiste`, `test_RF132_el_consultorio_sale_del_horario_o_se_pregunta`, `test_RF132_alguien_nuevo_pide_el_telefono_una_vez`, `test_RF132_vino_no_vino_y_cancelo`, `test_RF132_el_comentario_se_suma_y_no_borra_el_anterior`, `test_RF132_cierra_dias_y_dice_a_quien_ya_tenia_cita`, `test_RF132_sesiones_y_cobro_solo_la_duena`, `test_RF132_tiene_un_tope_de_cambios_por_mensaje`, `test_RF132_en_el_chat_muestra_lo_que_quedo_hecho`, `test_RF132_si_dice_que_lo_hizo_y_no_lo_hizo_se_aclara`, `test_RF132_si_claude_se_corta_despues_de_hacer_algo_lo_dice`, `test_RF132_un_pedido_no_se_confunde_con_la_respuesta_a_lo_que_pregunto_el_bot`, `test_RF132_por_whatsapp_solo_mira`, `test_RF132_apagado_sigue_como_antes_y_se_enciende_solo_en_sentirse_unica`, `test_RF132_solo_ese_chat_usa_sonnet` |
+| BOT-RF-133 (`test_ordenes.py`) | `test_RF133_lo_que_dice_vuelve_escrito_y_no_se_guarda`, `test_RF133_en_silencio_no_inventa_y_explica`, `test_RF133_acepta_un_dictado_largo_de_iphone_y_corta_el_abuso`, `test_RF133_el_boton_sale_solo_con_la_clave` |
+| BOT-RF-134 (`test_bandeja.py`) | `test_RF134_la_notificacion_abre_a_la_persona_con_lo_que_quiere`, `test_RF134_al_abrirlo_queda_leido_y_los_demas_siguen_por_leer`, `test_RF134_el_que_no_es_de_nadie_queda_leido_y_sigue_a_su_pantalla`, `test_RF134_la_asistente_no_ve_los_de_la_duena_ni_los_da_por_leidos`, `test_RF134_los_leidos_se_van_al_mes_y_los_no_leidos_se_quedan`, `test_RF134_sin_la_app_todo_sigue_igual`, `test_RF134_la_lista_de_la_manana_y_vinieron_llevan_a_cada_paciente` |
+| BOT-RF-135 (`test_bandeja.py`) | `test_RF135_una_sola_pantalla_con_lo_urgente_arriba`, `test_RF135_quien_ya_sale_arriba_no_se_repite_en_por_leer` |
+| BOT-RF-136 (`test_ordenes.py`) | `test_RF136_se_le_cuenta_en_que_quedaron_y_sale_de_la_lista`, `test_RF136_si_falta_algo_pregunta_y_sigue_en_la_lista`, `test_RF136_ya_le_llame`, `test_RF136_a_quien_ya_llamo_no_se_lo_recuerda_y_si_pide_otra_vez_es_urgente`, `test_RF136_si_ya_tiene_cita_la_llamada_la_resuelve`, `test_RF136_nadie_toca_a_personas_de_otro_negocio` |
+| BOT-RF-137 (`test_bandeja.py`) | `test_RF137_lo_resuelto_queda_aparte_y_lo_puede_marcar_ella`, `test_RF137_no_marca_pedidos_de_otro_negocio`, `test_RF137_de_noche_no_suena_y_queda_en_los_avisos` |
+| BOT-RF-138 (`test_bandeja.py`) | `test_RF138_dia_semana_y_mes_juntos_con_cuantas_citas_hay`, `test_RF138_sin_marca_el_menu_sigue_igual` |
+
+## v3.45: la app del negocio (31/12/2026)
+
+| Corrida | Resultado |
+|---|---|
+| Entorno de armado, sin base (memoria) | **905 passed**, 30 saltadas (las de PostgreSQL) |
+| GitHub Actions, con PostgreSQL (PR #25) | **935 passed**, 0 saltadas |
+| Navegador de celular (Pixel 7) y de escritorio, con datos inventados y un lector de huella simulado | Entrar, activar la huella, volver a entrar con ella después de 13 horas, chat, agenda, pendientes, instalar en Android y en iPhone. Sin errores en la consola |
+| Tres empresas inventadas con logo oscuro, con fondo blanco y con fondo oscuro | El logo se ve entero en la entrada, arriba y en el ícono |
+| En vivo (Render) | Publicada el 31/12/2026 a las 02:40; la tabla `huellas` se creó y se encendió solo en Sentirse Única |
+| APK publicado, en un Android simulado (repositorio `app-negocios`) | Pasa: se instala, reconoce la firma y abre a pantalla completa, sin la barra de direcciones, primero con el logo y después con la entrada |
+| Tecno y iPhone de verdad: instalar, huella y un aviso real | **Pendiente:** lo prueba Hugo |
+
+| Requisito | Tests (`test_app.py`) |
+|---|---|
+| BOT-RF-128 | `test_RF128_android_reconoce_la_app_y_se_baja`, `test_RF128_el_apk_publicado_esta_completo`, `test_RF128_al_abrir_ya_sale_con_los_colores_del_negocio`, `test_RF128_se_enciende_una_vez_y_solo_para_ella` |
+| BOT-RF-129 | `test_RF129_le_habla_por_la_app_y_ella_contesta_ahi`, `test_RF129_sin_notificaciones_sigue_por_whatsapp`, `test_RF129_solo_la_asistente_con_notificaciones_no_cuenta`, `test_RF129_la_asistente_no_ve_lo_que_es_de_la_duena`, `test_RF129_en_el_chat_tambien_pide_cambios_y_pregunta`, `test_RF129_los_avisos_de_pacientes_van_a_la_app_y_a_las_copias` |
+| BOT-RF-130 | `test_RF130_activa_la_huella_y_entra_sin_contrasena`, `test_RF130_no_entra_con_otra_llave_otro_sitio_un_reto_viejo_ni_sin_dedo`, `test_RF130_una_clave_nueva_del_administrador_borra_las_huellas`, `test_RF130_con_huella_se_vuelve_a_pedir_tras_12_horas`, `test_RF130_los_dos_almacenes_guardan_igual` |
+| BOT-RF-131 | `test_RF131_con_cualquier_color_queda_oscuro_y_se_lee`, `test_RF131_el_boton_conserva_el_color_de_la_empresa`, `test_RF131_se_elige_por_negocio_y_los_demas_no_cambian`, `test_RF131_un_color_o_un_logo_raro_no_entra_al_css`, `test_RF131_el_logo_siempre_se_ve_entero`, `test_RF131_el_icono_lleva_el_logo_completo`, `test_RF131_los_colores_salen_del_logo`, `test_RF131_el_logo_se_sube_en_el_panel_y_no_se_pierde`, `test_RF131_por_la_direccion_del_logo_no_sale_otro_archivo`, `test_RF131_el_menu_respeta_las_pestanas_escondidas` |
 
 ## v3.6: ventas y velocidad (28/11/2026)
 

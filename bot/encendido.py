@@ -28,8 +28,18 @@ DOMINGOS = ("Domingos: en el horario dice que no se atiende, y es así, salvo qu
 DIAS = "v3.39.1"  # después: los días de cada consultorio, dichos por Hugo el 28/12/2026
 SIEMPRE = "v3.40"  # después: seguir también con pacientes y con los chats que pasó a la dueña
 APP = "v3.45"  # después: la app con sus colores, y hablarle a la dueña por ahí
+ORDENES = "v3.46"  # después: «Mi bot» hace lo que la dueña le cuenta
 COLORES = {"activa": True, "fondo": "#3a2a22", "acento": "#e9822a", "letras": "elegante", "logo": "sentirse-unica"}  # los de sentirse-unica.com
 CHAT = "v3.47"  # después: agendar por el chat a quien no se registra en la página (Hugo, 31/12/2026)
+VECINO = "v3.49"  # después: avisar que el 13 C no es Sentirse Única (Hugo, 31/12/2026)
+AVISO_13C = ("⚠️ No te confundas: Sentirse Única está solo en el 13 B. En el 13 C hay otro consultorio que no es nuestro ni tiene relación "
+             "con la Dra. Giovanna Daza. Si te quieren atender ahí, no es con nosotras: escríbenos por este chat.")
+INSTRUCCION_13C = ("Top Center (Av. Beni): Sentirse Única está solo en el piso 13, consultorio 13 B. En el 13 C hay otro consultorio que no es de Sentirse Única "
+                   "ni tiene relación con la doctora. El mensaje de la ubicación ya lo avisa; si das esa dirección tú, avísalo también. Si preguntan por el 13 C "
+                   "o dicen que los atendieron ahí, acláralo con amabilidad y ofréceles su cita en el 13 B. No opines de ese lugar: ni de su calidad, ni de sus "
+                   "permisos, ni de quienes trabajan ahí.")
+FICHA = "v3.49.1"  # después: el enlace de la ficha de Google Maps de Top Center (Hugo, 31/12/2026). INCOR y CIES, cuando Google las muestre
+MAPA_TOP_CENTER = "https://www.google.com/maps?cid=12031081856242884629"
 RETOMAR_MIN = 10
 CONFIRMA = "Top Center"  # donde la reserva de la web queda agendada sola
 PARTES = """Todos los tratamientos: /tratamientos
@@ -182,13 +192,85 @@ def encender(almacen, ahora: datetime) -> list[int]:
         log.info("Encendido %s en la empresa %s", APP, e["id"])
         hechos.append(e["id"])
     for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or ORDENES in (e.get("encendidos") or []):
+            continue
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), ORDENES], "ordenes_duena": True}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "«Mi bot» ya hace lo que la dueña le pide o le cuenta: agenda, cancela y anota quién vino, a pedido del administrador.", ahora)
+        log.info("Encendido %s en la empresa %s: micrófono=%s", ORDENES, e["id"], bool(e.get("groq_key_cif")))
+        hechos.append(e["id"])
+    for e in almacen.empresas():
         if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or CHAT in (e.get("encendidos") or []):
             continue
         almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), CHAT], "agendar_chat": True}, ahora)
         almacen.registrar_evento(e["id"], "aviso", "El bot ya agenda por el chat, y a los 5 minutos le pregunta a quien no reservó en la página, a pedido del administrador.", ahora)
         log.info("Encendido %s en la empresa %s", CHAT, e["id"])
         hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or VECINO in (e.get("encendidos") or []):
+            continue
+        extra = (e.get("instrucciones_extra") or "").strip()
+        info = con_el_aviso(e.get("sedes_info") or "", "top center", AVISO_13C)
+        puesto = any(s["aviso"] for s in avisos.leer_sedes(info))
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), VECINO], "sedes_info": info,
+                                             "instrucciones_extra": f"{extra}\n\n{INSTRUCCION_13C}".strip()}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya avisa que el 13 C de Top Center no es Sentirse Única, a pedido del administrador."
+                                 + ("" if puesto else " Falta ponerlo en la sede: no se encontró Top Center en «Cómo llegar»."), ahora)
+        log.info("Encendido %s en la empresa %s: aviso_en_la_sede=%s", VECINO, e["id"], puesto)
+        hechos.append(e["id"])
+    for e in almacen.empresas():
+        if reglas.normalizar_numero(str(e.get("whatsapp_redes") or "")) != SENTIRSE_UNICA or FICHA in (e.get("encendidos") or []):
+            continue
+        cambios = con_el_mapa(e, "top center", MAPA_TOP_CENTER)
+        almacen.actualizar_empresa(e["id"], {"encendidos": [*(e.get("encendidos") or []), FICHA], **cambios}, ahora)
+        almacen.registrar_evento(e["id"], "aviso", "El bot ya manda la ficha de Google Maps de Top Center, a pedido del administrador." if cambios
+                                 else "No se cambió el mapa de Top Center: no se encontró en «Cómo llegar».", ahora)
+        log.info("Encendido %s en la empresa %s: cambiado_en=%s", FICHA, e["id"], sorted(cambios))
+        hechos.append(e["id"])
     return sorted(set(hechos))
+
+
+def con_el_aviso(sedes_info: str, clave: str, aviso: str) -> str:
+    """Pone el aviso (la sexta parte de la línea) en la sede que tiene ese nombre, si no tenía uno. Lo demás queda igual."""
+    lineas = []
+    for linea in sedes_info.splitlines():
+        partes = [p.strip() for p in linea.split("|")]
+        if not linea.lstrip().startswith("#") and clave in " ".join(partes[:2]).casefold():
+            partes += [""] * (6 - len(partes))
+            partes[5] = partes[5] or aviso
+            linea = " | ".join(partes)
+        lineas.append(linea)
+    return "\n".join(lineas)
+
+
+def con_el_mapa(empresa: dict, clave: str, mapa: str) -> dict:
+    """Los campos que cambian al poner otro enlace de Maps en esa sede. El anterior se cambia también donde esté escrito:
+    si quedara en el manual, saldrían los dos."""
+    lineas, viejos = [], set()
+    for linea in (empresa.get("sedes_info") or "").splitlines():
+        partes = [p.strip() for p in linea.split("|")]
+        if not linea.lstrip().startswith("#") and clave in " ".join(partes[:2]).casefold():
+            partes += [""] * (5 - len(partes))
+            viejos.add(partes[4])
+            partes[4] = mapa
+            linea = " | ".join(partes)
+        lineas.append(linea)
+    if not viejos:
+        return {}
+    viejos = {v for v in viejos if v.startswith("https://") and v != mapa}
+
+    def nuevo(valor):
+        if isinstance(valor, dict):
+            return {k: nuevo(v) for k, v in valor.items()}
+        if isinstance(valor, str):
+            for v in viejos:
+                valor = valor.replace(v, mapa)
+        return valor
+
+    cambios = {"sedes_info": "\n".join(lineas)}
+    for campo in ("info", "instrucciones_extra", "respuestas_rapidas", "cobro"):
+        if empresa.get(campo) and nuevo(empresa[campo]) != empresa[campo]:
+            cambios[campo] = nuevo(empresa[campo])
+    return cambios
 
 
 def con_los_dias(turnos: list[dict]) -> list[dict]:

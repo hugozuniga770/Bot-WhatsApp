@@ -40,10 +40,11 @@ def _bloque(b) -> dict | None:
 
 
 class Asistente:
-    def __init__(self, api_key: str, modelo: str, instrucciones: str, max_tokens: int = 600, cliente=None, razonar: bool = True):
+    def __init__(self, api_key: str, modelo: str, instrucciones: str, max_tokens: int = 600, cliente=None, razonar: bool = True, vueltas: int = MAX_VUELTAS):
         self._cliente = cliente or Anthropic(api_key=api_key, timeout=30.0, max_retries=2)
         self._modelo = modelo
         self._instrucciones = instrucciones
+        self._vueltas = vueltas
         self._max_tokens = tokens_maximos(modelo, max_tokens, razonar)
         self._opciones = opciones_de_modelo(modelo, razonar)
         self._cache = {"type": "ephemeral", "ttl": "1h"}
@@ -88,7 +89,7 @@ class Asistente:
         pedido = {"model": self._modelo, "max_tokens": self._max_tokens, "system": sistema}
         if herramientas and ejecutar:
             pedido["tools"] = herramientas
-        for _ in range(MAX_VUELTAS):
+        for _ in range(self._vueltas):
             r = self._crear(mensajes, pedido)
             uso = getattr(r, "usage", None)
             # v3.8.3: la caché también se cobra: escribirla vale 2 veces la entrada (1 h) y leerla 0,1.

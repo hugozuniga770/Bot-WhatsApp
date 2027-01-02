@@ -1,6 +1,8 @@
 {% extends "negocio/_base.html" %}
 {% block titulo %}Agenda · {{ g.empresa.nombre }}{% endblock %}
+{% from "negocio/_vistas.html" import elegir_vista with context %}
 {% block contenido %}
+{% if marca %}{{ elegir_vista(vista, hoy if vista == 'semana' and hoy in dias | map(attribute='dia') | list else dias[0].dia, con_mes) }}{% endif %}
 <div class="cabecera-agenda">
   <h1>{% if vista == 'semana' %}Semana del {{ dias[0].dia | fecha }}{% else %}{{ dias[0].dia | dia_largo | capitalize }}{% endif %}</h1>
   <div class="navegar">
@@ -11,16 +13,23 @@
 </div>
 <div class="acciones">
   <a class="boton principal" href="{{ url_for('negocio.nueva_cita', fecha=(dias[0].dia if vista == 'dia' else hoy).isoformat()) }}">Nueva cita</a>
-  {% if vista == 'dia' %}<a class="boton" href="{{ url_for('negocio.semana', d=dias[0].dia.isoformat()) }}">Ver la semana</a>{% endif %}
+  {% if vista == 'dia' and not marca %}<a class="boton" href="{{ url_for('negocio.semana', d=dias[0].dia.isoformat()) }}">Ver la semana</a>{% endif %}
 </div>
 {% if not (g.empresa.agenda or {}).get('turnos') %}
 <p class="aviso">Todavía no está cargado el horario. Sin él, la agenda no puede mostrar los turnos libres. <a href="{{ url_for('negocio.horario') }}">Cargar el horario</a></p>
 {% endif %}
 
+{% if marca and vista == 'semana' %}
+<ol class="tira-semana">{% for d in dias %}
+  <li {% if d.dia == hoy %}class="hoy"{% endif %}><a href="#d-{{ d.dia.isoformat() }}" aria-label="{{ d.dia | dia_largo }}: {{ d.citas }} paciente{{ '' if d.citas == 1 else 's' }}"><span>{{ 'LMXJVSD'[loop.index0] }}</span><strong>{{ d.dia.day }}</strong>
+    <span class="{{ 'contador' if d.citas else 'suave' }}">{{ d.citas or '0' }}</span></a></li>{% endfor %}
+</ol>
+{% endif %}
 {% for d in dias %}
-<section class="dia-agenda {% if d.dia == hoy %}hoy{% endif %}">
-  <h2>{% if vista == 'semana' %}<a href="{{ url_for('negocio.dia', d=d.dia.isoformat()) }}">{{ d.dia | dia_largo | capitalize }}</a>{% else %}Citas y turnos{% endif %}
-    {% if d.dia == hoy and vista == 'semana' %}<span class="etiqueta">Hoy</span>{% endif %}</h2>
+<section class="dia-agenda {% if d.dia == hoy %}hoy{% endif %}" id="d-{{ d.dia.isoformat() }}">
+  <h2>{% if vista == 'semana' %}<a href="{{ url_for('negocio.dia', d=d.dia.isoformat()) }}">{{ d.dia | dia_largo | capitalize }}</a>{% elif marca %}{{ '%d cita%s' % (d.citas, '' if d.citas == 1 else 's') if d.citas else 'Sin citas' }}{% else %}Citas y turnos{% endif %}
+    {% if d.dia == hoy and vista == 'semana' %}<span class="etiqueta">Hoy</span>{% endif %}
+    {% if marca and vista == 'semana' and d.citas %}<span class="contador" aria-label="{{ d.citas }} cita{{ '' if d.citas == 1 else 's' }}">{{ d.citas }}</span>{% endif %}</h2>
   {% if d.bloqueo %}<p class="bloqueado">No atiende{% if d.bloqueo.motivo %}: {{ d.bloqueo.motivo }}{% endif %}</p>{% endif %}
   {% set mostrar = d['items'] if vista == 'dia' else d['items'] | selectattr('tipo', 'equalto', 'cita') | list %}
   {% if mostrar %}

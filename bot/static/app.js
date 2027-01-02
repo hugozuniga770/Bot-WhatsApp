@@ -22,6 +22,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // En el celular las pestañas no entran todas: la actual queda a la vista
   document.querySelector(".pestanas [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
 
+  // v3.46: si suena un aviso con la app abierta, la campana lo cuenta
+  const campana = document.querySelector("[data-campana] .contador");
+  if (campana) navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (e.data !== "aviso") return;
+    campana.textContent = Number(campana.textContent) + 1;
+    campana.hidden = false;
+  });
+
   // Confirmar acciones que cambian el estado del bot
   document.querySelectorAll("form[data-confirmar]").forEach((form) => {
     form.addEventListener("submit", (e) => {

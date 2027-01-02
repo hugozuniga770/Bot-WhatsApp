@@ -1,0 +1,60 @@
+{# Quiénes esperan una respuesta, por secciones. La usan «Avisos» (con la app) y «Pendientes» (sin ella) #}
+{% from "negocio/_resolver.html" import persona, resolver, mini with context %}
+{% if llamar %}
+<section class="seccion" aria-labelledby="t-llamar" data-zona="urgente">
+  <h2 id="t-llamar">Urgente: llámales <span class="contador" data-cuenta="urgente">{{ llamar | length }}</span></h2>
+  <p class="suave">Pidieron que les llames, o el bot no pudo resolverlo.</p>
+  <ul class="pendientes">{% for i in llamar %}{{ persona(i) }}{% endfor %}</ul>
+</section>
+{% endif %}
+
+<div id="pendientes"></div>
+{% if por_venir %}
+<section class="seccion" aria-labelledby="t-venir" data-zona="acordar">
+  <h2 id="t-venir">Pendientes: falta acordar el día <span class="contador" data-cuenta="acordar">{{ por_venir | length }}</span></h2>
+  <p class="suave">Quieren venir y todavía no quedaron en un día y una hora.</p>
+  <ul class="pendientes">{% for i in por_venir %}{{ persona(i) }}{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if p.confirmar %}
+<section class="seccion" aria-labelledby="t-confirmar" data-zona="confirmar">
+  <h2 id="t-confirmar">Pendientes: citas por confirmar <span class="contador" data-cuenta="confirmar">{{ p.confirmar | length }}</span></h2>
+  <ul class="pendientes">
+    {% for c in p.confirmar %}
+    <li><strong>{{ c.paciente_nombre }}</strong>
+      <p>{% if sin_dia(c) %}No dijo qué día{% else %}{{ c.inicio | dia_local | dia_largo | capitalize }} a las {{ c.inicio | hora }}{% endif %}{% if c.sede %} en {{ c.sede }}{% endif %}.</p>
+      <div class="acciones">
+        {% set wa = escribirle(c) %}{% if wa %}<a class="boton principal" href="tel:+{{ c.paciente_telefono }}">Llamar</a>
+        <a class="boton" href="{{ wa }}" target="_blank" rel="noopener noreferrer">Escribirle</a>{% endif %}
+        <a class="boton texto" href="{{ url_for('negocio.cita', cid=c.id) }}">Ver y confirmar</a>
+      </div>
+      {{ mini('cita', c.id) }}
+      {{ resolver('cita', c.id, comentarios.get(c.paciente_telefono, ''), c, c.paciente_telefono, plegado=hace_cosas) }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if p.pagos and not g.sin_dinero %}
+<section class="seccion" aria-labelledby="t-pagos">
+  <h2 id="t-pagos">Pagos por revisar</h2>
+  <ul class="eventos">{% for c in p.pagos %}
+    <li><a href="{{ url_for('negocio.cita', cid=c.id) }}">{{ c.paciente_nombre }}: {{ c.adelanto_pedido | bs }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if sin_cerrar %}
+<section class="seccion" aria-labelledby="t-cerrar">
+  <h2 id="t-cerrar">Ya les confirmaste: ¿qué pasó?</h2>
+  <p class="suave">Quedaron con «Ya le confirmé», sin una cita anotada. Di si vinieron o para cuándo las agendaste.</p>
+  <ul class="pendientes">{% for i in sin_cerrar %}{{ persona(i) }}{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if escritos %}
+<section class="seccion" aria-labelledby="t-escritos">
+  <h2 id="t-escritos">Ya les escribiste, falta cerrar</h2>
+  <ul class="pendientes">{% for i in escritos %}{{ persona(i) }}{% endfor %}</ul>
+</section>
+{% endif %}

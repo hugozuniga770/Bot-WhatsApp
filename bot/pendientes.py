@@ -160,10 +160,11 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
         if t.get("pedido") and t.get("pedido_fecha") and ahora - t["pedido_fecha"] <= timedelta(days=DIAS_PEDIDO):
             cita = next((c for c in por_confirmar if c.get("paciente_telefono") == t["numero"]), None)
             escribir.append({**base, "tipo": "pedido", "desde": t["pedido_fecha"], "escrito": _ya_le_escribio(t),
-                             "pedido": t["pedido"], "cita": cita})
+                             "pedido": t["pedido"], "cita": cita, "llamada": agenda.ya_le_llamo(t)})
         elif t.get("llamar") and ahora - t["llamar"] <= timedelta(days=DIAS_PEDIDO):
             # v3.43: sigue aquí hasta que ella lo resuelva, aunque el bot haya seguido la charla
-            escribir.append({**base, "tipo": "espera", "desde": t["llamar"], "escrito": _ya_le_escribio(t), "pedido": "", "cita": None})
+            escribir.append({**base, "tipo": "llamada" if agenda.ya_le_llamo(t) else "espera", "desde": t["llamar"], "escrito": _ya_le_escribio(t), "pedido": "", "cita": None,
+                             "llamada": agenda.ya_le_llamo(t)})
         elif t["numero"] in pausas and not _cerrado(t) and t["ultimo_de"] in ("bot", "cliente") and t.get("ultimo_contacto") \
                 and ahora - t["ultimo_contacto"] <= timedelta(days=DIAS_SIN_RESPUESTA):
             # El bot le pasó el chat (y se calló), o ella respondió y el paciente volvió a escribir
@@ -263,23 +264,26 @@ def whatsapp_de_hoy(citas: list[dict], esperan: list[dict], zona: str, nombre: s
 
 
 # ------------------------------------------------------------------ qué recordar en esta vuelta
-def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | None = None) -> list[tuple[str, str]]:
+def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | None = None, de_quien: dict | None = None) -> list[tuple[str, str]]:
     """[(título, texto)] que tocan ahora. Cada uno sale una sola vez (queda anotado en el almacén).
 
-    En `largos` deja, por título, el texto completo para WhatsApp cuando es distinto al de la notificación."""
+    En `largos` deja, por título, el texto completo para WhatsApp cuando es distinto al de la notificación.
+    En `de_quien`, de qué personas y citas habla cada uno: {«numeros», «citas»}."""
+    de_quien = {} if de_quien is None else de_quien
     cfg = config(empresa)
     hora = avisos._local(ahora, zona).time()
     if not cfg["activo"] or not HORARIO[0] <= hora <= NOCHE[1]:
         return []
     eid, hoy, salida = empresa["id"], reglas.dia_local(ahora, zona), []
     p = lista(almacen, empresa, ahora, zona)
-    esperan = [i for i in p["escribir"] if not i["escrito"]]
+    esperan = [i for i in p["escribir"] if not i["escrito"] and not i.get("llamada")]  # v3.46: a quien ya llamó no se lo recuerda
     clave = lambda i: f"recordar:{i['tipo']}:{i['id']}:{i['desde'].isoformat()}"  # noqa: E731
 
     if MANANA[0] <= hora <= MANANA[1]:
         citas = [c for c in p["citas"] if c["fin"] > ahora]
         if (t := texto_del_dia(citas, esperan, zona)) and almacen.es_nuevo(eid, f"recordar:hoy:{hoy}", ahora):
             salida.append(t)
+            de_quien[t[0]] = {"citas": [c["id"] for c in citas], "numeros": [i["numero"] for i in esperan]}
             if largos is not None and cfg["automatico"]:
                 largos[t[0]] = whatsapp_de_hoy(citas, esperan, zona, avisos.primer_nombre(empresa.get("dueno_nombre") or "") if empresa.get("dueno_nombre") else "")
             for i in esperan:  # ya van en el resumen: no se repiten uno por uno en esta vuelta
@@ -290,12 +294,14 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | 
         tarde = [i for i in esperan if espera <= ahora - i["desde"] <= VIGENCIA_RECORDATORIO and almacen.es_nuevo(eid, clave(i), ahora)]
         if tarde:
             salida.append(texto_sin_escribir(tarde, ahora))
+            de_quien[salida[-1][0]] = {"numeros": [i["numero"] for i in tarde]}
 
     if NOCHE[0] <= hora <= NOCHE[1] and not cfg["automatico"]:  # v3.27: en automático va la lista de la mañana
         desde, hasta = reglas.rango_del_dia(hoy + timedelta(days=1), zona)
         citas = [c for c in almacen.citas(eid, desde, hasta) if c["estado"] in VIVAS]
         if (t := texto_de_manana(citas, zona)) and almacen.es_nuevo(eid, f"recordar:manana:{hoy}", ahora):
             salida.append(t)
+            de_quien[t[0]] = {"citas": [c["id"] for c in citas]}
     return salida
 
 

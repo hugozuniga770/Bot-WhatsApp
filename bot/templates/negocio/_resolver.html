@@ -1,11 +1,13 @@
+{% from "negocio/_escribir.html" import cuadro with context %}
 {% macro ocultos(campo, id) %}<input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="{{ campo }}" value="{{ id }}"><input type="hidden" name="volver" value="{{ volver }}">{% endmacro %}
 {% macro elegir_sede(elegida) %}{% if sedes %}
 <label>Consultorio <select name="sede" required>{% if elegida not in sedes %}<option value="{{ elegida }}">{{ elegida or 'Elige' }}</option>{% endif %}{% for s in sedes %}<option {% if s == elegida %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>{% endif %}{% endmacro %}
 {# v3.41: lo que se resuelve sin salir de «Hoy» o de «Pendientes». `campo` es «contacto» o «cita» #}
-{% macro resolver(campo, id, comentario, cita, con_comentario=True, sede='') %}
+{% macro resolver(campo, id, comentario, cita, con_comentario=True, sede='', plegado=False, quitar='') %}
 {% set abierta = not cita or cita.estado in vivas %}{% set futura = cita and (cita.inicio | dia_local) > hoy %}
-<div class="resolver">
+<div class="resolver" data-por-hacer>
   {% if comentario %}<p class="comentario texto-pedido">{{ comentario }}</p>{% endif %}
+  {% if plegado %}<details class="mas-opciones"><summary>Más opciones</summary><div>{% endif %}
   {% if abierta %}
   {% set propone = cita and cita.estado == 'por_confirmar' and cita.inicio > ahora and not sin_dia(cita) %}
   <details name="r-{{ campo }}-{{ id }}"><summary class="boton">{{ 'Cambiar su cita' if cita and cita.estado != 'por_confirmar' else 'Ya la agendé' }}</summary>
@@ -40,12 +42,28 @@
         <textarea name="comentario" rows="3" maxlength="2000">{{ comentario }}</textarea></label>
       <button class="boton principal" type="submit">Guardar comentario</button>
     </form></details>{% endif %}
+  {% if quitar %}<form method="post" action="{{ url_for('negocio.resolver', accion='quitar') }}">{{ ocultos('contacto', id) }}
+    <button class="boton texto chico" type="submit">{{ quitar }}</button></form>{% endif %}
+  {% if plegado %}</div></details>{% endif %}
 </div>
+{% endmacro %}
+{# v3.46: contarle al bot en qué quedaron, desde la misma persona. `campo` es «contacto» o «cita» #}
+{% macro mini(campo, id) %}
+{% if hace_cosas %}
+<form method="post" action="{{ url_for('negocio.preguntar') }}" class="escribir mini" data-mini data-por-hacer>
+  <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="{{ campo }}" value="{{ id }}">
+  {{ cuadro('¿En qué quedaron?') }}
+</form>
+<div class="respuesta" aria-live="polite"></div>
+{% endif %}
+{% endmacro %}
+{% macro ya_llame(id, otra=False) %}
+<form method="post" action="{{ url_for('negocio.resolver', accion='llamada') }}" class="ya-llame" data-por-hacer>{{ ocultos('contacto', id) }}<button class="boton" type="submit">{{ 'Le volví a llamar' if otra else 'Ya le llamé' }}</button></form>
 {% endmacro %}
 {% macro persona(i) %}
 <li class="{{ 'urgente' if not i.escrito }}">
   <strong>{{ i.nombre }}</strong>
-  <p>{% if i.tipo in ('pedido', 'cerrado') %}Pidió cita {{ hace(i.desde) }}{% if i.cita and sin_dia(i.cita) %} y no dijo qué día{% elif i.cita %}, anotada para el {{ i.cita.inicio | dia_local | dia_largo }} a las {{ i.cita.inicio | hora }}{% if i.cita.sede %} en {{ i.cita.sede }}{% endif %}{% endif %}.{% elif i.tipo == 'sin_dia' %}Quiere venir y no quedó en ningún día. Escribió {{ hace(i.desde) }}.{% elif i.motivo %}Espera desde {{ hace(i.desde) }}.{% elif i.escrito %}Te respondió {{ hace(i.desde) }}.{% else %}Quiere hablar contigo. Última vez: {{ hace(i.desde) }}.{% endif %}</p>
+  <p>{% if i.tipo in ('pedido', 'cerrado') %}Pidió cita {{ hace(i.desde) }}{% if i.cita and sin_dia(i.cita) %} y no dijo qué día{% elif i.cita %}, anotada para el {{ i.cita.inicio | dia_local | dia_largo }} a las {{ i.cita.inicio | hora }}{% if i.cita.sede %} en {{ i.cita.sede }}{% endif %}{% endif %}.{% elif i.tipo == 'llamada' %}Falta acordar el día.{% elif i.tipo == 'sin_dia' %}Quiere venir y no quedó en ningún día. Escribió {{ hace(i.desde) }}.{% elif i.motivo %}Espera desde {{ hace(i.desde) }}.{% elif i.escrito %}Te respondió {{ hace(i.desde) }}.{% else %}Quiere hablar contigo. Última vez: {{ hace(i.desde) }}.{% endif %}</p>
   {% if i.motivo %}<p class="texto-pedido">{{ i.motivo }}</p>{% endif %}
   {% if i.pedido %}<p class="suave texto-pedido">{{ i.pedido }}</p>{% endif %}
   <div class="acciones">
@@ -59,8 +77,8 @@
     <a class="boton texto" href="{{ url_for('negocio.cliente', cid=i.id) }}">Ver tarjeta</a>
     {% endif %}
   </div>
-  {{ resolver('contacto', i.id, i.comentario, i.en_curso, sede=i.sede) }}
-  <form method="post" action="{{ url_for('negocio.resolver', accion='quitar') }}">{{ ocultos('contacto', i.id) }}
-    <button class="boton texto chico" type="submit">{{ 'Listo, quitar de la lista' if i.tipo == 'espera' else 'No va a venir: quitar de la lista' if i.tipo == 'sin_dia' else 'Quitar de la lista' if i.en_curso else 'Canceló: quitar de la lista' }}</button></form>
+  {{ mini('contacto', i.id) }}
+  {% if hace_cosas %}{{ ya_llame(i.id, i.llamada) }}{% endif %}
+  {{ resolver('contacto', i.id, i.comentario, i.en_curso, sede=i.sede, plegado=hace_cosas, quitar='Listo, quitar de la lista' if i.tipo == 'espera' else 'No va a venir: quitar de la lista' if i.tipo in ('sin_dia', 'llamada') else 'Quitar de la lista' if i.en_curso else 'Canceló: quitar de la lista') }}
 </li>
 {% endmacro %}

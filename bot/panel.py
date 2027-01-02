@@ -1,19 +1,21 @@
 """Panel del administrador (/panel): empresas, salud, creditos y acciones."""
 from datetime import datetime
 
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 
 from . import agenda as A
 from . import empresas as E
-from . import consejos, logos, marca, precios, reglas, retomar, tablero
+from . import consejos, huella, logos, marca, precios, reglas, retomar, tablero
 from . import encuesta as Q
 from . import pendientes as P
 from . import solicitudes as S
 from . import vistas as W
+from .almacen import BaseDeDatosNoDisponible
 from .app import ctx
 from .manual import CAMPOS_NEGOCIO, componer
+from .negocio import galleta, guardar_reto, sitio, tomar_reto
 from .notificaciones import es_de, leer_suscripcion
-from .seguridad import Limitador, exigir_csrf, ip_cliente, password_correcta, requiere_admin, token_csrf
+from .seguridad import SESION_ADMIN, SESION_NEGOCIO, Limitador, exigir_csrf, ip_cliente, password_correcta, renovar_sesion, requiere_admin
 from .web_publica import leer_web
 
 panel = Blueprint("panel", __name__, url_prefix="/panel")
@@ -54,28 +56,143 @@ def entrar():
             error = "Demasiados intentos. Espera 15 minutos y vuelve a probar."
         elif password_correcta(request.form.get("password", ""), ctx().config.admin_password):
             limitador().limpiar(ip)
-            # v3.12.1: sesión nueva (contra la fijación de sesión), pero sin cerrar la agenda del negocio abierta
-            # en el mismo navegador
-            usuario_id = session.get("usuario_id")
-            session.clear()
-            if usuario_id:
-                session["usuario_id"] = usuario_id
-            session["admin"] = True
-            session.permanent = True
-            token_csrf()
-            siguiente = request.args.get("siguiente", "")
-            return redirect(siguiente if siguiente.startswith("/panel") else url_for(".inicio"))
+            _abrir_sesion(_llave_de_este_aparato())
+            return redirect(_siguiente())
         else:
             limitador().fallo(ip)
             error = "Contraseña incorrecta."
-    return render_template("entrar.html", error=error), (401 if error else 200)
+    return render_template("entrar.html", error=error, siguiente=request.args.get("siguiente", ""),
+                           con_huella=bool(request.cookies.get(huella.COOKIE))), (401 if error else 200)
+
+
+def _abrir_sesion(llave: str = "") -> None:
+    renovar_sesion(*SESION_NEGOCIO)  # v3.12.1: sin cerrar la agenda del negocio abierta en el mismo navegador
+    session["admin"], session["visto_admin"] = True, int(ctx().ahora().timestamp())
+    if llave:
+        session["llave_admin"] = llave
+
+
+def _llave_de_este_aparato() -> str:
+    """v3.48.1: la huella que se activó aquí, aunque hoy entre con la contraseña: si se quitan las huellas, esta sesión también se cierra."""
+    llave = request.cookies.get(huella.COOKIE, "")
+    guardada = ctx().almacen.huella(llave) if llave else None
+    return llave if guardada and guardada["usuario_id"] is None else ""
+
+
+def _cerrar_sesion() -> None:
+    for clave in SESION_ADMIN:
+        session.pop(clave, None)
+
+
+def _siguiente() -> str:
+    siguiente = request.args.get("siguiente", "")
+    return siguiente if siguiente.startswith("/panel") else url_for(".inicio")
 
 
 @panel.post("/salir")
 @requiere_admin
 def salir():
-    session.pop("admin", None)  # v3.12.1: la agenda del negocio sigue abierta si estaba
+    _cerrar_sesion()  # v3.12.1: la agenda del negocio sigue abierta si estaba
     return redirect(url_for(".entrar"))
+
+
+# ------------------------------------------------------------------ Face ID o huella del administrador (v3.48, BOT-RF-142)
+@panel.before_request
+def volver_a_pedir_la_huella():
+    """Donde activó la huella se vuelve a pedir tras 12 horas sin uso. Si quitó las huellas desde otro aparato, esta sesión se cierra."""
+    if not session.get("admin"):
+        return
+    if request.cookies.get(huella.COOKIE):
+        visto, momento = session.get("visto_admin") or 0, int(ctx().ahora().timestamp())
+        if momento - visto > huella.SIN_USAR.total_seconds():
+            return _cerrar_sesion()
+        if momento - visto > 300:
+            session["visto_admin"] = momento
+    llave = session.get("llave_admin")
+    if llave and not ctx().almacen.huella(llave):
+        _cerrar_sesion()
+
+
+@panel.get("/acceso")
+@requiere_admin
+def acceso():
+    c = ctx()
+    return render_template("acceso.html", huellas=len(c.almacen.huellas_de(None)), clave_push=c.notificador.clave_publica)
+
+
+@panel.post("/huella/opciones")
+@requiere_admin
+def huella_opciones():
+    opciones, reto = huella.para_activar(ctx().almacen, huella.ADMIN, sitio()[0], marca.PANEL["nombre"])
+    guardar_reto(reto)
+    return jsonify(opciones)
+
+
+@panel.post("/huella")
+@requiere_admin
+def activar_huella():
+    c, credencial, reto = ctx(), request.get_json(silent=True), tomar_reto()
+    if not reto or not huella.activar(c.almacen, huella.ADMIN, credencial, reto, *sitio(), c.ahora()):
+        return jsonify(error="No se pudo activar la huella."), 400
+    session["visto_admin"], session["llave_admin"] = int(c.ahora().timestamp()), credencial["id"]
+    return galleta(jsonify(ok=True), huella.COOKIE, credencial["id"], "/panel")
+
+
+@panel.post("/huella/quitar")
+@requiere_admin
+def quitar_huella():
+    for h in ctx().almacen.huellas_de(None):
+        ctx().almacen.borrar_huella(h["credencial"])
+    session.pop("llave_admin", None)  # la de este aparato sigue abierta; las de los demás se cierran
+    flash("Listo, ahora se entra solo con la contraseña. En los otros celulares se cerró la sesión.", "ok")
+    respuesta = redirect(url_for(".acceso"))
+    respuesta.delete_cookie(huella.COOKIE, path="/panel")
+    return respuesta
+
+
+@panel.post("/huella/entrar/opciones")
+def huella_para_entrar():
+    exigir_csrf()
+    opciones, reto = huella.para_entrar(sitio()[0])
+    guardar_reto(reto)
+    return jsonify(opciones)
+
+
+@panel.post("/huella/entrar")
+def entrar_con_huella():
+    exigir_csrf()
+    ip, reto = ip_cliente(), tomar_reto()
+    if limitador().bloqueado(ip):
+        return jsonify(error="Demasiados intentos. Espera 15 minutos y vuelve a probar."), 429
+    llave = huella.entrar_admin(ctx().almacen, request.get_json(silent=True), reto, *sitio()) if reto else ""
+    if not llave:
+        limitador().fallo(ip)
+        return jsonify(error="No reconocimos esa huella. Entra con tu contraseña."), 401
+    limitador().limpiar(ip)
+    _abrir_sesion(llave)
+    return galleta(jsonify(ir=_siguiente()), huella.COOKIE, llave, "/panel")
+
+
+# ------------------------------------------------------------------ la app del administrador: negro y grises (v3.48, BOT-RF-141)
+@panel.app_context_processor
+def colores():
+    if not request.path.startswith("/panel"):
+        return {}
+    return {"marca": marca.PANEL, "tonos": marca.tonos(marca.PANEL), "fuentes_de": marca.FUENTES, "por_resolver": _por_resolver() if session.get("admin") else 0}
+
+
+def _por_resolver() -> int:
+    if "por_resolver" not in g:
+        try:
+            g.por_resolver = len(ctx().almacen.solicitudes(limite=None, estados=S.ABIERTAS))
+        except BaseDeDatosNoDisponible:  # la pantalla que avisa que la base no respondió también lleva el menú
+            g.por_resolver = 0
+    return g.por_resolver
+
+
+@panel.get("/estilo.css")
+def estilo():
+    return current_app.response_class(marca.css(marca.PANEL), mimetype="text/css")
 
 
 # ------------------------------------------------------------------ inicio y empresas
@@ -83,9 +200,9 @@ def salir():
 @requiere_admin
 def inicio():
     c = ctx()
-    resumenes = [tablero.resumen(e, c.almacen, c.ahora(), c.config.zona_horaria) for e in c.almacen.empresas()]
-    abiertas = c.almacen.solicitudes(limite=None, estados=S.ABIERTAS)
-    return render_template("panel.html", resumenes=resumenes, solicitudes_abiertas=len(abiertas))
+    resumenes = [{**tablero.resumen(e, c.almacen, c.ahora(), c.config.zona_horaria), "icono": (marca.de(e) or {}).get("icono")} for e in c.almacen.empresas()]
+    return render_template("panel.html", resumenes=resumenes, clave_push=c.notificador.clave_publica,
+                           activas=sum(r["empresa"]["estado"] == "activa" for r in resumenes), respuestas=sum(r["hoy"]["llamadas"] for r in resumenes))
 
 
 # ------------------------------------------------------------------ solicitudes de los negocios (v3.26)
@@ -114,7 +231,7 @@ def cambiar_solicitud(sid):
         return redirect(url_for(".solicitudes"))
     nueva = c.almacen.actualizar_solicitud(sid, estado, S.limpiar(request.form.get("respuesta", ""))[:500], c.ahora())
     if nueva["estado"] != actual["estado"] or nueva["respuesta"] != actual["respuesta"]:
-        c.ejecutar(c.servicios.notificar, _empresa_o_404(actual["empresa_id"]), *S.texto_de_estado(nueva), S.ENLACE_NEGOCIO)
+        c.ejecutar(c.servicios.avisar_de_la_solicitud, _empresa_o_404(actual["empresa_id"]), nueva, c.ahora())
     flash(f"Solicitud n.º {sid}: «{S.ESTADOS[estado]}».", "ok")
     return redirect(url_for(".solicitudes"))
 
@@ -187,6 +304,7 @@ def guardar_atencion(eid):
     cambios["incluye"] = f.get("incluye", "").strip()[:precios.LARGO_INCLUYE]
     cambios["descansar"] = f.get("descansar") == "1"
     cambios["preguntas_duena"] = f.get("preguntas_duena") == "1"
+    cambios["ordenes_duena"] = f.get("ordenes_duena") == "1"
     cambios["mapa_siempre"] = f.get("mapa_siempre") == "1"
     cambios["automaticas"] = f.get("automaticas") == "1"
     retoma = f.get("retomar_min", "").strip()
@@ -283,14 +401,16 @@ def guardar_vistas(eid):
     return redirect(url_for(".detalle", eid=eid) + "#vistas")
 
 
-@panel.post("/empresas")
+@panel.route("/empresas", methods=["GET", "POST"])
 @requiere_admin
 def nueva():
+    if request.method == "GET":
+        return render_template("nueva.html")
     c = ctx()
     nombre = request.form.get("nombre", "").strip()
     if not nombre:
         flash("Escribe el nombre de la empresa.", "error")
-        return redirect(url_for(".inicio"))
+        return redirect(url_for(".nueva"))
     empresa = E.crear_empresa(c.almacen, nombre, c.ahora())
     token = E.crear_enlace(c.almacen, empresa["id"], c.ahora())
     c.almacen.registrar_evento(empresa["id"], "creada", "Empresa creada y enlace de alta generado.", c.ahora())

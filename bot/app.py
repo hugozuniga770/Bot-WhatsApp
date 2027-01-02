@@ -300,8 +300,8 @@ def imagen_de_marca(slug, aid):
 
 @webhook.get("/app/<slug>")
 def instalar(slug):
-    """v3.45: cómo instalar la app del negocio, en Android y en iPhone."""
-    m = marca.de(ctx().almacen.empresa_por_slug(slug)) or abort(404)
+    """v3.45: cómo instalar la app del negocio, en Android y en iPhone. v3.48: y la del administrador, en /app/panel."""
+    m = marca.PANEL if slug == "panel" else marca.de(ctx().almacen.empresa_por_slug(slug)) or abort(404)
     agente = request.headers.get("User-Agent", "")
     return render_template("instalar.html", marca=m, tonos=marca.tonos(m), fuentes_de=marca.FUENTES, apk=app_android.de(slug),
                            celular="iphone" if "iPhone" in agente or "iPad" in agente else "android" if "Android" in agente else "")
@@ -316,15 +316,16 @@ def bajar_app(slug):
 @webhook.get("/app-<cual>.webmanifest")
 def manifiesto(cual):
     """Para agregar el panel a la pantalla de inicio como una app (en iPhone hace falta para las notificaciones)."""
-    inicios = {"negocio": ("Mi agenda", "/negocio/"), "panel": ("Bots", "/panel/")}
+    inicios = {"negocio": ("Mi agenda", "/negocio/"), "panel": (marca.PANEL["nombre"], "/panel/")}
     if cual not in inicios:
         abort(404)
     nombre, inicio = inicios[cual]
     slug = request.args.get("negocio")
-    if cual == "negocio" and slug and (m := marca.de(ctx().almacen.empresa_por_slug(slug))):  # v3.45: con el nombre, los colores y el ícono del negocio
+    m = marca.PANEL if cual == "panel" else marca.de(ctx().almacen.empresa_por_slug(slug)) if slug else None
+    if m:  # v3.45: con el nombre, los colores y el ícono del negocio
         fondo, icono = marca.tonos(m)["fondo"], m["icono"] or url_for("static", filename="icono-512.png")
         return current_app.response_class(json.dumps({
-            "name": m["nombre"], "short_name": m["nombre"], "id": inicio, "start_url": f"{inicio}?negocio={slug}", "scope": "/", "lang": "es",
+            "name": m["nombre"], "short_name": m["nombre"], "id": inicio, "start_url": inicio if cual == "panel" else f"{inicio}?negocio={slug}", "scope": "/", "lang": "es",
             "display": "standalone", "background_color": fondo, "theme_color": fondo,
             "icons": [{"src": icono, "sizes": "512x512", "type": "image/png", "purpose": p} for p in ("any", "maskable")],
         }, ensure_ascii=False), mimetype="application/manifest+json")
@@ -529,6 +530,12 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
             s = secretos_de(empresa, cifrador)
             return Asistente(s["anthropic_key"], reglas.MODELO_ECONOMICO, sistema(empresa), max_tokens=1500, razonar=False)
 
+        def fabrica_ordenes(empresa):
+            # v3.46: «Mi bot» hace lo que la dueña le cuenta. Solo este chat va con Sonnet (pedido de Hugo)
+            from .ordenes import MODELO, VUELTAS, sistema
+            s = secretos_de(empresa, cifrador)
+            return Asistente(s["anthropic_key"], MODELO, sistema(empresa), max_tokens=3000, vueltas=VUELTAS)
+
         def fabrica_transcriptor(empresa):
             from .audios import Transcriptor
             clave = cifrador.descifrar(empresa.get("groq_key_cif", ""))
@@ -549,7 +556,7 @@ def crear_app(config=None, almacen=None, servicios=None, verificador=None, ejecu
                               fabrica_clasificador=fabrica_clasificador, fabrica_economica=fabrica_economica,
                               firmar=lambda texto: firma_de(config.secret_key, texto),
                               espera_rafaga=ESPERA_RAFAGA, notificador=notificador, fabrica_transcriptor=fabrica_transcriptor,
-                              fabrica_agenda=fabrica_agenda, programar=programar)
+                              fabrica_agenda=fabrica_agenda, programar=programar, fabrica_ordenes=fabrica_ordenes, reloj=reloj)
 
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)

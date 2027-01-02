@@ -31,7 +31,7 @@ def crear_empresa(almacen, nombre: str, ahora: datetime) -> dict:
     """Crea la empresa en borrador, con su webhook propio (slug + palabra secreta)."""
     base = reglas.crear_slug(nombre)
     slug, n = base, 2
-    while almacen.empresa_por_slug(slug):
+    while slug == "panel" or almacen.empresa_por_slug(slug):  # v3.48: /app/panel es la app del administrador
         slug, n = f"{base}-{n}", n + 1
     precio_e, precio_s = reglas.PRECIOS[reglas.MODELO_POR_DEFECTO]
     return almacen.crear_empresa(nombre.strip(), slug, ahora, {

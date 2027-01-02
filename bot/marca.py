@@ -20,6 +20,9 @@ FUENTES = {
     "elegante": "family=Cormorant+Garamond:wght@600;700&family=Jost:wght@400;500;600",
 }
 POR_DEFECTO = {"activa": False, "fondo": "#1b1d22", "acento": "#8fb4ff", "letras": "moderna", "logo": "", "logo_id": None, "icono_id": None, "placa": None}
+# v3.48: el panel del administrador, donde se manejan todas las empresas: negro y grises, sin el color de ninguna (BOT-RF-141).
+PANEL = {**POR_DEFECTO, "activa": True, "panel": True, "slug": "panel", "nombre": "Empresas", "fondo": "#0a0b0d", "acento": "#d3d6db", "letras": "elegante",
+         "icono": "/static/panel-512.png"}
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 

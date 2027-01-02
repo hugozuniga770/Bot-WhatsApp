@@ -1,16 +1,25 @@
 {% extends "base.html" %}
-{% block titulo %}Entrar · Bots de WhatsApp{% endblock %}
+{% block titulo %}Entrar · {{ marca.nombre }}{% endblock %}
+{% block cabeza %}<script src="{{ url_for('static', filename='huella.js') }}" defer></script>{% endblock %}
 {% block barra %}{% endblock %}
 {% block contenido %}
 <div class="entrar">
-  <h1>Bots de WhatsApp</h1>
-  <p class="suave">Panel de administración.</p>
+  <div class="portada">{% include "_monograma.html" %}<h1>{{ marca.nombre }}</h1><p class="suave">Panel de administración</p></div>
+  {% set con_el_dedo %}
+  <div class="con-huella" data-huella="entrar" data-memoria="-panel" data-csrf="{{ csrf() }}" data-opciones="{{ url_for('panel.huella_para_entrar') }}" data-guardar="{{ url_for('panel.entrar_con_huella', siguiente=siguiente or None) }}"{% if con_huella %} data-sola{% endif %} hidden>
+    {% from "negocio/_iconos.html" import icono %}
+    <button class="boton{% if con_huella %} principal{% endif %}" type="button" data-tocar>{{ icono('huella') }} Entrar con Face ID o huella</button>
+    <p class="chico" data-estado role="status"></p>
+  </div>
+  {% endset %}
+  {% if con_huella %}{{ con_el_dedo }}{% endif %}
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf() }}">
     <label for="password">Contraseña</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    <input id="password" name="password" type="password" autocomplete="current-password" required{% if not con_huella %} autofocus{% endif %}>
     {% if error %}<p class="error-campo">{{ error }}</p>{% endif %}
     <div class="acciones"><button class="boton principal" type="submit">Entrar</button></div>
   </form>
+  {% if not con_huella %}{{ con_el_dedo }}{% endif %}
 </div>
 {% endblock %}
