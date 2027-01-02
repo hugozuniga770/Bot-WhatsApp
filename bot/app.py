@@ -412,6 +412,11 @@ def _retomar_chats(contexto) -> None:
                 contexto.servicios.revisar_pendientes(empresa, contexto.ahora())
         except Exception:
             log.exception("Error al revisar los chats que nadie siguió")
+        try:
+            if empresa.get("tanda"):  # v3.52
+                contexto.servicios.seguir_tanda(contexto.almacen.empresa(empresa["id"]), ahora)
+        except Exception:
+            log.exception("Error al seguir con los mensajes a varios pacientes")
         _preguntar_reservas(contexto, empresa)
 
 

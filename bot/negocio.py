@@ -17,7 +17,7 @@ from . import avisos as V
 from . import clientes as K
 from . import empresas as E
 from . import pendientes as P
-from . import app_android, audios, bandeja, encargos, huella, marca, ordenes, preguntas, reglas, retomar, tablero
+from . import app_android, audios, bandeja, encargos, huella, marca, ordenes, preguntas, reglas, retomar, tablero, tandas
 from . import encuesta as Q
 from . import solicitudes as S
 from . import vistas as W
@@ -484,7 +484,30 @@ def preguntar():
     chat = [{**m, "cuando": datetime.fromisoformat(m["fecha"]), "personas": m.get("personas") or []} for m in chat]
     if chat:  # los botones de escribir, solo en lo último: los de antes ya se usaron
         chat[-1]["personas"] = [{**p, "cita": c.almacen.cita(g.empresa["id"], p["cita"]) if p["cita"] else None} for p in chat[-1]["personas"]]
-    return render_template("negocio/preguntar.html", chat=chat, clave_push=c.notificador.clave_publica, **_para_contar())
+    tanda = tandas.de(g.empresa, c.ahora()) if ordenes.activas(g.empresa) else None
+    if tanda and (tanda["privado"] and not duena or not (tanda["estado"] == "mandando" or tanda["estado"] == "lista" or tanda.get("fallas") or tandas.a_mano(tanda))):
+        tanda = None
+    return render_template("negocio/preguntar.html", chat=chat, tanda=tanda, de_dia=encargos.es_de_dia(c.ahora(), _zona()), clave_push=c.notificador.clave_publica, **_para_contar())
+
+
+@negocio.post("/preguntar/tanda")
+@requiere_usuario
+def mandar_tanda():
+    """v3.52: los mensajes que el bot preparó. Salen solo los que ella dejó marcados."""
+    c, form = ctx(), request.form
+    if not ordenes.activas(g.empresa):
+        abort(404)
+    tanda = tandas.de(g.empresa, c.ahora())
+    if tanda and tanda["privado"] and g.usuario["rol"] != "dueno":
+        abort(404)
+    if form.get("accion") == "descartar":
+        c.servicios.descartar_tanda(g.empresa, form.get("tanda", ""), c.ahora())
+        flash("Listo, no se manda nada más.", "ok")
+    else:
+        r = c.servicios.mandar_tanda(g.empresa, form.get("tanda", ""), set(form.getlist("a")), set(), c.ahora())
+        if not r["ok"]:
+            flash(r["motivo"], "error")
+    return redirect(url_for(".preguntar") + "#ultimo")
 
 
 def _contar_de_alguien(texto: str, duena: bool):
@@ -506,7 +529,8 @@ def _contar_de_alguien(texto: str, duena: bool):
     encargo = encargos.de(c.almacen.empresa(eid), quien, c.ahora()) if quien else None
     sigue = sigue or bool(encargo and encargo["bot"] and encargo["fecha"] == turno["fecha"])  # el bot le acaba de escribir: falta ver qué dice
     return jsonify(respuesta=turno["respuesta"], pendiente=sigue,
-                   hechos=render_template("negocio/_hechos.html", hechos_de=turno["hechos"], a_mano_de=turno.get("a_mano")) if turno["hechos"] or turno.get("a_mano") else "")
+                   hechos=render_template("negocio/_hechos.html", hechos_de=turno["hechos"], a_mano_de=turno.get("a_mano"), tanda=turno.get("tanda"))
+                   if turno["hechos"] or turno.get("a_mano") or turno.get("tanda") else "")
 
 
 def _con_audio(vista):

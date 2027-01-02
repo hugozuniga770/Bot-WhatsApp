@@ -96,3 +96,6 @@
 | D-81 | Pasadas 24 horas, un botón con el mensaje escrito para que lo mande ella desde su celular; la plantilla de Meta es opcional | Solo con plantilla | La app del celular no tiene ese límite y no cuesta. La plantilla la cobra Meta y tiene que aprobarla | [PROPUESTA] |
 | D-82 | El recordatorio sale solo si ella lo pide, y una vez | Recordarle siempre a todos | Un mensaje que nadie pidió molesta al paciente, y Meta baja la calidad del número si lo bloquean | [PROPUESTA] |
 | D-83 | La notificación «Ana contestó» no muestra qué dijo | Mostrar el mensaje | Se ve con el celular bloqueado y puede ser algo de salud | [PROPUESTA] |
+| D-84 | Los mensajes a varios se muestran antes y salen con un sí | Mandarlos enseguida, como cuando es una sola persona (D-80) | Una mala redacción le llega a uno solo; en una tanda, a 30 pacientes, y no se puede deshacer | [PROPUESTA] |
+| D-85 | Hasta 30 por vez, uno cada 2 segundos, solo de día y nunca dos veces a quien no contesta | Sin límite | Meta baja la calidad del número, o lo limita, si muchos bloquean o denuncian | [PROPUESTA] |
+| D-86 | Pasadas 24 horas se usa la plantilla paga | Que los mande ella a mano | Hugo lo prefiere y lo paga. En Bolivia, USD 0,0113 si Meta la toma como utilidad y USD 0,074 si la toma como marketing (tarifas del 01/01/2027); la categoría la decide Meta | [ACUERDO] Hugo, 02/01/2027 |

@@ -1,9 +1,10 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.51
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.52
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
-- Estado al 02/01/2027: con la **v3.51**, la dueña le pide al bot que le escriba a un paciente («pregúntale qué se le ofrece») y él lo hace, sigue la charla y le avisa cuando contesta; si no responde, le recuerda una vez. Se lo puede pedir desde cada paciente, desde «Mi bot» o desde el chat consigo misma, escrito o por audio (BOT-RF-146 a 148, C-99 a C-101, D-80 a D-83). 1.075 pruebas (31 más corren con PostgreSQL en GitHub). Hugo aprobó publicarla ese día.
+- Estado al 02/01/2027: con la **v3.52**, la dueña le dice a «Mi bot» que contacte a todos los pendientes: el bot lee cada conversación, prepara un mensaje para cada persona y los manda cuando ella toca «Enviar» o dice que sí (BOT-RF-149 y 150, C-102, D-84 a D-86). 1.096 pruebas (31 más corren con PostgreSQL en GitHub). Lista, falta que Hugo apruebe publicarla.
+- Antes, con la **v3.51**, la dueña le pide al bot que le escriba a un paciente («pregúntale qué se le ofrece») y él lo hace, sigue la charla y le avisa cuando contesta; si no responde, le recuerda una vez. Se lo puede pedir desde cada paciente, desde «Mi bot» o desde el chat consigo misma, escrito o por audio (BOT-RF-146 a 148, C-99 a C-101, D-80 a D-83). 1.075 pruebas (31 más corren con PostgreSQL en GitHub). Hugo aprobó publicarla ese día.
 - Estado al 02/01/2027 (mañana): con la **v3.50.1**, desde el panel se le puede escribir a quien quedó sin respuesta aunque ya pasaron las 24 horas, con una plantilla que aprueba Meta (BOT-RF-145, C-98). 1.043 pruebas (31 más corren con PostgreSQL en GitHub).
 - Estado al 02/01/2027: con la **v3.50**, sábado y domingo se atiende solo a pedido y con la reserva pagada, e INCOR y CIES no aceptan a nadie fuera de lunes, miércoles y viernes: ni el bot, ni la página, ni el panel, ni «Mi bot» (BOT-RF-144, C-97, D-78 y D-79). 1.041 pruebas (31 más corren con PostgreSQL en GitHub).
 - Antes, con la **v3.49.2**, al volver del descanso el bot también contesta a quien recibió un aviso después de su último mensaje; antes le llegaba solo una disculpa (BOT-RF-116, C-96). 1.024 pruebas (31 más corren con PostgreSQL en GitHub).
@@ -189,6 +190,8 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-146 | **El bot le escribe a un paciente cuando la dueña lo pide**: «pregúntale qué se le ofrece», «dile que sí». Escribe el mensaje, lo manda una vez y muestra el texto exacto. Cuando el paciente contesta, sigue el bot (también con pacientes antiguos, chats en pausa y contactos guardados en el celular) y a ella le llega un aviso; lo que dijo queda en «Mi bot». Pasadas 24 horas desde el último mensaje del paciente, WhatsApp no deja que el bot escriba primero: sale con la plantilla `mensaje_del_consultorio` si Meta la aprobó, y si no, ella recibe un botón con el mensaje ya escrito para mandarlo desde su celular. Nunca a familia o proveedores, ni con un precio que no esté en la lista o que ella no haya dicho. También puede leer la conversación y dejar de contestarle a alguien, o volver a hacerlo |
 | BOT-RF-147 | **Recordarle si no responde**: a lo que le escribió el bot o a lo que ella le escribió a mano. Con el botón de cada persona (1, 3, 6 horas o mañana) o diciéndoselo al bot, con el texto que quiera. Sale una sola vez, de 8:00 a 21:00 y antes de que se cumplan las 24 horas de WhatsApp. No sale si la persona contestó, si ya la agendó o la quitó de Pendientes, o si pidió no recibir recordatorios |
 | BOT-RF-148 | **Darle órdenes desde donde esté**: el cuadro de «Mi bot», con micrófono, está en cada persona de «Avisos» y «Hoy», en su cita, su ficha y su tarjeta, y ya sabe de quién se habla y qué conversaron. Desde el chat consigo misma de WhatsApp, escrito o por audio, también hace lo que se le pide; sus notas sueltas las deja pasar |
+| BOT-RF-149 | **Preparar mensajes para todos los pendientes**: «contacta a todos los pendientes y pregúntales en qué los podemos ayudar», o a las personas que nombre. El bot lee lo que conversó cada una y escribe un mensaje distinto, con su nombre y lo que dejó a medias, sin nombrar lo íntimo. Hasta 30 por vez. Deja afuera a familia y proveedores, a quien pidió no recibir recordatorios, a quien ella le escribió en las últimas 12 horas y a quien el bot ya le escribió y no contesta. Preparar no manda nada |
+| BOT-RF-150 | **Mandarlos con un solo sí**: ella los ve en «Mi bot», quita a quien no quiera, pide cambios o dice «mándalos». Salen de a uno, de 8:00 a 21:00, con el saludo de esa hora. No se le manda a quien escribió mientras tanto o ya se resolvió. Si el servidor se reinicia, sigue con los que faltan sin repetir. Pasadas 24 horas va la plantilla `mensaje_del_consultorio`, que Meta cobra; si no está aprobada, ella recibe el botón para mandarlo. Al final le dice a cuántos les escribió, y cuando contestan sigue el bot |
 
 ## 2. Cómo funciona
 
@@ -283,6 +286,7 @@ bot/
   marca.py          colores y letra de cada negocio (v3.45)
   logos.py          el logo: que se vea entero sobre lo oscuro, su ícono y sus colores (v3.45)
   ordenes.py        lo que «Mi bot» puede hacer cuando la dueña se lo cuenta (v3.46)
+  tandas.py         los mensajes que el bot prepara para varios pacientes y que ella aprueba (v3.52)
   encargos.py       a quién le escribió el bot porque ella lo pidió, qué falta que conteste y cuándo recordarle (v3.51)
   bandeja.py        los avisos guardados: por leer y leídos (v3.46)
   agenda.py         accesos, citas, pacientes y horario del negocio

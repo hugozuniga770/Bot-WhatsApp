@@ -52,6 +52,7 @@ Desde la v3.46, en **Mi bot** se le cuenta lo que pasó, como a una asistente, y
 | «El viernes no atiendo» | Cierra ese día y dice quiénes ya tenían cita |
 | «¿Quién viene mañana?» | Contesta |
 | «Escríbele a Ana y pregúntale qué se le ofrece» | Le escribe, sigue la charla y avisa cuando Ana contesta |
+| «Contacta a todos los pendientes y ofréceles ayuda» | Lee cada conversación y prepara un mensaje para cada uno |
 | «Si Ana no responde, recuérdale en tres horas» | Le manda un recordatorio, una sola vez |
 | «¿Qué dijo Ana?» | Le cuenta la conversación |
 | «A Ana le contesto yo» | El bot se calla con ella |
@@ -59,6 +60,11 @@ Desde la v3.46, en **Mi bot** se le cuenta lo que pasó, como a una asistente, y
 
 Si falta el día o hay dos personas con un nombre parecido, pregunta antes de hacer nada. Llamar sí es cosa de ella.
 En el chat de WhatsApp consigo misma también hace lo que se le pide, escrito o por audio, y la respuesta le llega como notificación.
+
+**A varios a la vez.** Los mensajes salen en una lista, en «Mi bot». Se quita la marca a quien no haya que escribirle y se toca
+**Enviar los marcados**, o se le dice «mándalos». Para cambiar uno: «el de Ana que diga…». Son hasta 30 por vez, de 8:00 a 21:00.
+
+![Los mensajes preparados, con datos inventados](capturas/app-contactar-pendientes.jpg)
 
 **Pasadas 24 horas** desde el último mensaje del paciente, WhatsApp no deja que el bot le escriba primero. Ahí sale el botón
 **Mandárselo a…**, que abre su WhatsApp con el mensaje ya escrito. Si en el panel se crea la plantilla `mensaje_del_consultorio` y Meta la

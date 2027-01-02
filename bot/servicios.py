@@ -3,16 +3,19 @@
 Lee y guarda con el almacen, decide con `reglas` y habla con WhatsApp y con
 el asistente de esa empresa. No decide reglas por su cuenta.
 """
+import copy
 import io
 import logging
 import re
+import secrets
 import threading
 import time
+from collections import Counter
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta, timezone
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, audios, avisos, bandeja, canales, clientes, coexistencia, consejos, descanso, encargos, encuesta, notificaciones, ordenes, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
+from . import (aprendizaje, audios, avisos, bandeja, canales, clientes, coexistencia, consejos, descanso, encargos, encuesta, notificaciones, ordenes, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes, tandas,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from . import pagina, reserva_chat, reserva_web
@@ -201,6 +204,7 @@ class Servicios:
         self._llegadas: dict[tuple, list[int]] = {}
         self._a_mano: dict[tuple, int] = {}
         self._programar = programar
+        self._en_fondo = lambda funcion, *datos: threading.Thread(target=funcion, args=datos, daemon=True).start()  # v3.52: las tandas de mensajes
 
     def _lock_de(self, empresa_id: int, numero: str) -> threading.Lock:
         with self._guardia:
@@ -2046,6 +2050,8 @@ class Servicios:
             extra = preguntas.ahora_es(ahora, self._zona) + (f"\n\n{ordenes.contexto(empresa, ahora, duena)}" if hace else "")
             if hace and not en_la_app:
                 extra += f"\n\n{ordenes.A_SI_MISMA}"
+            if hace and (listos := consulta.tanda()):
+                extra += f"\n\n{listos}"
             if hace and de:
                 extra += f"\n\n{consulta.enfocar(*de)}"
                 texto = f"Sobre {de[1]['paciente_nombre'] if de[1] else clientes.nombre_de(de[0]) or reglas.etiqueta_contacto(de[0]['numero'])}: {texto}"
@@ -2068,10 +2074,11 @@ class Servicios:
             if hace:
                 respuesta = consulta.respuesta(respuesta) if respuesta and not preguntas.no_es_pregunta(respuesta) else consulta.si_se_corto() if hechos else ""
             turno = {"pregunta": texto, "respuesta": respuesta or preguntas.FALLO, "personas": consulta.personas(respuesta), "hechos": hechos,
-                     "fecha": ahora.isoformat(), **({"a_mano": a_mano} if a_mano else {}), **({"privado": True} if privado else {})}
+                     "fecha": ahora.isoformat(), **({"a_mano": a_mano} if a_mano else {}), **({"privado": True} if privado else {}),
+                     **({"tanda": True} if hace and consulta.preparo else {})}
             self._almacen.actualizar_empresa(eid, {"preguntas": [*(self._almacen.empresa(eid).get("preguntas") or []), turno][-preguntas.TURNOS:]}, ahora)
             self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto, "privado": privado},
-                                   {"de": "bot", "texto": turno["respuesta"], "personas": turno["personas"], "privado": privado, **({"hechos": hechos} if hace else {}), **({"a_mano": a_mano} if a_mano else {})})
+                                   {"de": "bot", "texto": turno["respuesta"], "personas": turno["personas"], "privado": privado, **({"hechos": hechos} if hace else {}), **({"a_mano": a_mano} if a_mano else {}), **({"tanda": True} if turno.get("tanda") else {})})
         return turno
 
     # ------------------------------------------------------------ escribirle a una persona porque la dueña lo pide (v3.51)
@@ -2128,8 +2135,12 @@ class Servicios:
         plantilla = self._plantilla_de_mensaje(empresa)
         if not plantilla:
             return None, ""
-        datos = [avisos.primer_nombre(nombre), avisos.limpiar_parametro(texto)]
+        datos = self._datos_de_plantilla(nombre, texto)
         return self._whatsapp(empresa).enviar_plantilla(numero, plantilla, "es", datos), avisos.texto("mensaje", datos, avisos.config(empresa))
+
+    @staticmethod
+    def _datos_de_plantilla(nombre: str, texto: str) -> list[str]:
+        return [avisos.primer_nombre(nombre), avisos.limpiar_parametro(tandas.sin_saludo(texto))]
 
     def _anotar_lo_mandado(self, eid: int, numero: str, texto: str, ahora: datetime) -> None:
         self._almacen.agregar(eid, numero, "assistant", texto, ahora)
@@ -2187,6 +2198,155 @@ class Servicios:
             return {"ok": True, "nota": nota}
         r = self.recordar_si_no_responde(empresa, numero, nombre, quien, ahora, horas)
         return {"ok": True, "nota": nota if r["ok"] else f"{nota} El recordatorio no se pudo dejar: {r['motivo']}", "recuerda": r.get("recuerda", "")}
+
+    # ------------------------------------------------------------ escribirles a varios a la vez (v3.52)
+    def a_quienes_contactar(self, empresa: dict, ahora: datetime) -> tuple[list[dict], list[str]]:
+        """(los de «Pendientes» a los que se les puede escribir, por qué los demás no)."""
+        eid = empresa["id"]
+        escribir = pendientes.lista(self._almacen, empresa, ahora, self._zona)["escribir"]
+        todos = escribir + pendientes.sin_dia(self._almacen, empresa, ahora, {i["numero"] for i in escribir})
+        van, fuera = [], []
+        for i in todos:
+            tarjeta = self._almacen.contacto_por_numero(eid, i["numero"]) or {}
+            if motivo := self._por_que_no_escribirle(empresa, i["numero"], i["nombre"]):
+                fuera.append(motivo)
+            elif (self._almacen.paciente_por_telefono(eid, i["numero"]) or {}).get("sin_recordatorios"):
+                fuera.append(f"{i['nombre']} pidió no recibir recordatorios.")
+            elif encargos.espera_respuesta(empresa, i["numero"], ahora):
+                fuera.append(f"A {i['nombre']} ya le escribió el bot y todavía no contesta.")
+            elif i["escrito"] and tarjeta.get("ultimo_contacto") and ahora - tarjeta["ultimo_contacto"] < timedelta(hours=12):
+                fuera.append(f"A {i['nombre']} ella le escribió hace poco.")
+            else:
+                van.append(i)
+        return van, fuera
+
+    def _como_le_llega(self, empresa: dict, numero: str, nombre: str, texto: str, ahora: datetime) -> tuple[str, str]:
+        ultimo = self._ultimo_que_escribio(empresa, numero, self._almacen.contacto_por_numero(empresa["id"], numero))
+        if ultimo and ahora - ultimo < avisos.VENTANA:
+            return "libre", texto
+        if self._plantilla_de_mensaje(empresa):
+            return "plantilla", avisos.texto("mensaje", self._datos_de_plantilla(nombre, texto), avisos.config(empresa))
+        return "a_mano", texto
+
+    def preparar_tanda(self, empresa: dict, mensajes: list[dict], quien: str, dicho: str, ahora: datetime, sumar: bool = False) -> dict:
+        """Deja los mensajes listos para que ella los vea. No manda nada."""
+        eid, no, nuevos = empresa["id"], [], []
+        with self._lock_de(eid, "tanda"):
+            empresa = self._almacen.empresa(eid)
+            antes = tandas.de(empresa, ahora)
+            if antes and antes["estado"] == "mandando":
+                return {"cuantos": 0, "nuevos": 0, "plantilla": 0, "a_mano": 0, "no": ["Todavía se están mandando los de antes. Que lo pida en unos minutos."]}
+            base = {m["numero"]: m for m in antes["mensajes"]} if sumar and antes and antes["estado"] == "lista" else {}
+            for m in mensajes:
+                numero, nombre, texto = m["numero"], m["nombre"], m["texto"]
+                if motivo := self._por_que_no_escribirle(empresa, numero, nombre):
+                    no.append(motivo)
+                elif (self._almacen.paciente_por_telefono(eid, numero) or {}).get("sin_recordatorios"):
+                    no.append(f"{nombre} pidió no recibir recordatorios.")
+                elif malos := self._precios_que_no_dijo(empresa, numero, texto, dicho):
+                    no.append(f"El de {nombre} nombra un precio que no está en la lista ({', '.join(malos)}).")
+                elif numero not in base and len(base) >= tandas.MAXIMO:
+                    no.append(f"{nombre} queda para después: van {tandas.MAXIMO} por vez.")
+                else:
+                    como, llega = self._como_le_llega(empresa, numero, nombre, texto, ahora)
+                    base[numero] = {"numero": numero, "nombre": nombre, "texto": texto, "llega": llega, "como": como, "estado": ""}
+                    nuevos.append(numero)
+            if nuevos:
+                todos = list(base.values())
+                tanda = {"id": secrets.token_hex(6), "fecha": ahora.isoformat(), "quien": quien, "dicho": dicho, "estado": "lista", "avance": "", "mensajes": todos,
+                         "privado": any(ordenes.habla_de_dinero(x) for x in (dicho, *(m["texto"] for m in todos)))}
+                self._almacen.actualizar_empresa(eid, {"tanda": tanda}, ahora)
+        cuenta = Counter(m["como"] for m in base.values())
+        return {"cuantos": len(base), "nuevos": len(nuevos), "plantilla": cuenta["plantilla"], "a_mano": cuenta["a_mano"], "no": no}
+
+    def _cambiar_tanda(self, eid: int, tid: str, ahora: datetime, cambio) -> dict | None:
+        """`cambio(tanda)` la modifica, o devuelve False para dejarla igual. None: ya no es esa tanda, o no cambió."""
+        with self._lock_de(eid, "tanda"):
+            tanda = copy.deepcopy(self._almacen.empresa(eid).get("tanda"))
+            if not tanda or tanda["id"] != tid or cambio(tanda) is False:
+                return None
+            self._almacen.actualizar_empresa(eid, {"tanda": tanda}, ahora)
+            return tanda
+
+    def mandar_tanda(self, empresa: dict, tid: str, elegidos: set[str] | None, sin: set[str], ahora: datetime) -> dict:
+        """Ella dijo que sí. `elegidos`: los números que dejó marcados (None: todos). Salen de a uno, en segundo plano."""
+        if not encargos.es_de_dia(ahora, self._zona):
+            return {"ok": False, "motivo": "De noche no se les escribe a los pacientes. Quedan listos: se pueden mandar de 8:00 a 21:00."}
+        if not tandas.lista(self._almacen.empresa(empresa["id"]), ahora):
+            return {"ok": False, "motivo": "Esos mensajes ya se mandaron o pasaron más de 24 horas. Hay que prepararlos otra vez."}
+
+        def empieza(t):
+            if t["estado"] != "lista":
+                return False
+            for m in tandas.por_salir(t):
+                if m["numero"] in sin or elegidos is not None and m["numero"] not in elegidos:
+                    m["estado"] = "quitado"
+            if not tandas.por_salir(t):
+                return False
+            t["estado"], t["avance"] = "mandando", ahora.isoformat()
+
+        tanda = self._cambiar_tanda(empresa["id"], tid, ahora, empieza)
+        if not tanda:
+            return {"ok": False, "motivo": "No hay ninguno para mandar: ya salieron, los cambiaste o no dejaste a nadie marcado."}
+        cuantos = len(tandas.por_salir(tanda))
+        self._en_fondo(self._correr_tanda, empresa["id"], tid, ahora)
+        return {"ok": True, "cuantos": cuantos}
+
+    def descartar_tanda(self, empresa: dict, tid: str, ahora: datetime) -> None:
+        self._cambiar_tanda(empresa["id"], tid, ahora, lambda t: False if t["estado"] == "mandando" else t.update(estado="hecha", mensajes=[]))
+
+    def seguir_tanda(self, empresa: dict, ahora: datetime) -> None:
+        """Tarea de fondo: si el servidor se reinició a la mitad, sigue con los que faltan."""
+        t = empresa.get("tanda")
+        if t and t["estado"] == "mandando" and ahora - datetime.fromisoformat(t["avance"]) > tandas.CORTADA and encargos.es_de_dia(ahora, self._zona):
+            self._correr_tanda(empresa["id"], t["id"], ahora)
+
+    def _correr_tanda(self, eid: int, tid: str, ahora: datetime) -> None:
+        arranco = time.monotonic()
+        while True:
+            momento, elegido = ahora + timedelta(seconds=time.monotonic() - arranco), {}
+
+            def toma(t):
+                """Se anota antes de mandarlo: si se corta aquí, no sale dos veces."""
+                m = next(iter(tandas.por_salir(t)), None)
+                if t["estado"] != "mandando" or not m:
+                    return False
+                m["estado"], t["avance"] = "saliendo", momento.isoformat()
+                elegido.update(m)
+
+            tanda = self._cambiar_tanda(eid, tid, momento, toma)
+            if not tanda:
+                break
+            try:
+                quedo = self._mandar_uno(eid, tanda, elegido, momento)
+            except Exception:
+                log.exception("Falló un mensaje de la tanda a %s", ocultar_numero(elegido["numero"]))
+                quedo = "fallo"
+
+            def anota(t):
+                for m in t["mensajes"]:
+                    if m["numero"] == elegido["numero"] and m["estado"] == "saliendo":
+                        m["estado"] = quedo
+
+            self._cambiar_tanda(eid, tid, momento, anota)
+            self._dormir(tandas.SEGUNDOS)
+        final = self._cambiar_tanda(eid, tid, momento, lambda t: False if t["estado"] != "mandando" else t.update(estado="hecha"))
+        if final:
+            texto = tandas.resumen(final)
+            self._anotar_en_la_app(eid, momento, {"de": "bot", "texto": texto, "hechos": []})
+            self._notificar_a_la_duena(self._almacen.empresa(eid), "Mensajes a tus pacientes", texto.split(". ")[0].rstrip(".") + ".")
+
+    def _mandar_uno(self, eid: int, tanda: dict, m: dict, ahora: datetime) -> str:
+        """Entre que ella los vio y ahora pudo pasar algo: a quien ya escribió, ya se resolvió o ya recibió otro mensaje, no se le manda."""
+        empresa, desde = self._almacen.empresa(eid), datetime.fromisoformat(tanda["fecha"])
+        tarjeta = self._almacen.contacto_por_numero(eid, m["numero"]) or {}
+        ultimo = tarjeta.get("ultimo_contacto")
+        if tarjeta.get("cerrado") and tarjeta["cerrado"] > desde:
+            return "salto:resuelto"
+        if ultimo and ultimo > desde:
+            return "salto:escribio" if tarjeta.get("ultimo_de") == "cliente" else "salto:escrito"
+        r = self.escribir_por_encargo(empresa, m["numero"], m["nombre"], tandas.al_momento(m["texto"], ahora, self._zona), tanda["quien"], ahora, tanda["dicho"])
+        return "mandado" if r["ok"] else "fallo"
 
     def recordar_si_no_responde(self, empresa: dict, numero: str, nombre: str, quien: str, ahora: datetime, horas: float = encargos.HORAS, texto: str = "",
                                 dicho: str = "", cancelar: bool = False) -> dict:
@@ -2316,6 +2476,12 @@ class Servicios:
         if not numero:
             return
         self._seguir_encargo(empresa, numero, ahora, recordar="", fallo=True)
+        if (tanda := tandas.de(empresa, ahora)) and any(m["numero"] == numero and m["estado"] in ("mandado", "saliendo") for m in tanda["mensajes"]):
+            primera = not tanda.get("fallas")  # v3.52: si Meta rechaza toda la tanda, un solo aviso y no uno por persona
+            self._cambiar_tanda(empresa["id"], tanda["id"], ahora, lambda t: t.update(fallas=[*(t.get("fallas") or []), numero]))
+            if primera:
+                self.notificar(empresa, "WhatsApp no entregó algunos mensajes", "En «Mi bot» está a quiénes, para que les escribas tú.", preguntas.ENLACE, [numero])
+            return
         nombre = (self._almacen.paciente_por_telefono(empresa["id"], numero) or {}).get("nombre") or clientes.nombre_de(
             self._almacen.contacto_por_numero(empresa["id"], numero) or {}) or reglas.etiqueta_contacto(numero)
         self.notificar(empresa, f"No le llegó tu mensaje a {nombre}", "WhatsApp no lo entregó. Escríbele tú desde tu celular.", pendientes.ENLACE_PENDIENTES, [numero])

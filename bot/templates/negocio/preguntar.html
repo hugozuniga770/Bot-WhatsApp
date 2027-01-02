@@ -27,8 +27,10 @@
 «¿Quién viene mañana?»
 «Llamé a Ana Paz y quedamos el lunes a las seis y media.»
 «Luis no vino. Pásalo al jueves a la misma hora.»
-«Escríbele a Ana y pregúntale qué se le ofrece.»{% else %}Pregúntame por tus citas y tus pacientes. Por ejemplo: «¿Qué pacientes tengo para la tarde?».{% endif %}</p></li>
+«Escríbele a Ana y pregúntale qué se le ofrece.»
+«Contacta a todos los pendientes y ofréceles ayuda.»{% else %}Pregúntame por tus citas y tus pacientes. Por ejemplo: «¿Qué pacientes tengo para la tarde?».{% endif %}</p></li>
   {% endfor %}
+  {% if tanda %}{% include "negocio/_tanda.html" %}{% endif %}
 </ol>
 <form method="post" class="escribir" data-escribir>
   <input type="hidden" name="csrf" value="{{ csrf() }}">
