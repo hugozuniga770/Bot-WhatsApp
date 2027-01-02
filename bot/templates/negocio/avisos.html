@@ -16,7 +16,7 @@
 {% endmacro %}
 {% block contenido %}
 <h1>Avisos</h1>
-{% set esperan = llamar or por_venir or (p and (p.confirmar or p.pagos)) or sin_cerrar or escritos %}
+{% set esperan = llamar or por_venir or (p and (p.confirmar or p.pagos)) or sin_cerrar or escritos or hablados %}
 {% if p %}
 {% set por_acordar = (por_venir | length) + (p.confirmar | length) %}
 {% if llamar and por_acordar %}<p class="saltos"><a href="#t-llamar">Urgente ({{ llamar | length }})</a> <a href="#pendientes">Pendientes ({{ por_acordar }})</a></p>{% endif %}

@@ -18,7 +18,7 @@
 | Verificaciones | `bot/verificaciones.py` | Pruebas reales: Claude (llave, modelo, crédito), número y calidad, token, App ID y App Secret, webhook |
 | Tablero | `bot/tablero.py` | Resumen de una empresa: salud, crédito, serie de 14 días, actividad |
 | Manual | `bot/manual.py` | Plantilla común (`instrucciones.md`) + datos de la empresa |
-| «Mi bot» | `bot/preguntas.py`, `bot/ordenes.py` | Lo que la dueña pregunta (solo mira) y lo que cuenta o pide (cambia la agenda y le escribe a pacientes). Los mensajes pedidos y sus recordatorios: `bot/encargos.py`. Los mensajes para varios: `bot/tandas.py`. Las reglas de cada cambio están en `ordenes.py`, no en el manual |
+| «Mi bot» | `bot/preguntas.py`, `bot/ordenes.py` | Lo que la dueña pregunta (solo mira) y lo que cuenta o pide (cambia la agenda y le escribe a pacientes). Los mensajes pedidos y sus recordatorios: `bot/encargos.py`. Los mensajes para varios: `bot/tandas.py`. Quién espera y con quién ya está en comunicación: `bot/pendientes.py`. Las reglas de cada cambio están en `ordenes.py`, no en el manual |
 | Avisos | `bot/bandeja.py`, `bot/notificaciones.py` | Los avisos guardados, por leer y leídos; la notificación del celular |
 | Agendar por el chat (v3.47) | `bot/reserva_chat.py` | Herramientas `ver_horas_libres` y `agendar_cita`, qué preguntar y el mensaje de los 5 minutos. A quién se espera queda en la empresa (`sin_reservar`); si el servicio se reinicia, lo revisan el arranque y la tarea de cada 15 minutos |
 | Seguridad | `bot/seguridad.py`, `bot/cifrado.py` | Contraseña, sesión, CSRF, límite de intentos; cifrado Fernet con la `CLAVE_MAESTRA` |

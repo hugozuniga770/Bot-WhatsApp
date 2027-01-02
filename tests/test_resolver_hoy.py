@@ -341,6 +341,9 @@ def test_RF125_no_mezcla_la_cita_de_una_persona_con_otra(hacer, almacen, ahora):
     assert hacer("cancelo", contacto=t["id"], cita=c["id"]) == 404 and almacen.cita(1, c["id"])["estado"] == "confirmada"
 
 
-def test_RF125_el_contador_incluye_a_quien_ya_le_escribio(hacer, almacen, ahora):
+def test_RF125_el_contador_no_incluye_a_quien_ya_le_escribio(hacer, almacen, ahora):
+    """v3.53: está «En comunicación», ya no pendiente."""
     pide_cita(almacen, ANA, "Ana", ahora, de="negocio")
-    assert 'aria-label="1 por resolver"' in ver(hacer, "/negocio/hoy")
+    assert "por resolver" not in ver(hacer, "/negocio/hoy") and "En comunicación" in ver(hacer)
+    almacen.anotar_contacto(1, ANA, ahora, fecha=ahora, de="cliente")
+    assert 'aria-label="1 por resolver"' in ver(hacer, "/negocio/hoy") and "En comunicación" not in ver(hacer)

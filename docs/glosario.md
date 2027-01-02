@@ -46,6 +46,8 @@ Para leer el código y los `docs/` sin perderse. Si algo de aquí contradice a o
 | **Huella (WebAuthn)** | El celular comprueba el dedo o la cara y firma un reto; el bot lo revisa con una llave pública. La huella nunca sale del celular (BOT-RF-130, D-61). |
 | **Placa** | El fondo claro que se le pone a un logo oscuro para que se vea sobre el panel oscuro (BOT-RF-131). |
 | **Urgente / Pendientes** | En «Avisos»: urgente es quien pidió que le llamen o un caso que el bot no resolvió; pendiente, quien quiere venir y todavía no quedó en un día, una cita por confirmar o un pago por revisar (BOT-RF-135). |
+| **En comunicación** | Con quien la dueña ya habló (le escribió, le llamó, dejó un comentario) o a quien el bot le escribió porque ella lo pidió. Falta que la persona conteste; cuando lo hace, vuelve a Pendientes (BOT-RF-153). |
+| **Dar por vencido** | La persona no está interesada: sale de Pendientes y no se le escribe más, salvo que vuelva a escribir (BOT-RF-152). |
 | **Leído** | Un aviso que ya se abrió. Se guarda aparte 30 días (BOT-RF-134). |
 | **Tanda** | Los mensajes que el bot preparó para varios pacientes y que esperan el sí de la dueña. Sirve 24 horas (BOT-RF-149 y 150). |
 | **Encargo** | Un mensaje que el bot le mandó a un paciente porque la dueña se lo pidió, o un recordatorio que dejó puesto. Dura 3 días (BOT-RF-146 y 147). |

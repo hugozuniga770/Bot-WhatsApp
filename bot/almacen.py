@@ -185,6 +185,12 @@ ALTER TABLE contactos ADD COLUMN IF NOT EXISTS cerrado TIMESTAMPTZ;
 -- v3.43: desde cuándo espera que la dueña le llame o le escriba, y por qué (se borra cuando ella lo resuelve)
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS llamar TIMESTAMPTZ;
 ALTER TABLE contactos ADD COLUMN IF NOT EXISTS llamar_por TEXT NOT NULL DEFAULT '';
+-- v3.53: cuándo escribió la persona por última vez, y cuándo la dueña dejó dicho que ya habló con ella (un comentario o «Ya le llamé»)
+ALTER TABLE contactos ADD COLUMN IF NOT EXISTS escribio TIMESTAMPTZ;
+ALTER TABLE contactos ADD COLUMN IF NOT EXISTS hablado TIMESTAMPTZ;
+UPDATE contactos c SET escribio = COALESCE((SELECT max(m.fecha) FROM mensajes m WHERE m.empresa_id = c.empresa_id AND m.numero = c.numero AND m.rol = 'user'),
+                                           CASE WHEN c.ultimo_de = 'cliente' THEN c.ultimo_contacto END)
+    WHERE c.escribio IS NULL AND c.ultimo_contacto IS NOT NULL;
 -- v3.8.5: lo que costó cada día en USD, calculado con el precio del modelo de cada llamada
 ALTER TABLE uso ADD COLUMN IF NOT EXISTS costo NUMERIC(14, 6) NOT NULL DEFAULT 0;
 -- v3.26: lo que cada negocio le pide a quien administra el bot
@@ -256,9 +262,9 @@ EDITABLES_PACIENTE = ("nombre", "telefono", "sin_recordatorios")
 CAMPOS_CONTACTO = ("id", "empresa_id", "numero", "nombre", "nombre_agenda", "nombre_perfil", "en_agenda", "etapa",
                    "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto", "primer_contacto",
                    "ultimo_contacto", "ultimo_de", "mensajes", "por_clasificar", "clasificado", "creado",
-                   "pedido", "pedido_fecha", "cerrado", "llamar", "llamar_por")
+                   "pedido", "pedido_fecha", "cerrado", "llamar", "llamar_por", "escribio", "hablado")
 EDITABLES_CONTACTO = ("nombre", "etapa", "etapa_manual", "interes", "notas", "resumen", "sugerencia", "extracto",
-                      "por_clasificar", "clasificado", "pedido", "pedido_fecha", "cerrado", "llamar", "llamar_por")
+                      "por_clasificar", "clasificado", "pedido", "pedido_fecha", "cerrado", "llamar", "llamar_por", "hablado")
 CAMPOS_SOLICITUD = ("id", "empresa_id", "autor", "texto", "urgente", "origen", "estado", "respuesta", "creada", "actualizada")
 CAMPOS_SUSCRIPCION = ("id", "empresa_id", "usuario_id", "endpoint", "datos", "creada")
 CAMPOS_SEGUIMIENTO = ("id", "empresa_id", "paciente_id", "cita_id", "paso", "asistio", "nota", "comentario", "motivo", "alerta",
@@ -726,6 +732,8 @@ class AlmacenMemoria:
                 c["primer_contacto"] = min(filter(None, (c["primer_contacto"], fecha)))
                 if not c["ultimo_contacto"] or fecha >= c["ultimo_contacto"]:
                     c["ultimo_contacto"], c["ultimo_de"] = fecha, de or c["ultimo_de"]
+                if de == "cliente":
+                    c["escribio"] = max(filter(None, (c["escribio"], fecha)))
             c["mensajes"] += int(sumar or 0)
             if lineas_antes or lineas_despues:
                 c["extracto"] = ([list(x) for x in lineas_antes or []] + c["extracto"]
@@ -1325,16 +1333,17 @@ class AlmacenPostgres:
         despues = Jsonb([list(x) for x in lineas_despues or []])
         fila = self._uno(
             "INSERT INTO contactos (empresa_id, numero, nombre_perfil, primer_contacto, ultimo_contacto, ultimo_de, mensajes, "
-            "  extracto, por_clasificar, creado) "
+            "  extracto, por_clasificar, creado, escribio) "
             "VALUES (%(e)s, %(n)s, %(perfil)s, %(f)s, %(f)s, CASE WHEN %(f)s::timestamptz IS NULL THEN '' ELSE %(de)s END, %(sumar)s, "
             "  (SELECT COALESCE(jsonb_agg(x ORDER BY i), '[]'::jsonb) FROM (SELECT x, i FROM jsonb_array_elements(%(antes)s || %(despues)s) "
-            "   WITH ORDINALITY AS t(x, i) ORDER BY i DESC LIMIT %(max)s) u), %(pc)s, %(ahora)s) "
+            "   WITH ORDINALITY AS t(x, i) ORDER BY i DESC LIMIT %(max)s) u), %(pc)s, %(ahora)s, CASE WHEN %(de)s = 'cliente' THEN %(f)s::timestamptz END) "
             "ON CONFLICT (empresa_id, numero) DO UPDATE SET "
             "  nombre_perfil = CASE WHEN %(perfil)s <> '' THEN %(perfil)s ELSE contactos.nombre_perfil END, "
             "  primer_contacto = LEAST(contactos.primer_contacto, %(f)s), "
             "  ultimo_de = CASE WHEN %(f)s::timestamptz IS NOT NULL AND (contactos.ultimo_contacto IS NULL "
             "    OR %(f)s >= contactos.ultimo_contacto) AND %(de)s <> '' THEN %(de)s ELSE contactos.ultimo_de END, "
             "  ultimo_contacto = GREATEST(contactos.ultimo_contacto, %(f)s), "
+            "  escribio = GREATEST(contactos.escribio, EXCLUDED.escribio), "
             "  mensajes = contactos.mensajes + %(sumar)s, "
             "  extracto = CASE WHEN jsonb_array_length(%(antes)s || %(despues)s) = 0 THEN contactos.extracto ELSE "
             "    (SELECT COALESCE(jsonb_agg(x ORDER BY i), '[]'::jsonb) FROM (SELECT x, i FROM jsonb_array_elements("

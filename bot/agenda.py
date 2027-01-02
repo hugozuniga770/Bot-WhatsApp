@@ -396,8 +396,8 @@ def ya_le_llamo(tarjeta: dict) -> bool:
 
 
 def anotar_llamada(almacen, empresa_id: int, tarjeta: dict, cita: dict | None, ahora: datetime, zona: str) -> bool:
-    """v3.46: ya le llamó. Con una cita acordada queda resuelta; si no, pasa de «Urgente» a «Pendientes» hasta que acuerden el día.
-    Devuelve si sigue pendiente."""
+    """v3.46: ya le llamó. Con una cita acordada queda resuelta; si no, pasa a «En comunicación» (v3.53) hasta que acuerden el día.
+    Devuelve si falta acordarlo."""
     if cita and cita["estado"] != POR_CONFIRMAR and not sin_dia(cita):
         cerrar_pendiente(almacen, empresa_id, tarjeta, ahora)
         return False
@@ -408,9 +408,9 @@ def anotar_llamada(almacen, empresa_id: int, tarjeta: dict, cita: dict | None, a
 
 
 def anotar_comentario(almacen, empresa_id: int, tarjeta: dict, texto: str, ahora: datetime, zona: str) -> None:
-    """Suma un comentario con su fecha, sin borrar los que ya tenía."""
+    """Suma un comentario con su fecha, sin borrar los que ya tenía. v3.53: si comenta, es que ya habló con la persona."""
     notas = f"{tarjeta.get('notas') or ''}\n{avisos._local(ahora, zona):%d/%m}: {texto}".strip()
-    almacen.actualizar_contacto(empresa_id, tarjeta["id"], {"notas": notas[-2000:]})
+    almacen.actualizar_contacto(empresa_id, tarjeta["id"], {"notas": notas[-2000:], "hablado": ahora})
 
 
 def _ultimo_servicio(almacen, empresa_id: int, paciente: dict | None) -> str:

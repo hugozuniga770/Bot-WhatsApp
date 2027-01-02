@@ -35,7 +35,7 @@ def nota(encargo: dict, dueno: str) -> str:
     """Lo que Claude tiene que saber cuando la persona contesta."""
     return ("\n\n# Por qué le escribiste\n" + (f"{dueno} te pidió que le escribieras a esta persona, y le mandaste: «{encargo['texto']}». " if encargo["bot"] else "")
             + f"Ahora está contestando. Atiéndela tú y ayúdala con lo que sí sabes. A {dueno} ya le llega lo que conteste: no digas que la pasas con "
-            f"ella, salvo que pida algo que solo {dueno} puede resolver. No des diagnósticos ni cambies lo que le indicaron.\n")
+            f"ella, salvo que pida algo que solo {dueno} puede resolver. Si pregunta si eres {dueno}, dile la verdad: eres su asistente. No des diagnósticos ni cambies lo que le indicaron.\n")
 
 
 def es_el_listo(listo: dict | None, escrito: str, ahora: datetime) -> bool:

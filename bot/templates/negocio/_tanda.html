@@ -1,34 +1,49 @@
-{# v3.52: los mensajes que el bot preparó para varios pacientes. Nada sale hasta que ella toca «Enviar» #}
+{# v3.52: los mensajes que el bot preparó para varios pacientes. v3.53: ella los manda de a uno con «Mandar», o le dice al bot que los mande #}
 {% from "negocio/_escribir.html" import elegir, como_se_mandan with context %}
+{% from "negocio/_iconos.html" import icono %}
+{% set faltan = tanda.mensajes | rejectattr('estado') | list %}
+{% set de_ella = faltan | selectattr('como', 'equalto', 'a_mano') | list %}
+{% set salen = faltan | rejectattr('como', 'equalto', 'a_mano') | list %}
 <li class="bot tanda" id="tanda">
-{% set de_ella = tanda.mensajes | selectattr('como', 'equalto', 'a_mano') | rejectattr('estado') | list %}
 {% if tanda.estado == 'lista' %}
-  {% set salen = tanda.mensajes | rejectattr('como', 'equalto', 'a_mano') | rejectattr('estado') | list %}
+  {% set enviados = tanda.mensajes | selectattr('estado', 'equalto', 'mandado') | list | length %}
+  <h2>{% if not enviados %}Todavía no salió ninguno{% elif faltan %}{{ 'Enviado' if enviados == 1 else 'Enviados' }} {{ enviados }}, {{ 'falta' if faltan | length == 1 else 'faltan' }} {{ faltan | length }}{% else %}Listo, ya no falta ninguno{% endif %}</h2>
+  {% if faltan %}<p class="suave">«Mandar» abre tu WhatsApp con el mensaje escrito: le das enviar y vuelves aquí. Cuando contesten, sigue tu bot. Para cambiar uno, dímelo.{% if de_ella and puede_pagar %} Si pasaron más de 24 horas, también lo puede mandar el bot, y Meta cobra de 1 a 7 centavos de dólar.{% endif %}</p>{% endif %}
+  {% for m in tanda.mensajes if m.estado != 'quitado' %}
+  <div class="mensaje"><span><strong>{{ m.nombre }}</strong>{{ m.texto }}
+    {% if m.estado %}<span class="salio" role="status">{% if m.estado == 'mandado' %}{{ icono('listo') }}Enviado{% elif m.estado == 'salto:escrito' %}{{ icono('listo') }}Ya le escribiste{% else %}No salió{% endif %}</span>
+    {% else %}<div class="acciones"><a class="boton principal" href="https://wa.me/{{ m.numero }}?text={{ m.texto | urlencode }}" target="_blank" rel="noopener noreferrer" data-mandar aria-label="Mandar a {{ m.nombre }}">Mandar</a>
+      {% if m.como == 'a_mano' and puede_pagar and m.numero in listos %}<form method="post" action="{{ url_for('negocio.pagar_listo') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="numero" value="{{ m.numero }}">
+        <button class="boton" type="submit" aria-label="Que lo mande el bot a {{ m.nombre }}, Meta lo cobra">Que lo mande el bot</button></form>{% endif %}
+      <form method="post" action="{{ url_for('negocio.vencer_de_la_tanda') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="numero" value="{{ m.numero }}">
+        <button class="boton texto" type="submit" aria-label="Dar por vencido a {{ m.nombre }}">Dar por vencido</button></form></div>{% endif %}</span></div>
+  {% endfor %}
   {% set se_envia = salen or de_ella and puede_pagar %}
-  <form method="post" action="{{ url_for('negocio.mandar_tanda') }}">
+  <form method="post" class="de-una" action="{{ url_for('negocio.mandar_tanda') }}">
     <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="tanda" value="{{ tanda.id }}">
-    <h2>Todavía no salió ninguno</h2>
-    <p class="suave">{% if salen %}Quita la marca a quien no quieras escribirle. {% endif %}Para cambiar uno, dímelo.</p>
-    {% for m in salen %}
-    <label class="mensaje"><input type="checkbox" name="a" value="{{ m.numero }}" checked><span><strong>{{ m.nombre }}</strong>{{ m.texto }}</span></label>
-    {% endfor %}
-    {% if de_ella and puede_pagar %}
-    <fieldset class="elige"><legend>{{ 'Uno pasó' if de_ella | length == 1 else de_ella | length ~ ' pasaron' }} de 24 horas</legend>
-      <label><input type="radio" name="de_ella" value="yo" checked><span>{{ 'Lo mando' if de_ella | length == 1 else 'Los mando' }} yo, gratis{{ '' if de_ella | length == 1 else ', de a uno' }}</span></label>
-      <label><input type="radio" name="de_ella" value="bot"><span>Que {{ 'lo' if de_ella | length == 1 else 'los' }} mande el bot. Meta cobra de 1 a 7 centavos de dólar por mensaje</span></label>
-    </fieldset>
+    {% if se_envia %}
+    <details><summary class="boton">Que los mande tu bot</summary>
+      {% if salen %}<p class="suave">Salen de a uno, sin costo. Quita la marca a quien no quieras.</p>
+      {% for m in salen %}<label><input type="checkbox" name="a" value="{{ m.numero }}" checked><span>{{ m.nombre }}</span></label>{% endfor %}{% endif %}
+      {% if de_ella and puede_pagar %}
+      <fieldset class="elige"><legend>{{ 'Uno pasó' if de_ella | length == 1 else de_ella | length ~ ' pasaron' }} de 24 horas</legend>
+        <label><input type="radio" name="de_ella" value="yo" checked><span>{{ 'Lo mando' if de_ella | length == 1 else 'Los mando' }} yo, gratis</span></label>
+        <label><input type="radio" name="de_ella" value="bot"><span>Que {{ 'lo' if de_ella | length == 1 else 'los' }} mande el bot. Meta cobra de 1 a 7 centavos de dólar por mensaje</span></label>
+      </fieldset>
+      {% elif de_ella %}<p class="suave">A {{ de_ella | map(attribute='nombre') | join(', ') }} solo le{{ 's' if de_ella | length > 1 }} puedes escribir tú: pasaron más de 24 horas.</p>
+      {% endif %}
+      {% if not de_dia %}<p class="suave">De noche no les escribe. Los manda de 8:00 a 21:00.</p>{% endif %}
+      <button class="boton principal" type="submit"{% if not de_dia %} disabled{% endif %}>Enviar</button>
+    </details>
     {% endif %}
-    {% if se_envia and not de_dia %}<p class="suave">De noche no se les escribe. Se pueden mandar de 8:00 a 21:00.</p>{% endif %}
-    <div class="acciones">
-      {% if se_envia %}<button class="boton principal" type="submit"{% if not de_dia %} disabled{% endif %}>Enviar</button>{% endif %}
-      <button class="boton" type="submit" name="accion" value="descartar">{{ 'No enviar' if se_envia else 'Quitar la lista' }}</button>
-    </div>
+    <button class="boton texto" type="submit" name="accion" value="descartar">Quitar la lista</button>
   </form>
 {% elif tanda.estado == 'mandando' %}
-  <p role="status">Mandando los mensajes: {{ tanda.mensajes | selectattr('estado', 'equalto', 'mandado') | list | length }} de {{ tanda.mensajes | rejectattr('como', 'equalto', 'a_mano') | rejectattr('estado', 'equalto', 'quitado') | list | length }}. {% if de_dia %}Te aviso cuando termine; puedes cerrar la app.{% else %}Los que faltan salen desde las 8:00.{% endif %}</p>
+  {% set del_bot = tanda.mensajes | rejectattr('de_ella') | rejectattr('como', 'equalto', 'a_mano') | rejectattr('estado', 'equalto', 'quitado') | list %}
+  <p role="status">Mandando los mensajes: {{ del_bot | selectattr('estado', 'equalto', 'mandado') | list | length }} de {{ del_bot | length }}. {% if de_dia %}Te aviso cuando termine; puedes cerrar la app.{% else %}Los que faltan salen desde las 8:00.{% endif %}</p>
 {% endif %}
 {% set fallados = tanda.mensajes | selectattr('numero', 'in', tanda.fallas or []) | list %}
-{% for titulo, lista in [('WhatsApp no los entregó', fallados), ('Los de más de 24 horas', de_ella)] if lista %}
+{% for titulo, lista in [('WhatsApp no los entregó', fallados), ('Los de más de 24 horas', de_ella if tanda.estado != 'lista' else [])] if lista %}
   <h2>{{ titulo }}</h2>
   {{ como_se_mandan() }}
   {% for m in lista %}<div class="mensaje"><span><strong>{{ m.nombre }}</strong>{{ m.texto }}{{ elegir(m.numero, m.nombre, m.texto) }}</span></div>{% endfor %}

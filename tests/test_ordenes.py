@@ -403,10 +403,12 @@ def test_RF136_a_quien_ya_llamo_no_se_lo_recuerda_y_si_pide_otra_vez_es_urgente(
     o = ordena()
     [ilma] = busca(o, "Ilma")
     r = o.ejecutar("comentar", {"persona": ilma["persona"], "texto": "Lo va a pensar", "ya_le_llamo": True})
-    assert "Sigue en Pendientes" in r["hecho"] and o.ejecutar("quien_espera", {})["esperan"][0]["ya_le_llamo"]
+    espera = o.ejecutar("quien_espera", {})
+    assert "Queda en comunicación" in r["hecho"] and espera["cuantos"] == 0 and espera["en_comunicacion_falta_que_contesten"] == ["Ilma Rojas"]
+    almacen.anotar_contacto(1, gente["ilma"]["numero"], ahora, fecha=ahora + timedelta(minutes=5), de="cliente")
     servicios._marcar_llamada(activa, gente["ilma"]["numero"], "Pidió que le llames", ahora + timedelta(minutes=5))
     [i] = P.lista(almacen, activa, ahora + timedelta(minutes=5), ZONA)["escribir"]
-    assert i["tipo"] == "espera" and i["motivo"] == "Pidió que le llames."
+    assert i["tipo"] == "espera" and i["motivo"] == "Pidió que le llames." and not i["escrito"]
 
 
 def test_RF136_si_ya_tiene_cita_la_llamada_la_resuelve(almacen, gente, activa, ahora):

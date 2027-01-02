@@ -89,6 +89,20 @@ def _ya_le_escribio(tarjeta: dict) -> bool:
     return next((de for de in ultimos if de in ("negocio", "bot")), "") == "negocio"
 
 
+def en_comunicacion(tarjeta: dict, empresa: dict, ahora: datetime) -> bool:
+    """v3.53: le toca contestar a la persona: la dueña le escribió, le llamó o dejó un comentario, o el bot le escribió porque ella lo pidió.
+    Apenas la persona escribe, deja de estarlo y vuelve a «Pendientes»."""
+    escribio, hablado = tarjeta.get("escribio"), tarjeta.get("hablado") or (tarjeta["llamar"] if agenda.ya_le_llamo(tarjeta) else None)
+    if hablado and (not escribio or hablado >= escribio):
+        return True
+    return tarjeta["ultimo_de"] != "cliente" and (_ya_le_escribio(tarjeta) or encargos.espera_respuesta(empresa, tarjeta["numero"], ahora))
+
+
+def recientes(items: list[dict]) -> list[dict]:
+    """Del último que escribió al primero (pedido de Hugo del 02/01/2027)."""
+    return sorted(items, key=lambda i: i["escribio"] or i["desde"], reverse=True)
+
+
 def _cerrado(tarjeta: dict) -> bool:
     """v3.41: la dueña ya lo resolvió en «Hoy» y la persona no volvió a escribir."""
     return bool(tarjeta.get("cerrado")) and (tarjeta["ultimo_de"] != "cliente" or tarjeta["ultimo_contacto"] <= tarjeta["cerrado"])
@@ -100,7 +114,7 @@ def _ignorado(tarjeta: dict, ignorados) -> bool:
 
 def _base(t: dict) -> dict:
     return {"id": t["id"], "numero": t["numero"], "nombre": _nombre(t), "es_telefono": reglas.canal_de(t["numero"]) == "whatsapp",
-            "comentario": t.get("notas") or "", "motivo": t.get("llamar_por") or ""}
+            "escribio": t.get("escribio"), "comentario": t.get("notas") or "", "motivo": t.get("llamar_por") or ""}
 
 
 def sin_dia(almacen, empresa: dict, ahora: datetime, ya_estan) -> list[dict]:
@@ -118,9 +132,9 @@ def sin_dia(almacen, empresa: dict, ahora: datetime, ya_estan) -> list[dict]:
         if t.get("cerrado"):  # ya se resolvió: solo vuelve si lo pide de nuevo
             dichas = [] if _cerrado(t) else dichas[-1:]
         if dicho := next((x for x in reversed(dichas) if quiere_venir(x)), ""):
-            salida.append({**_base(t), "tipo": "sin_dia", "desde": ultimo, "escrito": False, "pedido": "", "cita": None,
+            salida.append({**_base(t), "tipo": "sin_dia", "desde": ultimo, "escrito": en_comunicacion(t, empresa, ahora), "pedido": "", "cita": None,
                            "motivo": f"Dijo: «{reglas.recortar(dicho, LARGO_MOTIVO)}»"})
-    return sorted(salida, key=lambda i: i["desde"], reverse=True)
+    return recientes(salida)
 
 
 def sin_cerrar(almacen, empresa: dict, ahora: datetime) -> list[dict]:
@@ -137,7 +151,8 @@ def sin_cerrar(almacen, empresa: dict, ahora: datetime) -> list[dict]:
 
 
 def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
-    """{«escribir»: a quién escribirle, «confirmar»: citas por confirmar, «pagos»: comprobantes, «citas»: las de hoy}."""
+    """{«escribir»: a quién escribirle, «confirmar»: citas por confirmar, «pagos»: comprobantes, «citas»: las de hoy,
+    «hablando»: los números con los que ya está en comunicación}."""
     eid = empresa["id"]
     hoy = reglas.dia_local(ahora, zona)
     desde, _ = reglas.rango_del_dia(hoy, zona)
@@ -150,32 +165,38 @@ def lista(almacen, empresa: dict, ahora: datetime, zona: str) -> dict:
              if reservas.pago_por_revisar(c)]
     por_confirmar = [c for c in citas if c["estado"] == "por_confirmar" and c["fin"] > ahora]
 
-    escribir, quitados = [], {}
+    escribir, quitados, hablando, vistos = [], {}, set(), set()
     for t in almacen.contactos(eid, limite=MAXIMO_CONTACTOS):
+        vistos.add(t["numero"])
         if _cerrado(t):
             quitados[t["numero"]] = t["cerrado"]
         if _ignorado(t, ignorados):
             continue
-        base = _base(t)
+        base, hablan = _base(t), en_comunicacion(t, empresa, ahora)
+        if hablan:
+            hablando.add(t["numero"])
         if t.get("pedido") and t.get("pedido_fecha") and ahora - t["pedido_fecha"] <= timedelta(days=DIAS_PEDIDO):
             cita = next((c for c in por_confirmar if c.get("paciente_telefono") == t["numero"]), None)
-            escribir.append({**base, "tipo": "pedido", "desde": t["pedido_fecha"], "escrito": _ya_le_escribio(t),
+            escribir.append({**base, "tipo": "pedido", "desde": t["pedido_fecha"], "escrito": hablan,
                              "pedido": t["pedido"], "cita": cita, "llamada": agenda.ya_le_llamo(t)})
         elif t.get("llamar") and ahora - t["llamar"] <= timedelta(days=DIAS_PEDIDO):
             # v3.43: sigue aquí hasta que ella lo resuelva, aunque el bot haya seguido la charla
-            escribir.append({**base, "tipo": "llamada" if agenda.ya_le_llamo(t) else "espera", "desde": t["llamar"], "escrito": _ya_le_escribio(t), "pedido": "", "cita": None,
+            escribir.append({**base, "tipo": "llamada" if agenda.ya_le_llamo(t) else "espera", "desde": t["llamar"], "escrito": hablan, "pedido": "", "cita": None,
                              "llamada": agenda.ya_le_llamo(t)})
         elif t["numero"] in pausas and not _cerrado(t) and t["ultimo_de"] in ("bot", "cliente") and t.get("ultimo_contacto") \
                 and ahora - t["ultimo_contacto"] <= timedelta(days=DIAS_SIN_RESPUESTA):
             # El bot le pasó el chat (y se calló), o ella respondió y el paciente volvió a escribir
-            escribir.append({**base, "tipo": "espera", "desde": t["ultimo_contacto"], "escrito": _ya_le_escribio(t),
+            escribir.append({**base, "tipo": "espera", "desde": t["ultimo_contacto"], "escrito": hablan,
                              "pedido": "", "cita": None})
+    for numero in {c.get("paciente_telefono") for c in por_confirmar} - vistos - {None, ""}:  # tiene cita y nunca escribió: no salió arriba
+        if (t := almacen.contacto_por_numero(eid, numero)) and en_comunicacion(t, empresa, ahora):
+            hablando.add(numero)
     con_pedido = {i["cita"]["id"] for i in escribir if i["cita"]}
-    escribir.sort(key=lambda x: (x["escrito"], x["desde"]))
     return {
-        "escribir": escribir,
+        "escribir": sorted(recientes(escribir), key=lambda i: i["escrito"]),
         "confirmar": [c for c in por_confirmar if c["id"] not in con_pedido  # v3.41: ni las que quitó de la lista
                       and not (c.get("paciente_telefono") in quitados and c["actualizada"] <= quitados[c["paciente_telefono"]])],
+        "hablando": hablando,
         "pagos": pagos,
         "citas": [c for c in citas if reglas.dia_local(c["inicio"], zona) == hoy and c["estado"] in VIVAS and not agenda.sin_dia(c)],
     }
@@ -276,8 +297,7 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | 
         return []
     eid, hoy, salida = empresa["id"], reglas.dia_local(ahora, zona), []
     p = lista(almacen, empresa, ahora, zona)
-    esperan = [i for i in p["escribir"] if not i["escrito"] and not i.get("llamada")  # v3.46: a quien ya llamó no se lo recuerda
-               and not encargos.espera_respuesta(empresa, i["numero"], ahora)]  # v3.51: ni a quien el bot le escribió porque ella se lo pidió
+    esperan = [i for i in p["escribir"] if not i["escrito"]]  # con los que ya está en comunicación no se los recuerda
     clave = lambda i: f"recordar:{i['tipo']}:{i['id']}:{i['desde'].isoformat()}"  # noqa: E731
 
     if MANANA[0] <= hora <= MANANA[1]:

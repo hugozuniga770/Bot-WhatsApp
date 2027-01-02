@@ -180,9 +180,10 @@ class Consulta:
         return {"cuantos": len(hallados), "pacientes": salida}
 
     def _quien_espera(self) -> dict:
-        faltan = [i for i in pendientes.lista(self._almacen, self._empresa, self._ahora, self._zona)["escribir"] if not i["escrito"]]
+        todos = pendientes.lista(self._almacen, self._empresa, self._ahora, self._zona)["escribir"]
+        faltan, hablan = [i for i in todos if not i["escrito"]], [i["nombre"] for i in todos if i["escrito"]]
         for i in faltan[:MAXIMO]:
             self._anotar(i["numero"], i["nombre"], i["cita"]["id"] if i["cita"] else None)
-        return {"cuantos": len(faltan), "esperan": [{"paciente": i["nombre"], "telefono": _telefono(i["numero"]) if i["es_telefono"] else "",
+        return {**({"en_comunicacion_falta_que_contesten": hablan[:MAXIMO]} if hablan else {}), "cuantos": len(faltan), "esperan": [{"paciente": i["nombre"], "telefono": _telefono(i["numero"]) if i["es_telefono"] else "",
                                                      "desde": reglas.hace(i["desde"], self._ahora), "pidio": i["pedido"] or "hablar con ella", **({"ya_le_llamo": True} if i.get("llamada") else {})}
                                                     for i in faltan[:MAXIMO]]}

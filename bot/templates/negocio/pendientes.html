@@ -3,6 +3,6 @@
 {% block contenido %}
 <p><a href="{{ url_for('negocio.hoy') }}">Volver a Hoy</a></p>
 <h1>Pendientes</h1>
-{% if not (llamar or por_venir or p.confirmar or p.pagos or sin_cerrar or escritos) %}<p class="suave">Nadie está esperando tu respuesta.</p>{% endif %}
+{% if not (llamar or por_venir or p.confirmar or p.pagos or sin_cerrar or escritos or hablados) %}<p class="suave">Nadie está esperando tu respuesta.</p>{% endif %}
 {% include "negocio/_pendientes.html" %}
 {% endblock %}
