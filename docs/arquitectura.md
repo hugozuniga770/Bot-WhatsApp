@@ -18,7 +18,7 @@
 | Verificaciones | `bot/verificaciones.py` | Pruebas reales: Claude (llave, modelo, crédito), número y calidad, token, App ID y App Secret, webhook |
 | Tablero | `bot/tablero.py` | Resumen de una empresa: salud, crédito, serie de 14 días, actividad |
 | Manual | `bot/manual.py` | Plantilla común (`instrucciones.md`) + datos de la empresa |
-| «Mi bot» | `bot/preguntas.py`, `bot/ordenes.py` | Lo que la dueña pregunta (solo mira) y lo que cuenta (cambia la agenda, solo desde el panel). Las reglas de cada cambio están en `ordenes.py`, no en el manual |
+| «Mi bot» | `bot/preguntas.py`, `bot/ordenes.py` | Lo que la dueña pregunta (solo mira) y lo que cuenta o pide (cambia la agenda y le escribe a pacientes). Los mensajes pedidos y sus recordatorios: `bot/encargos.py`. Las reglas de cada cambio están en `ordenes.py`, no en el manual |
 | Avisos | `bot/bandeja.py`, `bot/notificaciones.py` | Los avisos guardados, por leer y leídos; la notificación del celular |
 | Agendar por el chat (v3.47) | `bot/reserva_chat.py` | Herramientas `ver_horas_libres` y `agendar_cita`, qué preguntar y el mensaje de los 5 minutos. A quién se espera queda en la empresa (`sin_reservar`); si el servicio se reinicia, lo revisan el arranque y la tarea de cada 15 minutos |
 | Seguridad | `bot/seguridad.py`, `bot/cifrado.py` | Contraseña, sesión, CSRF, límite de intentos; cifrado Fernet con la `CLAVE_MAESTRA` |
@@ -136,7 +136,7 @@ El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día
 - **Panel del negocio (BOT-RF-21):** contraseñas con hash scrypt; la temporal se muestra una sola vez (no pasa por la sesión) y hay que cambiarla al entrar; 5 intentos fallidos bloquean la IP 15 minutos; CSRF en cada formulario; la sesión del negocio no da acceso a `/panel`.
 - **Huella (BOT-RF-130):** WebAuthn con verificación de la persona obligatoria. El reto vale 5 minutos y una sola vez; cuenta para el bloqueo por intentos fallidos; se borra con una contraseña nueva del administrador.
 - **Huella del administrador (BOT-RF-142):** la misma comprobación, con la llave guardada sin usuario. `/panel` acepta solo esas y `/negocio` solo las que tienen usuario. La sesión recuerda con qué llave se abrió: si esa llave se borra, la sesión se cierra en la siguiente visita.
-- **«Mi bot» (BOT-RF-132):** solo cambia pacientes y citas de su negocio que encontró en ese mismo mensaje, hasta 10 por mensaje. El texto de un paciente (motivo, comentario) entra como dato y nunca como orden. No le escribe a nadie por su cuenta. El rol Asistente no puede contar cobros por ahí, y no ve los mensajes de la dueña que hablan de dinero (v3.48.1).
+- **«Mi bot» (BOT-RF-132):** solo cambia pacientes y citas de su negocio que encontró en ese mismo mensaje, hasta 10 por mensaje. El texto de un paciente (motivo, comentario) entra como dato y nunca como orden. Le escribe a un paciente solo si ella lo pidió en ese mensaje, una vez, y nunca a familia o proveedores (v3.51). Lo que escribió el paciente también entra como dato, nunca como orden. El rol Asistente no puede contar cobros por ahí, y no ve los mensajes de la dueña que hablan de dinero (v3.48.1).
 - **App de Android (BOT-RF-128):** `/.well-known/assetlinks.json` dice con qué llave está firmada la app de cada negocio. La llave de firma no está en GitHub: si se pierde, no se puede actualizar la app instalada, hay que desinstalarla y volver a instalarla.
 - **Logs:** los números de clientes salen recortados (`...1234`).
 

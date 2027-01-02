@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, time, timedelta
 
-from . import agenda, avisos, clientes, reglas, reservas
+from . import agenda, avisos, clientes, encargos, reglas, reservas
 from .formato import telefono
 
 CONFIG_POR_DEFECTO = {
@@ -276,7 +276,8 @@ def recordar(almacen, empresa: dict, ahora: datetime, zona: str, largos: dict | 
         return []
     eid, hoy, salida = empresa["id"], reglas.dia_local(ahora, zona), []
     p = lista(almacen, empresa, ahora, zona)
-    esperan = [i for i in p["escribir"] if not i["escrito"] and not i.get("llamada")]  # v3.46: a quien ya llamó no se lo recuerda
+    esperan = [i for i in p["escribir"] if not i["escrito"] and not i.get("llamada")  # v3.46: a quien ya llamó no se lo recuerda
+               and not encargos.espera_respuesta(empresa, i["numero"], ahora)]  # v3.51: ni a quien el bot le escribió porque ella se lo pidió
     clave = lambda i: f"recordar:{i['tipo']}:{i['id']}:{i['desde'].isoformat()}"  # noqa: E731
 
     if MANANA[0] <= hora <= MANANA[1]:

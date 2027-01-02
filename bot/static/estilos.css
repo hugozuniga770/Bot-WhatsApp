@@ -386,6 +386,11 @@ img.comprobante.qr { max-width: 220px; }
 .boton.redondo { flex: none; display: grid; place-items: center; width: 48px; padding: 0; border-radius: 50%; }
 .boton.redondo svg { width: 1.5rem; height: 1.5rem; }
 .boton.redondo[hidden], .grabando[hidden], .escribir textarea[hidden] { display: none; }
+.encargo { margin-top: .8rem; }
+.recordar { margin-top: .6rem; }
+.recordar > summary { display: inline-flex; align-items: center; list-style: none; padding: .4rem .9rem; }
+.recordar > summary::-webkit-details-marker { display: none; }
+.recordar form { margin-top: .6rem; }
 .escribir.mini { position: static; margin-top: .8rem; padding: 0; background: none; }
 .respuesta { margin-top: .6rem; white-space: pre-line; }
 .respuesta:empty { display: none; }

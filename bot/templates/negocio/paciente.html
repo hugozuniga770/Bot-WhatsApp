@@ -1,6 +1,8 @@
 {% extends "negocio/_base.html" %}
 {% from "negocio/_campos.html" import fila %}
 {% from "negocio/_opinion.html" import opinion %}
+{% from "negocio/_resolver.html" import mini with context %}
+{% block cabeza %}{% if hace_cosas %}<script src="{{ url_for('static', filename='microfono.js') }}" defer></script><script src="{{ url_for('static', filename='mini.js') }}" defer></script>{% endif %}{% endblock %}
 {% block titulo %}{{ paciente.nombre }} · Pacientes{% endblock %}
 {% block contenido %}
 <p><a href="{{ url_for('negocio.pacientes') }}">Todos los pacientes</a></p>
@@ -11,6 +13,7 @@
   {% if not g.sin_dinero %}<div><dt>Pagado en total</dt><dd>{{ resumen.pagado | bs }}</dd></div>{% endif %}
 </dl>
 <div class="acciones"><a class="boton principal" href="{{ url_for('negocio.nueva_cita', paciente_id=paciente.id) }}">Nueva cita para {{ paciente.nombre.split()[0] }}</a></div>
+{% if tarjeta %}{{ mini('contacto', tarjeta.id, paciente.telefono, True) }}{% elif citas %}{{ mini('cita', citas[0].id, paciente.telefono or '', True) }}{% endif %}
 
 <section class="seccion">
   <h2>Sus citas</h2>

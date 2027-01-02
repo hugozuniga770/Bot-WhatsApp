@@ -12,6 +12,10 @@
   {% endif %}
   <button class="boton principal" type="submit">Enviar</button>
 {% endmacro %}
+{# v3.51: lo que WhatsApp no deja mandar al bot (pasaron 24 horas), listo para mandarlo ella #}
+{% macro a_mano(lista) %}
+<div class="acciones">{% for x in lista %}<a class="boton principal" href="https://wa.me/{{ x.numero }}?text={{ x.texto | urlencode }}" target="_blank" rel="noopener noreferrer">Mandárselo a {{ x.nombre }}</a>{% endfor %}</div>
+{% endmacro %}
 {% macro hechos(lista) %}
 <ul class="hechos" aria-label="Lo que quedó guardado">{% for h in lista %}
   <li>{{ icono('listo') }}<span>{{ h.texto }}{% if h.cita %} <a href="{{ url_for('negocio.cita', cid=h.cita) }}">Ver</a>{% endif %}</span></li>{% endfor %}

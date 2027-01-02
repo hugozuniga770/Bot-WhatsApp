@@ -12,7 +12,7 @@ from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta, timezone
 
 from . import agenda as agenda_negocio
-from . import (aprendizaje, audios, avisos, bandeja, canales, clientes, coexistencia, consejos, descanso, encuesta, notificaciones, ordenes, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
+from . import (aprendizaje, audios, avisos, bandeja, canales, clientes, coexistencia, consejos, descanso, encargos, encuesta, notificaciones, ordenes, pendientes, precios, preguntas, reglas, reservas, retomar, sesiones, solicitudes,
                ventas, videos, vigilancia)
 from .reglas import EcoDelNegocio, FallaDeEntrega, MensajeEntrante, ocultar_numero
 from . import pagina, reserva_chat, reserva_web
@@ -267,6 +267,8 @@ class Servicios:
                 self._anotar_candidato(empresa, msg.numero, ahora)
                 return EN_REVISION
 
+        if canal == "whatsapp":
+            self._contesto_el_encargo(empresa, msg, tarjeta, ahora)
         if canal == "whatsapp" and msg.tipo == "audio" and pendientes.config(empresa)["automatico"] and self._almacen.seguimiento_abierto(
                 eid, reglas.normalizar_numero(msg.numero), encuesta.ABIERTOS, ahora - encuesta.VIGENCIA):
             msg = self._oir(empresa, msg, ahora)
@@ -276,7 +278,8 @@ class Servicios:
 
         # v3.10: a quien está guardado en los contactos del celular del negocio lo atiende la dueña (sin gastar
         # en Claude). En modo prueba no: ahí solo escriben el dueño y los números marcados para probar.
-        if canal == "whatsapp" and empresa["estado"] != "revision" and tarjeta and tarjeta.get("en_agenda"):
+        # v3.51: salvo que ella le haya pedido al bot que le escriba: ahí contesta él
+        if canal == "whatsapp" and empresa["estado"] != "revision" and tarjeta and tarjeta.get("en_agenda") and not encargos.atiende(empresa, msg.numero, ahora):
             return EN_AGENDA
 
         if reservas.activo(empresa):
@@ -362,7 +365,8 @@ class Servicios:
         usa_agenda = reservas.activo(empresa) and canal == "whatsapp" and not por_chat
         # v3.10: dijo que ya es paciente o que ya habló con la dueña: aviso fijo y el bot no vuelve a escribir
         # v3.40: a la paciente ya se le avisó y nadie siguió: la atiende el bot, sin volver a decirle lo mismo
-        avisada = canal == "whatsapp" and bool(empresa.get("retomar_siempre")) and (bool(rafaga.get("retomado")) or self._ya_se_le_aviso(empresa, msg.numero))
+        encargo = encargos.de(empresa, msg.numero, ahora) if encargos.atiende(empresa, msg.numero, ahora) else None  # v3.51: la dueña pidió que le escriba
+        avisada = canal == "whatsapp" and (bool(encargo) or bool(empresa.get("retomar_siempre")) and (bool(rafaga.get("retomado")) or self._ya_se_le_aviso(empresa, msg.numero)))
         if rafaga.get("paciente") and not avisada:
             return self._cerrar_paciente(empresa, msg, whatsapp, tarjeta, canal, ahora, rafaga)
         # v3.16: respuesta a un aviso de cita («Sí asistí», «Necesito reprogramar», «sin recordatorios»…)
@@ -454,7 +458,7 @@ class Servicios:
                 extra = (reservas.instrucciones(empresa, ahora, self._zona) if usa_agenda else reservas.ahora_es(ahora, self._zona)) \
                     + ventas.instrucciones(dueno, con_pedido=not usa_agenda and not por_chat, con_qr=con_qr,
                                            datos_pago=(cobro.get("instrucciones") or "").strip(), con_ubicacion=con_ubicacion) + (pagina.instrucciones(bool(reserva), con_cita, por_chat) if con_pagina else "") \
-                    + (reserva_chat.instrucciones(empresa, cita, bool(self._url_base) and reserva_chat.paga_antes(self._almacen, empresa, msg.numero), self._zona, bool(reserva) and con_pagina) if por_chat else "") + quien_escribe(tarjeta, dueno) + (retomar.NOTA_PACIENTE if avisada else "") + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
+                    + (reserva_chat.instrucciones(empresa, cita, bool(self._url_base) and reserva_chat.paga_antes(self._almacen, empresa, msg.numero), self._zona, bool(reserva) and con_pagina) if por_chat else "") + quien_escribe(tarjeta, dueno) + (retomar.NOTA_PACIENTE if avisada else "") + (encargos.nota(encargo, dueno) if encargo else "") + retomar.nota_automatica(automaticas) + rafaga.get("charla", "") + rafaga.get("nota", "")
                 herramientas = (reservas.HERRAMIENTAS if usa_agenda else []) + ventas.herramientas(con_pedido=not usa_agenda, con_qr=con_qr, con_ubicacion=con_ubicacion) \
                     + ([pagina.herramienta(empresa, bool(reserva), por_chat)] if con_pagina else [])
                 if por_chat:
@@ -1771,6 +1775,7 @@ class Servicios:
         quien = empresa.get("dueno_nombre") or "El negocio"
         with self._lock_de(eid, eco.cliente):
             self.olvidar_pendiente(eid, eco.cliente, ahora)
+            self._seguir_encargo(empresa, eco.cliente, ahora, atiende=False)
             self._anotar_aprendizaje(empresa, eco, ahora)
             self._cerrar_encuesta(empresa, eco.cliente, ahora)
             if empresa.get("descansar"):
@@ -1843,7 +1848,9 @@ class Servicios:
 
     def _puede_seguir(self, empresa: dict, r: dict, numero: str) -> bool:
         """Si el bot puede retomar un chat callado: contestaron a mano o, con «retomar_siempre» (v3.40), también si se lo pasó a la dueña o
-        es paciente antiguo."""
+        es paciente antiguo. Si la dueña pidió que se calle con esa persona (v3.51), nunca."""
+        if numero in (empresa.get("callados") or []):
+            return False
         return self._callado_a_mano(r, empresa["id"], numero) or bool(empresa.get("retomar_siempre")) and not self._es_del_equipo(empresa, numero)
 
     def _esperar_a_la_duena(self, empresa: dict, msg: MensajeEntrante, rafaga: dict | None, ahora: datetime) -> bool:
@@ -2021,7 +2028,7 @@ class Servicios:
     def preguntar(self, empresa: dict, texto: str, ahora: datetime, duena: bool = True, quien: str = "", en_la_app: bool = False,
                   de: tuple[dict | None, dict | None] | None = None) -> dict | None:
         """{«pregunta», «respuesta», «personas», «hechos», «fecha»}, y queda guardada para verla en el panel. None: no era una pregunta.
-        v3.46: `en_la_app`, si el negocio lo activó, también hace lo que le piden. `duena`: False si escribe la asistente.
+        v3.46: si el negocio lo activó, también hace lo que le piden. `en_la_app`: False en el chat consigo misma de WhatsApp (v3.51: ahí también hace). `duena`: False si escribe la asistente.
         `de`: (tarjeta, cita) de la persona desde la que escribe, en «Avisos»."""
         eid, texto = empresa["id"], " ".join(texto.split())[:preguntas.LARGO]
         with self._guardia:
@@ -2031,12 +2038,14 @@ class Servicios:
             self._pedidas[eid] = [*ultimas, ahora]
         with self._lock_de(eid, "preguntas"):
             empresa = self._almacen.empresa(eid)
-            hace = en_la_app and ordenes.activas(empresa)
+            hace = ordenes.activas(empresa)
             consulta = ordenes.Ordenes(
                 self._almacen, empresa, ahora, self._zona, quien, duena,
-                lambda pedido, urgente: self.crear_solicitud(empresa, quien or empresa.get("dueno_nombre") or "La dueña", solicitudes.limpiar(pedido), urgente, "panel", ahora),
+                lambda pedido, urgente: self.crear_solicitud(empresa, quien or empresa.get("dueno_nombre") or "La dueña", solicitudes.limpiar(pedido), urgente, "panel", ahora), self, texto,
             ) if hace else preguntas.Consulta(self._almacen, empresa, ahora, self._zona)
             extra = preguntas.ahora_es(ahora, self._zona) + (f"\n\n{ordenes.contexto(empresa, ahora, duena)}" if hace else "")
+            if hace and not en_la_app:
+                extra += f"\n\n{ordenes.A_SI_MISMA}"
             if hace and de:
                 extra += f"\n\n{consulta.enfocar(*de)}"
                 texto = f"Sobre {de[1]['paciente_nombre'] if de[1] else clientes.nombre_de(de[0]) or reglas.etiqueta_contacto(de[0]['numero'])}: {texto}"
@@ -2052,18 +2061,264 @@ class Servicios:
                 if not (hace and consulta.hechos):
                     self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto, "privado": de_dinero}, {"de": "bot", "texto": preguntas.FALLO, "privado": de_dinero})
                     return {"pregunta": texto, "respuesta": preguntas.FALLO, "personas": [], "hechos": [], "fecha": ahora.isoformat()}
-            hechos = consulta.hechos if hace else []
+            hechos, a_mano = (consulta.hechos, consulta.a_mano) if hace else ([], [])
             privado = de_dinero or hace and consulta.privado or duena and ordenes.habla_de_dinero(respuesta)
             if preguntas.no_es_pregunta(respuesta) and not hechos:
                 return None
             if hace:
                 respuesta = consulta.respuesta(respuesta) if respuesta and not preguntas.no_es_pregunta(respuesta) else consulta.si_se_corto() if hechos else ""
             turno = {"pregunta": texto, "respuesta": respuesta or preguntas.FALLO, "personas": consulta.personas(respuesta), "hechos": hechos,
-                     "fecha": ahora.isoformat(), **({"privado": True} if privado else {})}
+                     "fecha": ahora.isoformat(), **({"a_mano": a_mano} if a_mano else {}), **({"privado": True} if privado else {})}
             self._almacen.actualizar_empresa(eid, {"preguntas": [*(self._almacen.empresa(eid).get("preguntas") or []), turno][-preguntas.TURNOS:]}, ahora)
             self._anotar_en_la_app(eid, ahora, {"de": "yo", "texto": texto, "privado": privado},
-                                   {"de": "bot", "texto": turno["respuesta"], "personas": turno["personas"], "privado": privado, **({"hechos": hechos} if hace else {})})
+                                   {"de": "bot", "texto": turno["respuesta"], "personas": turno["personas"], "privado": privado, **({"hechos": hechos} if hace else {}), **({"a_mano": a_mano} if a_mano else {})})
         return turno
+
+    # ------------------------------------------------------------ escribirle a una persona porque la dueña lo pide (v3.51)
+    def _guardar_encargo(self, eid: int, numero: str, ahora: datetime, encargo: dict | None) -> None:
+        with self._lock_de(eid, "encargos"):
+            todos = encargos.vigentes(self._almacen.empresa(eid), ahora)
+            todos.pop(numero, None)
+            self._almacen.actualizar_empresa(eid, {"encargos": {**todos, **({numero: encargo} if encargo else {})}}, ahora)
+
+    def _seguir_encargo(self, empresa: dict, numero: str, ahora: datetime, **cambios) -> dict | None:
+        """Cambia el encargo de esa persona, si tiene uno. Devuelve cómo queda."""
+        if not encargos.de(empresa, numero, ahora):
+            return None
+        with self._lock_de(empresa["id"], "encargos"):
+            fresca = self._almacen.empresa(empresa["id"])
+            e = encargos.de(fresca, numero, ahora)
+            if e and any(e.get(k) != v for k, v in cambios.items()):
+                e = {**e, **cambios}
+                self._almacen.actualizar_empresa(empresa["id"], {"encargos": {**fresca["encargos"], numero: e}}, ahora)
+            return e
+
+    def _callar(self, eid: int, numero: str, ahora: datetime, callado: bool) -> None:
+        with self._lock_de(eid, "encargos"):
+            callados = self._almacen.empresa(eid).get("callados") or []
+            if (numero in callados) != callado:
+                self._almacen.actualizar_empresa(eid, {"callados": [n for n in callados if n != numero] + [numero] * callado}, ahora)
+
+    def _ultimo_que_escribio(self, empresa: dict, numero: str, tarjeta: dict | None) -> datetime | None:
+        """Cuándo escribió esa persona por última vez, también si el bot estaba callado y no lo guardó en la charla."""
+        t, espera = tarjeta or {}, retomar.estado(empresa)["esperando"].get(numero) or {}
+        fechas = [self._almacen.ultimo_del_cliente(empresa["id"], numero), t.get("ultimo_contacto") if t.get("ultimo_de") == "cliente" else None,
+                  datetime.fromisoformat(espera["ultimo"]) if espera.get("ultimo") else None]
+        return max((f for f in fechas if f), default=None)
+
+    def _plantilla_de_mensaje(self, empresa: dict) -> str | None:
+        """La que deja escribirle a quien no escribió en 24 horas, si Meta ya la aprobó."""
+        return avisos.plantilla_aprobada("mensaje", (empresa.get("avisos_plantillas") or {}).get("estados") or {}) if avisos.config(empresa)["plantillas"] else None
+
+    def _por_que_no_escribirle(self, empresa: dict, numero: str, nombre: str) -> str:
+        if reglas.canal_de(numero) != "whatsapp":
+            return f"{nombre} escribió por {reglas.NOMBRES_CANAL.get(reglas.canal_de(numero), 'otra red')}: por ahí contéstale tú."
+        if agenda_negocio._es_numero_de_prueba(numero) or self._es_del_equipo(empresa, numero) or numero in preguntas.numeros_del_negocio(empresa):
+            return f"El número de {nombre} no es el de un paciente."
+        if self.es_privado(empresa, numero):
+            return f"{nombre} está como familia, amigo o proveedor, y el bot no les escribe. Si es paciente, que le cambie la etapa en su tarjeta."
+        if empresa.get("estado") != "activa" and not self._lo_atiende_el_bot(empresa, numero):
+            return "El bot todavía está en prueba y no les escribe a los pacientes."
+        return ""
+
+    def _mandar_de_su_parte(self, empresa: dict, numero: str, nombre: str, texto: str, ultimo: datetime | None, ahora: datetime):
+        """(envío, lo que le llega). Dentro de las 24 horas va tal cual; después, con la plantilla. Sin ella: (None, «»)."""
+        if ultimo and ahora - ultimo < avisos.VENTANA:
+            return self._whatsapp_de(empresa, numero, ahora).enviar_texto(numero, texto), texto
+        plantilla = self._plantilla_de_mensaje(empresa)
+        if not plantilla:
+            return None, ""
+        datos = [avisos.primer_nombre(nombre), avisos.limpiar_parametro(texto)]
+        return self._whatsapp(empresa).enviar_plantilla(numero, plantilla, "es", datos), avisos.texto("mensaje", datos, avisos.config(empresa))
+
+    def _anotar_lo_mandado(self, eid: int, numero: str, texto: str, ahora: datetime) -> None:
+        self._almacen.agregar(eid, numero, "assistant", texto, ahora)
+        self._almacen.marcar_actividad(eid, "respuesta", ahora)
+        self._anotar_seguro(eid, numero, ahora, fecha=ahora, de="bot", lineas_despues=[("bot", texto[:reglas.LARGO_LINEA])])
+        self._almacen.pausar(eid, numero, ahora)  # lo que conteste lo atiende el bot
+
+    def _precios_que_no_dijo(self, empresa: dict, numero: str, texto: str, dicho: str) -> list[str]:
+        """Los precios del mensaje que no están ni en la lista ni en lo que ella acaba de decir."""
+        if not empresa.get("cuidar_precios"):
+            return []
+        tarjeta = self._almacen.contacto_por_numero(empresa["id"], numero)
+        return precios.fuera_de_lista(texto, precios.de_la_empresa(empresa) | precios.de_la_duena(tarjeta) | precios.de_lo_dicho(dicho))
+
+    def escribir_por_encargo(self, empresa: dict, numero: str, nombre: str, texto: str, quien: str, ahora: datetime, dicho: str = "",
+                             horas: float | None = None) -> dict:
+        """La dueña dijo «pregúntale qué se le ofrece». {«ok», «nota», «recuerda»} o {«ok»: False, «motivo», «a_mano»}."""
+        eid = empresa["id"]
+        with self._lock_de(eid, numero):
+            empresa = self._almacen.empresa(eid)
+            if motivo := self._por_que_no_escribirle(empresa, numero, nombre):
+                return {"ok": False, "motivo": motivo}
+            if malos := self._precios_que_no_dijo(empresa, numero, texto, dicho):
+                return {"ok": False, "motivo": f"Ese mensaje nombra un precio que no está en la lista ni lo dijo ella ({', '.join(malos)}). Quítalo o pregúntaselo."}
+            tarjeta = self._almacen.contacto_por_numero(eid, numero)
+            ultimo = self._ultimo_que_escribio(empresa, numero, tarjeta)
+            try:
+                envio, dicho_al_paciente = self._mandar_de_su_parte(empresa, numero, nombre, texto, ultimo, ahora)
+            except Exception:
+                log.exception("No se pudo escribir por encargo a %s", ocultar_numero(numero))
+                return {"ok": False, "motivo": "No se pudo confirmar si salió. Que revise el chat en su WhatsApp antes de repetirlo."}
+            if envio is None or not envio and envio.codigo == 131047:
+                return {"ok": False, "a_mano": True, "motivo": f"Pasaron más de 24 horas desde que {nombre} escribió, y WhatsApp no deja que el bot le escriba primero. Desde "
+                        "su celular ella sí puede: debajo de tu respuesta le sale un botón con el mensaje ya escrito. Díselo, y no digas que lo mandaste."}
+            en_cola = not envio and envio.codigo == descanso.SIN_PAGO and bool(empresa.get("descansar"))
+            if not envio and not en_cola:
+                self._almacen.registrar_evento(eid, "error", f"No se pudo mandar lo que pidió {quien} a ...{numero[-4:]} (código {envio.codigo}).", ahora)
+                return {"ok": False, "a_mano": True, "motivo": "WhatsApp no aceptó el mensaje. Debajo de tu respuesta le sale un botón para mandarlo ella desde su celular."}
+            self.olvidar_pendiente(eid, numero, ahora)
+            self._cerrar_encuesta(empresa, numero, ahora)
+            self._anotar_lo_mandado(eid, numero, dicho_al_paciente, ahora)
+            self._callar(eid, numero, ahora, False)
+            if empresa.get("mapa_siempre"):
+                notas, ya = [], " ".join([dicho_al_paciente, *(m["content"] for m in self._almacen.historial(eid, numero) if m["role"] == "assistant")])
+                for sede in self._sedes_nombradas(empresa, dicho_al_paciente):  # ningún consultorio se nombra sin su mapa (BOT-RF-119)
+                    if ultimo and ahora - ultimo < avisos.VENTANA and sede["mapa"].startswith("https://") and sede["mapa"] not in ya:
+                        self._mandar_ubicacion(empresa, numero, sede, self._whatsapp_de(empresa, numero, ahora), notas)
+                if notas:
+                    self._almacen.agregar(eid, numero, "assistant", " ".join(notas), ahora)
+            self._guardar_encargo(eid, numero, ahora, {"texto": texto, "fecha": ahora.isoformat(), "quien": quien, "id": envio.id, "bot": True, "atiende": True, "contesto": "",
+                                                       "recordar": "", "recordatorio": "", "recordado": "", "ultimo": ultimo.isoformat() if ultimo else ""})
+        nota = "WhatsApp no está entregando por un pago pendiente con Meta: el mensaje sale solo apenas vuelva. Díselo." if en_cola else \
+            "Cuando conteste, el bot sigue la charla y a ella le llega un aviso."
+        if not horas:
+            return {"ok": True, "nota": nota}
+        r = self.recordar_si_no_responde(empresa, numero, nombre, quien, ahora, horas)
+        return {"ok": True, "nota": nota if r["ok"] else f"{nota} El recordatorio no se pudo dejar: {r['motivo']}", "recuerda": r.get("recuerda", "")}
+
+    def recordar_si_no_responde(self, empresa: dict, numero: str, nombre: str, quien: str, ahora: datetime, horas: float = encargos.HORAS, texto: str = "",
+                                dicho: str = "", cancelar: bool = False) -> dict:
+        """Solicitud n.º 5 de la doctora: «le envía un mensaje y la paciente no responde, que le mande un recordatorio pasado un tiempito»."""
+        eid = empresa["id"]
+        with self._lock_de(eid, numero):
+            empresa = self._almacen.empresa(eid)
+            actual = encargos.de(empresa, numero, ahora)
+            if cancelar:
+                if not (actual and actual["recordar"]):
+                    return {"ok": False, "motivo": f"{nombre} no tenía ningún recordatorio pendiente."}
+                self._seguir_encargo(empresa, numero, ahora, recordar="")
+                return {"ok": True}
+            if motivo := self._por_que_no_escribirle(empresa, numero, nombre):
+                return {"ok": False, "motivo": motivo}
+            if (self._almacen.paciente_por_telefono(eid, numero) or {}).get("sin_recordatorios"):
+                return {"ok": False, "motivo": f"{nombre} pidió no recibir recordatorios."}
+            if malos := self._precios_que_no_dijo(empresa, numero, texto, dicho):
+                return {"ok": False, "motivo": f"Ese recordatorio nombra un precio que no está en la lista ({', '.join(malos)})."}
+            tarjeta = self._almacen.contacto_por_numero(eid, numero)
+            if (tarjeta or {}).get("ultimo_de") not in ("bot", "negocio"):
+                return {"ok": False, "motivo": f"Lo último lo escribió {nombre}, y todavía nadie le contestó. Primero hay que escribirle."
+                        if (tarjeta or {}).get("ultimo_de") else f"Todavía nadie le escribió a {nombre}."}
+            ultimo = self._ultimo_que_escribio(empresa, numero, tarjeta)
+            if actual and not actual["contesto"] and actual.get("ultimo"):
+                ultimo = datetime.fromisoformat(actual["ultimo"])
+            cierra = None if self._plantilla_de_mensaje(empresa) else (ultimo + avisos.VENTANA if ultimo else ahora)
+            try:
+                toca = encargos.cuando_recordar(ahora, horas, cierra, self._zona)
+            except (TypeError, ValueError):
+                return {"ok": False, "motivo": "Las horas van como un número."}
+            if not toca:
+                return {"ok": False, "motivo": f"Para esa hora ya pasaron 24 horas desde que {nombre} escribió, y WhatsApp no deja que el bot le escriba. Le puede "
+                        "escribir ella con «Escribirle», desde su celular."}
+            base = actual if actual and not actual["contesto"] else {
+                "texto": "", "fecha": ahora.isoformat(), "id": "", "bot": False, "atiende": bool(actual and actual["atiende"]), "contesto": "", "ultimo": ultimo.isoformat() if ultimo else ""}
+            encargo = {**base, "quien": quien, "recordar": toca.isoformat(), "recordatorio": texto, "recordado": ""}
+            self._guardar_encargo(eid, numero, ahora, encargo)
+        return {"ok": True, "recuerda": encargos.texto_de_recordar(encargo, self._zona)}
+
+    def recordar_encargos(self, empresa: dict, ahora: datetime) -> int:
+        """Lo corre la tarea de fondo: los recordatorios que ya tocan. Cada uno sale una sola vez."""
+        eid, salieron = empresa["id"], 0
+        if descanso.descansa(empresa) or not encargos.es_de_dia(ahora, self._zona):
+            return 0
+        for numero in [n for n, e in encargos.vigentes(empresa, ahora).items() if e["recordar"] and datetime.fromisoformat(e["recordar"]) <= ahora]:
+            try:
+                salieron += self._recordar_encargo(eid, numero, ahora)
+            except Exception:
+                log.exception("No se pudo recordarle a %s", ocultar_numero(numero))
+        return salieron
+
+    def _recordar_encargo(self, eid: int, numero: str, ahora: datetime) -> bool:
+        with self._lock_de(eid, numero):
+            empresa = self._almacen.empresa(eid)
+            e, tarjeta = encargos.de(empresa, numero, ahora), self._almacen.contacto_por_numero(eid, numero) or {}
+            if not e or not e["recordar"] or e["contesto"]:
+                return False
+            desde, paciente = datetime.fromisoformat(e["fecha"]), self._almacen.paciente_por_telefono(eid, numero) or {}
+            resuelto = tarjeta.get("cerrado") and tarjeta["cerrado"] > desde  # ya la agendó, canceló o la quitó de Pendientes
+            if resuelto or tarjeta.get("ultimo_de") == "cliente" or paciente.get("sin_recordatorios") or self._por_que_no_escribirle(empresa, numero, ""):
+                self._seguir_encargo(empresa, numero, ahora, recordar="")
+                return False
+            if tarjeta.get("ultimo_de") == "negocio" and ahora - tarjeta["ultimo_contacto"] < encargos.RECIEN:
+                return False  # ella le acaba de escribir: en la próxima vuelta
+            self._seguir_encargo(empresa, numero, ahora, recordar="")  # antes de mandarlo: si se corta aquí, no sale dos veces
+            nombre = paciente.get("nombre") or clientes.nombre_de(tarjeta)
+            primero = avisos.primer_nombre(nombre) if nombre else ""
+            texto = e["recordatorio"] or encargos.RECORDATORIO[reglas.trato(empresa)].format(nombre=f", {primero}" if primero else "")
+            ultimo = datetime.fromisoformat(e["ultimo"]) if e.get("ultimo") else None
+            envio, mandado = self._mandar_de_su_parte(empresa, numero, nombre, texto, ultimo, ahora)
+            if not envio:
+                self.notificar(empresa, f"No se pudo recordarle a {nombre or reglas.etiqueta_contacto(numero)}", "WhatsApp no dejó que tu bot le escriba. Escríbele tú desde tu celular.",
+                               pendientes.ENLACE_PENDIENTES, [numero])
+                return False
+            self._anotar_lo_mandado(eid, numero, mandado, ahora)
+            self._seguir_encargo(empresa, numero, ahora, recordado=ahora.isoformat(), atiende=True, id=envio.id)
+            self._almacen.registrar_evento(eid, "aviso", f"...{numero[-4:]} no respondía y el bot le mandó el recordatorio que pidió {e['quien']}.", ahora)
+        return True
+
+    def bot_en_el_chat(self, empresa: dict, numero: str, nombre: str, sigue: bool, quien: str, ahora: datetime) -> dict:
+        """Ella decide si con esa persona contesta el bot o ella. Callado de verdad: tampoco retoma a los minutos (BOT-RF-118)."""
+        eid = empresa["id"]
+        if motivo := sigue and self._por_que_no_escribirle(empresa, numero, nombre):
+            return {"ok": False, "motivo": motivo}
+        with self._lock_de(eid, numero):
+            self._callar(eid, numero, ahora, not sigue)
+            self._almacen.pausar(eid, numero, ahora if sigue else ahora + timedelta(days=reglas.DIAS_PACIENTE))
+            empresa = self._almacen.empresa(eid)
+            if not sigue:
+                self._seguir_encargo(empresa, numero, ahora, atiende=False, recordar="")
+                self.olvidar_pendiente(eid, numero, ahora)
+                return {"ok": True, "nota": "Lo que escriba sale en Pendientes para que le conteste ella."}
+            guardada = (self._almacen.contacto_por_numero(eid, numero) or {}).get("en_agenda")
+            if guardada and not encargos.atiende(empresa, numero, ahora):
+                self._guardar_encargo(eid, numero, ahora, {"texto": "", "fecha": ahora.isoformat(), "quien": quien, "id": "", "bot": False, "atiende": True, "contesto": ahora.isoformat(),
+                                                           "recordar": "", "recordatorio": "", "recordado": "", "ultimo": ""})
+        return {"ok": True, "nota": f"Está guardada en sus contactos: el bot le contesta por {encargos.VIGENCIA.days} días." if guardada else "Le contesta desde su próximo mensaje."}
+
+    def como_esta_el_chat(self, empresa: dict, numero: str, ahora: datetime) -> dict:
+        empresa = self._almacen.empresa(empresa["id"])
+        ultimo = self._ultimo_que_escribio(empresa, numero, self._almacen.contacto_por_numero(empresa["id"], numero))
+        puede = bool(ultimo and ahora - ultimo < avisos.VENTANA) or bool(self._plantilla_de_mensaje(empresa))
+        callado = reglas.esta_pausado(self._almacen.pausado_hasta(empresa["id"], numero), ahora)
+        return {"el_bot_le_puede_escribir": puede or "no: pasaron 24 horas desde su último mensaje; ella sí puede, desde su celular", "el_bot_le_contesta": not callado}
+
+    def _contesto_el_encargo(self, empresa: dict, msg: MensajeEntrante, tarjeta: dict | None, ahora: datetime) -> None:
+        """Contestó lo que ella mandó preguntar: le llega un aviso, una vez, y lo que dijo queda en «Mi bot». Si falla, la charla sigue igual."""
+        e = encargos.de(empresa, msg.numero, ahora)
+        if not e or e["contesto"]:
+            return
+        try:
+            self._seguir_encargo(empresa, msg.numero, ahora, contesto=ahora.isoformat(), recordar="")
+            nombre = (self._almacen.paciente_por_telefono(empresa["id"], msg.numero) or {}).get("nombre") or clientes.nombre_de(tarjeta or {}) or reglas.etiqueta_contacto(msg.numero)
+            sigue = e["atiende"] and msg.numero not in (empresa.get("callados") or [])
+            self.notificar(empresa, f"{nombre} contestó", "Toca para ver qué dijo." + (" Tu bot le sigue respondiendo." if sigue else " Contéstale tú."),
+                           pendientes.ENLACE_PENDIENTES, [msg.numero])
+            que = {"audio": "con un audio", "image": "con una foto", "video": "con un video", "document": "con un archivo"}.get(msg.tipo, "")
+            dicho = f": «{reglas.recortar(' '.join(msg.texto.split()), 400)}»" if msg.texto and not que else f" {que}." if que else "."
+            self._anotar_en_la_app(empresa["id"], ahora, {"de": "bot", "texto": f"{nombre} contestó{dicho}", "personas": [{"numero": msg.numero, "nombre": nombre, "cita": None}]})
+        except Exception:
+            log.exception("No se pudo avisar que contestó %s", ocultar_numero(msg.numero))
+
+    def _no_llego_el_encargo(self, empresa: dict, falla: FallaDeEntrega, ahora: datetime) -> None:
+        """Meta avisó después que no lo entregó: ella ya leyó que se mandó, así que se le dice."""
+        numero = next((n for n, e in encargos.vigentes(empresa, ahora).items() if e["id"] and e["id"] == falla.id), None)
+        if not numero:
+            return
+        self._seguir_encargo(empresa, numero, ahora, recordar="", fallo=True)
+        nombre = (self._almacen.paciente_por_telefono(empresa["id"], numero) or {}).get("nombre") or clientes.nombre_de(
+            self._almacen.contacto_por_numero(empresa["id"], numero) or {}) or reglas.etiqueta_contacto(numero)
+        self.notificar(empresa, f"No le llegó tu mensaje a {nombre}", "WhatsApp no lo entregó. Escríbele tú desde tu celular.", pendientes.ENLACE_PENDIENTES, [numero])
 
     def puede_oir(self, empresa: dict) -> bool:
         """Si el negocio tiene la clave para pasar la voz a texto."""
@@ -2390,7 +2645,7 @@ class Servicios:
             return False  # en prueba solo se le contesta al dueño y a los números marcados para probar
         return not (numero in reglas.lista_de_numeros(empresa.get("numeros_ignorados", ""))
                     or tarjeta.get("etapa_manual") and tarjeta.get("etapa") in clientes.ETAPAS_SIN_BOT
-                    or tarjeta.get("en_agenda") and empresa.get("estado") != "revision")
+                    or tarjeta.get("en_agenda") and empresa.get("estado") != "revision" and not encargos.atiende(empresa, numero, self._reloj()))
 
     def _probar_entrega(self, eid: int, ahora: datetime) -> None:
         """Manda un saludo fijo a alguien que espera, o da por bueno el anterior si Meta no lo rechazó."""
@@ -2546,5 +2801,6 @@ class Servicios:
             return AVISO_RESCATADO
         if empresa.get("descansar") and self._falla_en_descanso(empresa, falla, ahora):
             return DESCANSO
+        self._no_llego_el_encargo(empresa, falla, ahora)
         self._almacen.registrar_evento(eid, "error", reglas.texto_de_falla(falla), ahora)
         return FALLA_REGISTRADA

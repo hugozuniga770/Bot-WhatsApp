@@ -29,7 +29,7 @@
       {% elif i.paciente %}<a class="boton texto" href="{{ url_for('negocio.paciente', pid=i.paciente.id) }}">Ver su ficha</a>
       {% elif i.tarjeta %}<a class="boton texto" href="{{ url_for('negocio.cliente', cid=i.tarjeta.id) }}">Ver tarjeta</a>{% endif %}
     </div>
-    {% if i.tarjeta %}{{ mini('contacto', i.tarjeta.id) }}{% elif i.cita %}{{ mini('cita', i.cita.id) }}{% endif %}
+    {% if i.tarjeta %}{{ mini('contacto', i.tarjeta.id, i.numero) }}{% elif i.cita %}{{ mini('cita', i.cita.id, i.numero) }}{% endif %}
     {% if i.espera and hace_cosas %}{{ ya_llame(i.tarjeta.id) }}{% endif %}
     {% if i.tarjeta %}{{ resolver('contacto', i.tarjeta.id, i.comentario, i.cita, sede=i.sede, plegado=hace_cosas) }}{% elif i.cita %}{{ resolver('cita', i.cita.id, i.comentario, i.cita, False, plegado=hace_cosas) }}{% endif %}
   </li>

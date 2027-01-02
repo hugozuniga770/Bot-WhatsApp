@@ -460,6 +460,11 @@ def _una_vuelta(contexto, vigilante) -> None:
                 contexto.servicios.revisar_pendientes(empresa, ahora)
         except Exception:
             log.exception("Error al revisar los chats que nadie siguió")
+        try:
+            if empresa.get("encargos"):
+                contexto.servicios.recordar_encargos(contexto.almacen.empresa(empresa["id"]), ahora)
+        except Exception:
+            log.exception("Error al recordarle a quien no respondió")
         _preguntar_reservas(contexto, empresa)
         try:
             if empresa.get("anthropic_key_cif") and not descansa:  # v3.34: descansando no se gasta en Claude

@@ -264,10 +264,14 @@ def test_RF132_un_pedido_no_se_confunde_con_la_respuesta_a_lo_que_pregunto_el_bo
     assert almacen.cita(1, gente["luis"]["id"])["estado"] == "no_asistio"
 
 
-def test_RF132_por_whatsapp_solo_mira(servicios, almacen, asistente, activa, ahora):  # noqa: F811
-    asistente.respuestas = ["No tienes citas."]
-    servicios.preguntar(activa, "Agenda a Ana mañana", ahora)
-    assert "Horario de atención" not in asistente.extra_sistema and "hechos" not in almacen.empresa(1)["chat_app"][-1]
+def test_RF147_desde_su_propio_chat_de_whatsapp_tambien_hace(servicios, almacen, asistente, activa, gente, ahora):  # noqa: F811
+    asistente.herramientas_a_usar = [("buscar_paciente", {"texto": "Luis"}), ("marcar", lambda antes: {"persona": antes[0]["pacientes"][0]["persona"], "que": "no_vino"})]
+    asistente.respuestas = ["Anotado: Luis no vino."]
+    turno = servicios.preguntar(activa, "Luis no vino", ahora)
+    assert "no vino a su cita" in turno["hechos"][0]["texto"] and almacen.cita(1, gente["luis"]["id"])["estado"] == "no_asistio"
+    assert "chat consigo misma" in asistente.extra_sistema and preguntas.NO_ES_PREGUNTA in asistente.extra_sistema
+    asistente.herramientas_a_usar, asistente.respuestas = [], [preguntas.NO_ES_PREGUNTA]
+    assert servicios.preguntar(almacen.empresa(1), "comprar guantes", ahora) is None  # una nota suya
 
 
 def test_RF132_apagado_sigue_como_antes_y_se_enciende_solo_en_sentirse_unica(almacen, empresa, ahora):

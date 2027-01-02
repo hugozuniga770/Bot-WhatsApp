@@ -20,7 +20,7 @@
 {% if p %}
 {% set por_acordar = (por_venir | length) + (p.confirmar | length) %}
 {% if llamar and por_acordar %}<p class="saltos"><a href="#t-llamar">Urgente ({{ llamar | length }})</a> <a href="#pendientes">Pendientes ({{ por_acordar }})</a></p>{% endif %}
-{% if hace_cosas and esperan %}<p class="suave">Cuéntale a tu bot en qué quedaron con cada una: lo anota y sale de la lista.</p>{% endif %}
+{% if hace_cosas and esperan %}<p class="suave">Cuéntale a tu bot en qué quedaron con cada una, o pídele que le escriba: «pregúntale qué se le ofrece».</p>{% endif %}
 {% include "negocio/_pendientes.html" %}
 {% endif %}
 {% if sin_leer %}

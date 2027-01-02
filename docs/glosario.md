@@ -47,6 +47,7 @@ Para leer el código y los `docs/` sin perderse. Si algo de aquí contradice a o
 | **Placa** | El fondo claro que se le pone a un logo oscuro para que se vea sobre el panel oscuro (BOT-RF-131). |
 | **Urgente / Pendientes** | En «Avisos»: urgente es quien pidió que le llamen o un caso que el bot no resolvió; pendiente, quien quiere venir y todavía no quedó en un día, una cita por confirmar o un pago por revisar (BOT-RF-135). |
 | **Leído** | Un aviso que ya se abrió. Se guarda aparte 30 días (BOT-RF-134). |
+| **Encargo** | Un mensaje que el bot le mandó a un paciente porque la dueña se lo pidió, o un recordatorio que dejó puesto. Dura 3 días (BOT-RF-145 y 146). |
 | **Doble (de prueba)** | Objeto falso que reemplaza a Meta, Claude o el verificador en los tests. |
 | **Contrato (tests)** | Los mismos tests corren contra los dos almacenes para garantizar que se comportan igual (D-12). |
 | **[ACUERDO] / [PROPUESTA] / [PROVISIONAL]** | Estado de una decisión: la tomó Hugo / la propuso Claude y falta confirmarla / vale mientras no se resuelva algo abierto. |
