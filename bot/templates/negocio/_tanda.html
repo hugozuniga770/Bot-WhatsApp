@@ -1,30 +1,36 @@
 {# v3.52: los mensajes que el bot preparó para varios pacientes. Nada sale hasta que ella toca «Enviar» #}
+{% from "negocio/_escribir.html" import elegir, como_se_mandan with context %}
 <li class="bot tanda" id="tanda">
 {% set de_ella = tanda.mensajes | selectattr('como', 'equalto', 'a_mano') | rejectattr('estado') | list %}
 {% if tanda.estado == 'lista' %}
   {% set salen = tanda.mensajes | rejectattr('como', 'equalto', 'a_mano') | rejectattr('estado') | list %}
-  {% set pagan = salen | selectattr('como', 'equalto', 'plantilla') | list | length %}
+  {% set se_envia = salen or de_ella and puede_pagar %}
   <form method="post" action="{{ url_for('negocio.mandar_tanda') }}">
     <input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="tanda" value="{{ tanda.id }}">
-    {% if salen %}
     <h2>Todavía no salió ninguno</h2>
-    <p class="suave">Quita la marca a quien no quieras escribirle. Para cambiar uno, dímelo.{% if pagan %} {{ 'Uno pasó' if pagan == 1 else pagan ~ ' pasaron' }} de 24 horas: Meta cobra {{ 'ese envío' if pagan == 1 else 'esos envíos' }}.{% endif %}</p>
+    <p class="suave">{% if salen %}Quita la marca a quien no quieras escribirle. {% endif %}Para cambiar uno, dímelo.</p>
     {% for m in salen %}
-    <label class="mensaje"><input type="checkbox" name="a" value="{{ m.numero }}" checked><span><strong>{{ m.nombre }}</strong>{{ m.llega }}</span></label>
+    <label class="mensaje"><input type="checkbox" name="a" value="{{ m.numero }}" checked><span><strong>{{ m.nombre }}</strong>{{ m.texto }}</span></label>
     {% endfor %}
-    {% if not de_dia %}<p class="suave">De noche no se les escribe. Se pueden mandar de 8:00 a 21:00.</p>{% endif %}
+    {% if de_ella and puede_pagar %}
+    <fieldset class="elige"><legend>{{ 'Uno pasó' if de_ella | length == 1 else de_ella | length ~ ' pasaron' }} de 24 horas</legend>
+      <label><input type="radio" name="de_ella" value="yo" checked><span>{{ 'Lo mando' if de_ella | length == 1 else 'Los mando' }} yo, gratis{{ '' if de_ella | length == 1 else ', de a uno' }}</span></label>
+      <label><input type="radio" name="de_ella" value="bot"><span>Que {{ 'lo' if de_ella | length == 1 else 'los' }} mande el bot. Meta cobra de 1 a 7 centavos de dólar por mensaje</span></label>
+    </fieldset>
     {% endif %}
+    {% if se_envia and not de_dia %}<p class="suave">De noche no se les escribe. Se pueden mandar de 8:00 a 21:00.</p>{% endif %}
     <div class="acciones">
-      {% if salen %}<button class="boton principal" type="submit"{% if not de_dia %} disabled{% endif %}>Enviar los marcados</button>{% endif %}
-      <button class="boton" type="submit" name="accion" value="descartar">{{ 'No enviar' if salen else 'Quitar la lista' }}</button>
+      {% if se_envia %}<button class="boton principal" type="submit"{% if not de_dia %} disabled{% endif %}>Enviar</button>{% endif %}
+      <button class="boton" type="submit" name="accion" value="descartar">{{ 'No enviar' if se_envia else 'Quitar la lista' }}</button>
     </div>
   </form>
 {% elif tanda.estado == 'mandando' %}
-  <p role="status">Mandando los mensajes: {{ tanda.mensajes | selectattr('estado', 'equalto', 'mandado') | list | length }} de {{ tanda.mensajes | rejectattr('como', 'equalto', 'a_mano') | rejectattr('estado', 'equalto', 'quitado') | list | length }}. Te aviso cuando termine; puedes cerrar la app.</p>
+  <p role="status">Mandando los mensajes: {{ tanda.mensajes | selectattr('estado', 'equalto', 'mandado') | list | length }} de {{ tanda.mensajes | rejectattr('como', 'equalto', 'a_mano') | rejectattr('estado', 'equalto', 'quitado') | list | length }}. {% if de_dia %}Te aviso cuando termine; puedes cerrar la app.{% else %}Los que faltan salen desde las 8:00.{% endif %}</p>
 {% endif %}
 {% set fallados = tanda.mensajes | selectattr('numero', 'in', tanda.fallas or []) | list %}
-{% for titulo, lista in [('WhatsApp no los entregó. Escríbeles tú:', fallados), ('Pasaron de 24 horas. Escríbeles tú, el mensaje ya está listo:', de_ella)] if lista %}
+{% for titulo, lista in [('WhatsApp no los entregó', fallados), ('Los de más de 24 horas', de_ella)] if lista %}
   <h2>{{ titulo }}</h2>
-  {% for m in lista %}<div class="mensaje"><span><strong>{{ m.nombre }}</strong>{{ m.texto }}<a class="boton" href="https://wa.me/{{ m.numero }}?text={{ m.texto | urlencode }}" target="_blank" rel="noopener noreferrer">Mandárselo</a></span></div>{% endfor %}
+  {{ como_se_mandan() }}
+  {% for m in lista %}<div class="mensaje"><span><strong>{{ m.nombre }}</strong>{{ m.texto }}{{ elegir(m.numero, m.nombre, m.texto) }}</span></div>{% endfor %}
 {% endfor %}
 </li>

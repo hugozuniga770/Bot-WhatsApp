@@ -455,3 +455,10 @@ img.comprobante.qr { max-width: 220px; }
 .tanda .mensaje strong { display: block; }
 .tanda .mensaje .boton { display: inline-block; margin-top: .5rem; }
 .tanda .acciones { margin-top: .6rem; }
+.tanda .mensaje > span { flex: 1; min-width: 0; }
+.tanda .elige { margin: .4rem 0 .8rem; padding: .7rem 0 0; border: 0; border-top: 1px solid var(--linea); }
+.tanda .elige legend { float: left; width: 100%; margin-bottom: .3rem; font-weight: 700; }
+.tanda .elige label { clear: both; display: flex; gap: .7rem; align-items: flex-start; margin: 0; padding: .45rem 0; font-weight: 400; }
+.tanda .elige span { font-weight: 400; }
+.tanda .elige input { flex: none; width: 1.35rem; height: 1.35rem; margin: .1rem 0 0; }
+.chat .acciones form, .respuesta .acciones form { margin: 0; }

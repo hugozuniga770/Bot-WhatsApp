@@ -89,6 +89,7 @@ HACER = [
     _herramienta("ver_conversacion", "Los últimos mensajes de WhatsApp con la persona y si se le puede escribir ahora. No cambia nada.", _QUIEN),
     _herramienta("escribirle", "Le manda un WhatsApp al paciente, ahora, de parte del negocio. Solo si ella lo pidió en este mensaje.",
                  {**_QUIEN, "texto": {"type": "string", "description": "El mensaje tal como lo va a leer el paciente."},
+                  "pagando": {"type": "boolean", "description": "true solo si ella ya eligió que lo mande el bot aunque Meta lo cobre."},
                   "recordar_en_horas": {"type": "number", "description": "Solo si pidió insistir cuando no contesta: a las cuántas horas."}}, ("texto",)),
     _herramienta("recordar_si_no_responde", "Si la persona no contesta lo último que se le escribió, el bot le manda un recordatorio, una sola vez.",
                  {**_QUIEN, "horas": {"type": "number", "description": f"A las cuántas horas. Si no dijo, {encargos.HORAS}."},
@@ -100,7 +101,8 @@ HACER = [
                      "persona": {"type": "string", "description": "El «persona» que dio la búsqueda, o el que tiene en los mensajes ya preparados."},
                      "texto": {"type": "string", "description": "El mensaje tal como lo va a leer esa persona."}}}}}, ("mensajes",)),
     _herramienta("mandar_preparados", "Manda los mensajes que ya estaban preparados. Solo si ella dice que sí en este mensaje.",
-                 {"sin": {"type": "array", "items": {"type": "string"}, "description": "El «persona» de a quienes no hay que mandarles."}}),
+                 {"sin": {"type": "array", "items": {"type": "string"}, "description": "El «persona» de a quienes no hay que mandarles."},
+                  "pagando": {"type": "boolean", "description": "true solo si ella eligió que el bot también les mande a los de más de 24 horas, aunque Meta lo cobre."}}),
     _herramienta("bot_en_el_chat", "Si el bot sigue contestándole a esta persona o se calla para que la atienda ella.",
                  {**_QUIEN, "que": {"type": "string", "enum": ["seguir", "callar"]}}, ("que",)),
     _herramienta("pedir_cambio", "Manda un pedido a quien administra el bot: lo que dice el bot, precios, la página o el panel. Nunca datos de pacientes.",
@@ -222,8 +224,9 @@ class Ordenes(preguntas.Consulta):
         self._quien, self._duena, self._pedir = quien or empresa.get("dueno_nombre") or "La dueña", duena, pedir
         self._mensajero, self._dicho, self._escritos = mensajero, dicho, set()  # quién manda los WhatsApp, lo que ella dijo y a quién ya se le escribió
         self._miro_chat = False
+        self._ofrecidos = set(empresa.get("listos") or {})  # a quién ya se le ofreció pagar antes de este mensaje: nunca se paga sin preguntar
         self.preparo = False  # v3.52: dejó mensajes listos para que ella los revise
-        self._tanda = (tandas.lista(empresa, ahora) or {}).get("id")  # solo se manda lo que ya estaba preparado antes de este mensaje
+        self._tanda = (self._la_tanda() or {}).get("id")  # solo se manda lo que ya estaba preparado antes de este mensaje
         self.a_mano: list[dict] = []  # lo que WhatsApp no deja mandar al bot: {«numero», «nombre», «texto»}, para que lo mande ella
         self._citas: set[int] = set()
         self._gente: dict[str, tuple[dict | None, dict | None]] = {}  # «persona» -> (tarjeta, paciente)
@@ -586,7 +589,7 @@ class Ordenes(preguntas.Consulta):
             raise _No(f"A {nombre} ya le escribiste por este pedido. No le mandes otro mensaje.")
         if not self._mensajero:
             raise _No("Desde aquí no se puede.")
-        r = self._mensajero.escribir_por_encargo(self._empresa, numero, nombre, texto, self._quien, self._ahora, self._dicho, e.get("recordar_en_horas"))
+        r = self._mensajero.escribir_por_encargo(self._empresa, numero, nombre, texto, self._quien, self._ahora, self._dicho, e.get("recordar_en_horas"), bool(e.get("pagando")) and numero in self._ofrecidos)
         if not r["ok"]:
             if r.get("a_mano"):
                 self.a_mano = [x for x in self.a_mano if x["numero"] != numero] + [{"numero": numero, "nombre": nombre, "texto": texto}]
@@ -596,9 +599,14 @@ class Ordenes(preguntas.Consulta):
         return {**self._hecho(f"{nombre}: el bot le escribió «{texto}»{luego}", cita, f"{nombre}: le escribió el bot."), "nota": r["nota"]}
 
     # -------------------------------------------------------------- escribirles a varios (v3.52)
+    def _la_tanda(self) -> dict | None:
+        """La que espera un sí. La que habla de dinero, solo para la dueña."""
+        t = tandas.lista(self._empresa, self._ahora)
+        return t if t and (self._duena or not t["privado"]) else None
+
     def tanda(self) -> str:
         """Lo que quedó preparado y espera su sí, para que Claude sepa de qué habla cuando ella dice «mándalos»."""
-        t = tandas.lista(self._empresa, self._ahora)
+        t = self._la_tanda()
         if not t:
             return ""
         filas = []
@@ -606,7 +614,7 @@ class Ordenes(preguntas.Consulta):
             tarjeta = self._almacen.contacto_por_numero(self._empresa["id"], m["numero"])
             if tarjeta:
                 persona = self._persona(tarjeta, self._almacen.paciente_por_telefono(self._empresa["id"], m["numero"]))
-                filas.append({"persona": persona, "paciente": m["nombre"], "texto": m["texto"], **({"lo_manda_ella": True} if m["como"] == "a_mano" else {})})
+                filas.append({"persona": persona, "paciente": m["nombre"], "texto": m["texto"], **({"mas_de_24_horas": True} if m["como"] == "a_mano" else {})})
         return "# Mensajes ya preparados que esperan su sí\n" + json.dumps(filas, ensure_ascii=False)
 
     def _leer_pendientes(self, e: dict) -> dict:
@@ -639,14 +647,14 @@ class Ordenes(preguntas.Consulta):
                 no.append(f"{nombre}: falta qué decirle.")
                 continue
             listos.append({"numero": numero, "nombre": nombre, "texto": texto})
-        r = self._mensajero.preparar_tanda(self._empresa, listos, self._quien, self._dicho, self._ahora, sumar=self.preparo or bool(self._tanda))
+        r = self._mensajero.preparar_tanda(self._empresa, listos, self._quien, self._dicho, self._ahora, sumar=self.preparo or bool(self._tanda), duena=self._duena)
         no += r["no"]
         if r["cuantos"]:
             self.preparo = True
         if not r["nuevos"]:
             raise _No("No quedó ninguno preparado. " + " ".join(no))
-        return {"preparados": r["cuantos"], "con_plantilla_que_cobra_meta": r["plantilla"], "los_manda_ella_desde_su_celular": r["a_mano"], "no_se_pudo": no,
-                "nota": "Todavía no salió ninguno."}
+        return {"preparados": r["cuantos"], "de_mas_de_24_horas": r["a_mano"], "no_se_pudo": no,
+                "nota": "Todavía no salió ninguno." + (" A los de más de 24 horas los manda ella con un toque, sin costo" + (", o los mandas tú y Meta cobra de 1 a 7 centavos de dólar cada uno. Dile que elija." if self._mensajero.puede_pagar(self._empresa) else ".") if r["a_mano"] else "")}
 
     def _mandar_preparados(self, e: dict) -> dict:
         if not self._tanda or self.preparo:
@@ -654,7 +662,7 @@ class Ordenes(preguntas.Consulta):
         sin = {(self._gente[c][0] or {}).get("numero") for c in e.get("sin") or [] if c in self._gente}
         if len(sin) != len(set(e.get("sin") or [])):
             raise _No("No reconozco a alguien de «sin». Usa el «persona» de los mensajes preparados.")
-        r = self._por_el_mensajero("mandar_tanda", self._tanda, None, sin, self._ahora)
+        r = self._por_el_mensajero("mandar_tanda", self._tanda, None, sin, self._ahora, bool(e.get("pagando")))
         return self._hecho(f"Mandando {r['cuantos']} {'mensaje' if r['cuantos'] == 1 else 'mensajes'}, uno por uno")
 
     def _recordar(self, e: dict) -> dict:

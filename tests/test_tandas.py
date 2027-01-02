@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 
 from bot import encargos, ordenes, tandas
-from bot.reglas import FallaDeEntrega
+from bot.reglas import EcoDelNegocio, FallaDeEntrega
 from bot.whatsapp import Envio
 from test_encargos import ILMA, llega, nuevo, quien
 from test_encargos import chat  # noqa: F401
@@ -59,7 +59,7 @@ def test_RF149_deja_afuera_a_quien_no_corresponde(o, servicios, almacen, whatsap
 
 def test_RF149_preparar_no_manda_nada_y_no_se_manda_en_el_mismo_mensaje(o, almacen, whatsapp):  # noqa: F811
     r = prepara(o, Ilma=A_ILMA, Ana="Hola, Ana. ¿Te ayudo?")
-    assert r["ok"] and r["preparados"] == 2 and r["los_manda_ella_desde_su_celular"] == 1 and o.hechos == []
+    assert r["ok"] and r["preparados"] == 2 and r["de_mas_de_24_horas"] == 1 and o.hechos == []
     assert "todavía no vio" in o.ejecutar("mandar_preparados", {})["motivo"]
     assert whatsapp.enviados == [] and [m["como"] for m in la_tanda(almacen)["mensajes"]] == ["libre", "a_mano"]
 
@@ -133,14 +133,15 @@ def test_RF150_si_el_servidor_se_reinicia_sigue_sin_repetir(o, almacen, servicio
     assert "No pude confirmar que saliera el de Ilma Rojas" in almacen.empresa(1)["chat_app"][-1]["texto"]
 
 
-def test_RF150_pasadas_24_horas_va_la_plantilla_sin_saludar_dos_veces(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
+def test_RF150_pasadas_24_horas_y_si_elige_pagar_va_la_plantilla_sin_saludar_dos_veces(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
     almacen.actualizar_empresa(1, {"avisos": {"activo": True, "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
     o = nuevo(almacen, servicios, ahora, TODOS)
-    assert prepara(o, Ana="Buenas tardes, señora Ana. ¿Todavía quiere agendar su consulta?")["con_plantilla_que_cobra_meta"] == 1
-    m = la_tanda(almacen)["mensajes"][0]
-    assert m["llega"].startswith("Hola, Ana. Te escribimos de parte de") and "¿Todavía quiere agendar" in m["llega"] and "Buenas tardes" not in m["llega"]
-    servicios.mandar_tanda(almacen.empresa(1), la_tanda(almacen)["id"], None, set(), ahora)
-    assert estados(almacen) == {"Ana Paz": "mandado"} and almacen.historial(1, ANA)[-1]["content"] == m["llega"]
+    assert prepara(o, Ana="Buenas tardes, señora Ana. ¿Todavía quiere agendar su consulta?")["de_mas_de_24_horas"] == 1
+    assert not servicios.mandar_tanda(almacen.empresa(1), la_tanda(almacen)["id"], None, set(), ahora)["ok"]  # sin elegir pagar, lo manda ella
+    servicios.mandar_tanda(almacen.empresa(1), la_tanda(almacen)["id"], None, set(), ahora, pagar=True)
+    dicho = almacen.historial(1, ANA)[-1]["content"]
+    assert estados(almacen) == {"Ana Paz": "mandado"} and dicho.startswith("Hola, Ana. Te escribimos de parte de") and "¿Todavía quiere agendar" in dicho
+    assert "Buenas tardes" not in dicho
 
 
 def test_RF150_si_meta_rechaza_varios_hay_un_solo_aviso(o, almacen, servicios, ahora):
@@ -183,6 +184,9 @@ def test_RF150_el_saludo_es_el_de_la_hora_en_que_sale(ahora, hora, saludo):
 
 def test_RF149_sin_saludo_no_se_come_el_mensaje():
     assert tandas.sin_saludo("Hola Ana, ¿cómo estás? Queríamos saber si vienes.") == "¿cómo estás? Queríamos saber si vienes."
+    larga = "queríamos saber si todavía necesitas ayuda para agendar una cita con la doctora esta semana."
+    assert tandas.sin_saludo(f"Hola Ana, {larga}") == tandas.sin_saludo(f"Hola, {larga}") == tandas.sin_saludo(f"¡Hola, buenas tardes, señora Ana Paz! {larga}") == larga
+    assert tandas.sin_saludo(f"Hola {larga}") == f"Hola {larga}"
     assert tandas.sin_saludo("Hola.") == "Hola." and tandas.sin_saludo("Tu cita sigue en pie, ¿verdad?") == "Tu cita sigue en pie, ¿verdad?"
     assert encargos.LARGO >= 300
 
@@ -192,3 +196,65 @@ def test_RF150_lo_que_whatsapp_rechaza_queda_listo_para_ella(o, almacen, servici
     monkeypatch.setattr(whatsapp, "enviar_texto", lambda *a, **k: Envio(False, 131047))
     servicios.mandar_tanda(almacen.empresa(1), la_tanda(almacen)["id"], None, set(), ahora)
     assert tandas.a_mano(la_tanda(almacen)) and "listo para mandarlo tú" in almacen.empresa(1)["chat_app"][-1]["texto"]
+
+
+def test_RF150_los_que_manda_ella_salen_de_la_lista_al_mandarlos(o, almacen, servicios, ahora):
+    prepara(o, Ana="Hola, Ana. ¿Te ayudo con tu cita?")
+    servicios.registrar_eco(almacen.empresa(1), EcoDelNegocio("e1", ANA, "text", "Hola, Ana. ¿Te ayudo con tu cita?"), ahora + timedelta(minutes=1))
+    assert estados(almacen) == {"Ana Paz": "mandado"} and encargos.atiende(almacen.empresa(1), ANA, ahora + timedelta(minutes=2))
+
+
+def test_RF150_en_la_pantalla_elige_mandarlo_ella_o_que_lo_mande_el_bot(app, almacen, activa, gente, chat, whatsapp, ahora):  # noqa: F811
+    s = app.extensions["bot"].servicios
+    web, csrf, _ = entrar(app, almacen, activa, ahora)
+    prepara(nuevo(almacen, s, ahora, TODOS), Ana="Hola, Ana. ¿Te ayudo con tu cita?")
+    html = web.get("/negocio/preguntar").text
+    assert "Mandarlo yo, gratis" in html and "Que lo mande el bot" not in html  # Meta todavía no aprobó la plantilla
+    almacen.actualizar_empresa(1, {"avisos": {"activo": True, "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
+    html = web.get("/negocio/preguntar").text
+    assert "Que lo mande el bot" in html and "Meta cobra de 1 a 7 centavos" in html
+    web.post("/negocio/preguntar/pagar", data={"csrf": csrf, "numero": ANA})
+    assert [n for n, *_ in whatsapp.plantillas_enviadas] == [ANA] and estados(almacen) == {"Ana Paz": "mandado"}
+    web.post("/negocio/preguntar/pagar", data={"csrf": csrf, "numero": ANA})  # dos toques: sale uno
+    assert len(whatsapp.plantillas_enviadas) == 1
+
+
+# ------------------------------------------------------------------ lo que encontró la revisión automática del PR 37
+def test_RF150_si_se_hace_de_noche_los_que_faltan_salen_a_la_manana(o, almacen, servicios, whatsapp, ahora):  # noqa: F811
+    noche = (ahora + timedelta(days=1)).replace(hour=1, minute=0)  # 21:00 en Bolivia
+    almacen.agregar(1, ILMA, "user", "hola", noche - timedelta(hours=1))
+    prepara(nuevo(almacen, servicios, noche - timedelta(minutes=2), TODOS), Ilma=A_ILMA)
+    tid = la_tanda(almacen)["id"]
+    servicios._en_fondo = lambda f, *a: None
+    assert servicios.mandar_tanda(almacen.empresa(1), tid, None, set(), noche - timedelta(minutes=1))["ok"]
+    servicios._correr_tanda(1, tid, noche + timedelta(seconds=5))
+    assert whatsapp.enviados == [] and la_tanda(almacen)["estado"] == "mandando"
+    servicios.seguir_tanda(almacen.empresa(1), noche + timedelta(hours=11, minutes=10))
+    assert whatsapp.enviados[0][1].startswith("Buenos días") and la_tanda(almacen)["estado"] == "hecha"
+
+
+def test_RF150_la_tarea_de_fondo_sigue_la_tanda_cortada(app, almacen, activa, gente, chat, whatsapp, monkeypatch, ahora):  # noqa: F811
+    from bot import app as modulo
+    contexto = app.extensions["bot"]
+    vistas = []
+    monkeypatch.setattr(contexto.servicios, "seguir_tanda", lambda e, cuando: vistas.append(e["id"]))
+    almacen.actualizar_empresa(1, {"tanda": {"estado": "mandando"}}, ahora)
+    modulo._una_vuelta(contexto, None)
+    assert vistas == [1]
+
+
+def test_RF150_sumar_a_otro_no_borra_lo_que_paso_con_el_primero(o, almacen, servicios, whatsapp, ahora):  # noqa: F811
+    prepara(o, Ilma=A_ILMA)
+    almacen.anotar_contacto(1, ILMA, ahora, fecha=ahora + timedelta(minutes=1), de="cliente")
+    despues = ahora + timedelta(minutes=2)
+    prepara(nuevo(almacen, servicios, despues, "y a Ana también"), Ana="Hola, Ana. ¿Te ayudo?")
+    servicios.mandar_tanda(almacen.empresa(1), la_tanda(almacen)["id"], None, set(), despues)
+    assert estados(almacen)["Ilma Rojas"] == "salto:escribio" and whatsapp.enviados == []
+
+
+def test_RF150_la_que_habla_de_dinero_es_solo_de_la_duena(o, almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
+    prepara(o, Ilma="Hola, Ilma. Nos debe 200 Bs.")
+    assert la_tanda(almacen)["privado"]
+    asistente = ordenes.Ordenes(almacen, almacen.empresa(1), ahora, ZONA, "Eva", False, None, servicios, "mándalos")
+    assert asistente.tanda() == "" and not asistente.ejecutar("mandar_preparados", {})["ok"]
+    assert not prepara(asistente, Ana="Hola, Ana.")["ok"] and whatsapp.enviados == [] and "Ilma Rojas" in estados(almacen)

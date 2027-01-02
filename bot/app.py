@@ -412,11 +412,6 @@ def _retomar_chats(contexto) -> None:
                 contexto.servicios.revisar_pendientes(empresa, contexto.ahora())
         except Exception:
             log.exception("Error al revisar los chats que nadie siguió")
-        try:
-            if empresa.get("tanda"):  # v3.52
-                contexto.servicios.seguir_tanda(contexto.almacen.empresa(empresa["id"]), ahora)
-        except Exception:
-            log.exception("Error al seguir con los mensajes a varios pacientes")
         _preguntar_reservas(contexto, empresa)
 
 
@@ -470,6 +465,11 @@ def _una_vuelta(contexto, vigilante) -> None:
                 contexto.servicios.recordar_encargos(contexto.almacen.empresa(empresa["id"]), ahora)
         except Exception:
             log.exception("Error al recordarle a quien no respondió")
+        try:
+            if empresa.get("tanda"):  # v3.52
+                contexto.servicios.seguir_tanda(contexto.almacen.empresa(empresa["id"]), ahora)
+        except Exception:
+            log.exception("Error al seguir con los mensajes a varios pacientes")
         _preguntar_reservas(contexto, empresa)
         try:
             if empresa.get("anthropic_key_cif") and not descansa:  # v3.34: descansando no se gasta en Claude

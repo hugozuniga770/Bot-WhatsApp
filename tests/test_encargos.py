@@ -75,11 +75,14 @@ def test_RF146_pasadas_24_horas_se_lo_deja_listo_para_mandarlo_ella(o, almacen, 
     assert o.a_mano == [{"numero": ANA, "nombre": "Ana Paz", "texto": "¿Qué se te ofrece?"}]
 
 
-def test_RF146_con_la_plantilla_aprobada_sale_igual(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
+def test_RF146_con_la_plantilla_aprobada_ella_elige_si_se_paga(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
     e = almacen.empresa(1)
     almacen.actualizar_empresa(1, {"avisos": {**e["avisos"], "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
     o = nuevo(almacen, servicios, ahora)
-    assert escribe(o, "Ana", "¿Qué se te ofrece?")["ok"]
+    r = escribe(o, "Ana", "¿Qué se te ofrece?", pagando=True)
+    assert not r["ok"] and "Dile las dos opciones" in r["motivo"] and whatsapp.plantillas_enviadas == []  # nunca se paga sin preguntarle antes
+    o = nuevo(almacen, servicios, ahora, "mándalo tú")
+    assert escribe(o, "Ana", "¿Qué se te ofrece?", pagando=True)["ok"] and not almacen.empresa(1)["listos"]
     assert whatsapp.plantillas_enviadas == [(ANA, "mensaje_del_consultorio", ["Ana", "¿Qué se te ofrece?"])]
 
 
@@ -199,8 +202,8 @@ def test_RF148_pasadas_24_horas_sale_el_boton_con_el_mensaje(app, almacen, asist
     asistente.herramientas_a_usar = [("escribirle", {"cita": gente["ana"]["id"], "texto": "¿Viene el lunes?"})]
     asistente.respuestas = ["Te dejo el mensaje listo para que se lo mandes."]
     r = mini(web, csrf, cita=gente["ana"]["id"], texto="pregúntale si viene")
-    assert f"https://wa.me/{ANA}?text=%C2%BFViene%20el%20lunes%3F" in r["hechos"] and "Mandárselo a Ana Paz" in r["hechos"]
-    assert "Mandárselo a Ana Paz" in web.get("/negocio/preguntar").text
+    assert f"https://wa.me/{ANA}?text=%C2%BFViene%20el%20lunes%3F" in r["hechos"] and "Mandarlo yo, gratis" in r["hechos"]
+    assert "Mandarlo yo, gratis" in web.get("/negocio/preguntar").text
 
 
 @pytest.mark.parametrize("dicho", ["Pregúntale qué necesita", "dile que sí", "Escríbele a Ana", "háblale a Luis", "recuérdale mañana", "contéstale que mañana", "mándale la ubicación"])
@@ -248,3 +251,26 @@ def test_RF146_la_plantilla_guarda_el_id_para_saber_si_llego():
         def post(self, *a, **k):
             return SimpleNamespace(ok=True, json=lambda: {"messages": [{"id": "wamid.9"}]})
     assert WhatsApp("t", "1", sesion=Sesion()).enviar_plantilla(ILMA, "x", "es", ["Ilma"]).id == "wamid.9"
+
+
+def test_RF146_si_ella_manda_el_mensaje_listo_desde_su_celular_sigue_el_bot(o, servicios, almacen, whatsapp, asistente, ahora):  # noqa: F811
+    escribe(o, "Ana", "Hola, Ana. ¿Todavía quieres agendar tu consulta?")
+    assert o.a_mano and whatsapp.enviados == []
+    servicios.registrar_eco(almacen.empresa(1), EcoDelNegocio("e9", ANA, "text", "Hola, Ana. ¿Todavía quieres agendar tu consulta? 😊"), ahora + timedelta(minutes=1))
+    assert encargos.espera_respuesta(almacen.empresa(1), ANA, ahora + timedelta(minutes=2)) and not almacen.empresa(1)["listos"]
+    asistente.respuestas = ["¡Claro! ¿Qué día te queda bien?"]
+    assert llega(servicios, almacen, "Sí", ahora + timedelta(minutes=5), ANA) == "respondido"
+    assert almacen.empresa(1)["bandeja"][-1]["titulo"] == "Ana Paz contestó"
+
+
+def test_RF146_si_le_escribe_otra_cosa_la_atiende_ella(o, servicios, almacen, ahora):  # noqa: F811
+    escribe(o, "Ana", "Hola, Ana. ¿Todavía quieres agendar tu consulta?")
+    servicios.registrar_eco(almacen.empresa(1), EcoDelNegocio("e9", ANA, "text", "Anita, te llamo en un rato"), ahora + timedelta(minutes=1))
+    assert not encargos.atiende(almacen.empresa(1), ANA, ahora + timedelta(minutes=2))
+    assert almacen.pausado_hasta(1, ANA) > ahora + timedelta(hours=1)
+
+
+def test_RF146_sin_elegir_no_se_paga(almacen, servicios, chat, whatsapp, ahora):  # noqa: F811
+    almacen.actualizar_empresa(1, {"avisos": {"activo": True, "plantillas": True}, "avisos_plantillas": {"estados": {"mensaje_del_consultorio": "APPROVED"}}}, ahora)
+    o = nuevo(almacen, servicios, ahora)
+    assert not escribe(o, "Ana", "¿Qué se le ofrece?")["ok"] and o.a_mano and not getattr(whatsapp, "plantillas_enviadas", [])

@@ -487,7 +487,7 @@ def preguntar():
     tanda = tandas.de(g.empresa, c.ahora()) if ordenes.activas(g.empresa) else None
     if tanda and (tanda["privado"] and not duena or not (tanda["estado"] == "mandando" or tanda["estado"] == "lista" or tanda.get("fallas") or tandas.a_mano(tanda))):
         tanda = None
-    return render_template("negocio/preguntar.html", chat=chat, tanda=tanda, de_dia=encargos.es_de_dia(c.ahora(), _zona()), clave_push=c.notificador.clave_publica, **_para_contar())
+    return render_template("negocio/preguntar.html", chat=chat, tanda=tanda, puede_pagar=c.servicios.puede_pagar(g.empresa), listos=g.empresa.get("listos") or {}, de_dia=encargos.es_de_dia(c.ahora(), _zona()), clave_push=c.notificador.clave_publica, **_para_contar())
 
 
 @negocio.post("/preguntar/tanda")
@@ -504,9 +504,21 @@ def mandar_tanda():
         c.servicios.descartar_tanda(g.empresa, form.get("tanda", ""), c.ahora())
         flash("Listo, no se manda nada más.", "ok")
     else:
-        r = c.servicios.mandar_tanda(g.empresa, form.get("tanda", ""), set(form.getlist("a")), set(), c.ahora())
+        r = c.servicios.mandar_tanda(g.empresa, form.get("tanda", ""), set(form.getlist("a")), set(), c.ahora(), pagar=form.get("de_ella") == "bot")
         if not r["ok"]:
             flash(r["motivo"], "error")
+    return redirect(url_for(".preguntar") + "#ultimo")
+
+
+@negocio.post("/preguntar/pagar")
+@requiere_usuario
+def pagar_listo():
+    """v3.52: pasadas 24 horas, ella eligió que lo mande el bot aunque Meta lo cobre."""
+    if not ordenes.activas(g.empresa):
+        abort(404)
+    c = ctx()
+    r = c.servicios.pagar_el_listo(g.empresa, request.form.get("numero", ""), c.ahora())
+    flash(f"Listo, tu bot le escribió a {r['nombre']}." if r["ok"] else r["motivo"], "ok" if r["ok"] else "error")
     return redirect(url_for(".preguntar") + "#ultimo")
 
 
@@ -529,7 +541,8 @@ def _contar_de_alguien(texto: str, duena: bool):
     encargo = encargos.de(c.almacen.empresa(eid), quien, c.ahora()) if quien else None
     sigue = sigue or bool(encargo and encargo["bot"] and encargo["fecha"] == turno["fecha"])  # el bot le acaba de escribir: falta ver qué dice
     return jsonify(respuesta=turno["respuesta"], pendiente=sigue,
-                   hechos=render_template("negocio/_hechos.html", hechos_de=turno["hechos"], a_mano_de=turno.get("a_mano"), tanda=turno.get("tanda"))
+                   hechos=render_template("negocio/_hechos.html", hechos_de=turno["hechos"], a_mano_de=turno.get("a_mano"), tanda=turno.get("tanda"), puede_pagar=c.servicios.puede_pagar(g.empresa),
+                                          listos=c.almacen.empresa(eid).get("listos") or {})
                    if turno["hechos"] or turno.get("a_mano") or turno.get("tanda") else "")
 
 

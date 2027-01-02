@@ -4,8 +4,8 @@ Claude lee cada conversación y escribe los mensajes, pero ninguno sale hasta qu
 Hay una sola tanda por negocio, en `empresa["tanda"]`: {«id», «fecha», «quien», «dicho», «privado», «estado», «avance», «mensajes»}.
 
 - `estado` de la tanda: «lista» (falta su sí), «mandando», «hecha».
-- Cada mensaje: {«n», «numero», «nombre», «texto», «llega», «como», «estado»}. `como`: «libre» (escribió hace menos de 24 horas), «plantilla»
-  (Meta la cobra) o «a_mano» (lo manda ella). `estado`: «» | saliendo | mandado | fallo | salto | quitado.
+- Cada mensaje: {«numero», «nombre», «texto», «fecha», «como», «estado»}. `como`: «libre» (escribió hace menos de 24 horas), «a_mano» (lo manda ella,
+  sin costo) o «plantilla» (ella eligió que lo mande el bot y Meta la cobra). `estado`: «» | saliendo | mandado | fallo | salto | quitado.
 """
 from __future__ import annotations
 
@@ -21,7 +21,9 @@ CORTADA = timedelta(minutes=10)      # sin avanzar: el servidor se reinició a l
 SALTO = {"escribio": "ya escribió", "resuelto": "ya lo resolviste", "escrito": "ya se le había escrito"}
 
 _SALUDO = re.compile(r"\b(buen(?:os|as)) (d[ií]as|tardes|noches)\b", re.I)
-_PRIMERO = re.compile(r"^\s*¡?(?:hola|buen(?:os|as)? (?:d[ií]as?|tardes|noches))\b[^.!?¿]{0,60}[.!,]?\s*(?=[¿¡A-ZÁÉÍÓÚÑ])", re.I)
+_HOLA = r"(?i:hola|buen(?:os|as)? (?:d[ií]as?|tardes|noches))"
+_NOMBRE = r"(?:(?i:señora?|sra?\.?|don|doña)\s+)?[A-ZÁÉÍÓÚÑ]\w+(?:\s+[A-ZÁÉÍÓÚÑ]\w+){0,2}"
+_PRIMERO = re.compile(rf"^\s*¡?{_HOLA}(?:,?\s+{_HOLA})?(?:,?\s+{_NOMBRE})?\s*[.,!]+\s*")  # solo el saludo y el nombre, nunca lo que sigue
 
 
 def de(empresa: dict, ahora: datetime) -> dict | None:

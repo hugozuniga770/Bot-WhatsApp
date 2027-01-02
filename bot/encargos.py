@@ -12,9 +12,10 @@ Solo hay uno por persona: el último.
 """
 from __future__ import annotations
 
+import difflib
 from datetime import datetime, time, timedelta
 
-from . import avisos
+from . import avisos, reglas
 
 VIGENCIA = timedelta(days=3)             # lo que dura el encargo: después, la persona vuelve a ser atendida como siempre
 HORAS = 3                                # cuánto se espera para recordarle, si ella no dijo
@@ -35,6 +36,14 @@ def nota(encargo: dict, dueno: str) -> str:
     return ("\n\n# Por qué le escribiste\n" + (f"{dueno} te pidió que le escribieras a esta persona, y le mandaste: «{encargo['texto']}». " if encargo["bot"] else "")
             + f"Ahora está contestando. Atiéndela tú y ayúdala con lo que sí sabes. A {dueno} ya le llega lo que conteste: no digas que la pasas con "
             f"ella, salvo que pida algo que solo {dueno} puede resolver. No des diagnósticos ni cambies lo que le indicaron.\n")
+
+
+def es_el_listo(listo: dict | None, escrito: str, ahora: datetime) -> bool:
+    """Si lo que salió de su celular es el mensaje que el bot le dejó escrito, aunque lo haya retocado."""
+    if not listo or not escrito or ahora - datetime.fromisoformat(listo["fecha"]) > VIGENCIA:
+        return False
+    a, b = reglas._plano(listo["texto"]), reglas._plano(escrito)
+    return a in b or difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.7
 
 
 def de(empresa: dict, numero: str, ahora: datetime) -> dict | None:

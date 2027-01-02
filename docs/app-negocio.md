@@ -62,13 +62,13 @@ Si falta el día o hay dos personas con un nombre parecido, pregunta antes de ha
 En el chat de WhatsApp consigo misma también hace lo que se le pide, escrito o por audio, y la respuesta le llega como notificación.
 
 **A varios a la vez.** Los mensajes salen en una lista, en «Mi bot». Se quita la marca a quien no haya que escribirle y se toca
-**Enviar los marcados**, o se le dice «mándalos». Para cambiar uno: «el de Ana que diga…». Son hasta 30 por vez, de 8:00 a 21:00.
+**Enviar**, o se le dice «mándalos». Para cambiar uno: «el de Ana que diga…». Son hasta 30 por vez, de 8:00 a 21:00.
 
 ![Los mensajes preparados, con datos inventados](capturas/app-contactar-pendientes.jpg)
 
 **Pasadas 24 horas** desde el último mensaje del paciente, WhatsApp no deja que el bot le escriba primero. Ahí sale el botón
-**Mandárselo a…**, que abre su WhatsApp con el mensaje ya escrito. Si en el panel se crea la plantilla `mensaje_del_consultorio` y Meta la
-aprueba, lo manda el bot; Meta cobra cada plantilla.
+**Mandarlo yo, gratis**, que abre su WhatsApp con el mensaje ya escrito: le da enviar y listo, sin costo. Cuando la persona contesta, sigue el bot. Si lo cambia por otra
+cosa, la atiende ella. La otra opción es **Que lo mande el bot**: Meta cobra de 1 a 7 centavos de dólar por mensaje. Sale solo si ella lo elige.
 
 ## Avisos
 

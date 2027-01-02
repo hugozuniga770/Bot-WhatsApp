@@ -12,9 +12,15 @@
   {% endif %}
   <button class="boton principal" type="submit">Enviar</button>
 {% endmacro %}
-{# v3.51: lo que WhatsApp no deja mandar al bot (pasaron 24 horas), listo para mandarlo ella #}
+{# v3.51: lo que el bot no puede mandar gratis (pasaron 24 horas). v3.52: ella elige: mandarlo ella, o que lo mande el bot y Meta lo cobre #}
+{% macro elegir(numero, nombre, texto) %}
+<div class="acciones"><a class="boton principal" href="https://wa.me/{{ numero }}?text={{ texto | urlencode }}" target="_blank" rel="noopener noreferrer">Mandarlo yo, gratis</a>
+  {% if puede_pagar and numero in listos %}<form method="post" action="{{ url_for('negocio.pagar_listo') }}"><input type="hidden" name="csrf" value="{{ csrf() }}"><input type="hidden" name="numero" value="{{ numero }}">
+    <button class="boton" type="submit" aria-label="Que lo mande el bot a {{ nombre }}, Meta lo cobra">Que lo mande el bot</button></form>{% endif %}</div>
+{% endmacro %}
+{% macro como_se_mandan() %}<p class="suave">Si lo mandas tú, se abre tu WhatsApp con el mensaje escrito y le das enviar.{% if puede_pagar %} Si lo manda el bot, Meta cobra de 1 a 7 centavos de dólar por mensaje.{% endif %} Cuando contesten, sigue tu bot.</p>{% endmacro %}
 {% macro a_mano(lista) %}
-<div class="acciones">{% for x in lista %}<a class="boton principal" href="https://wa.me/{{ x.numero }}?text={{ x.texto | urlencode }}" target="_blank" rel="noopener noreferrer">Mandárselo a {{ x.nombre }}</a>{% endfor %}</div>
+{% for x in lista %}{% if lista | length > 1 %}<p><strong>{{ x.nombre }}</strong></p>{% endif %}{{ elegir(x.numero, x.nombre, x.texto) }}{% endfor %}{{ como_se_mandan() }}
 {% endmacro %}
 {% macro hechos(lista) %}
 <ul class="hechos" aria-label="Lo que quedó guardado">{% for h in lista %}
