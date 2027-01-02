@@ -1,8 +1,9 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.49.1
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.49.2
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
+- Estado al 02/01/2027: con la **v3.49.2**, al volver del descanso el bot también contesta a quien recibió un aviso después de su último mensaje; antes le llegaba solo una disculpa (BOT-RF-116, C-96). 1.024 pruebas (31 más corren con PostgreSQL en GitHub).
 - Estado al 31/12/2026 (tarde): con la **v3.49**, cada sede puede llevar un aviso que va siempre con su ubicación, el resumen de la reserva, la confirmación y los recordatorios. En Sentirse Única dice que el 13 C de Top Center no es de ellas (BOT-RF-143, C-94, D-77). Publicada a las 16:22 con el texto que aprobó Hugo. La **v3.49.1** cambia el enlace de Top Center por el de su ficha de Google Maps (C-95).
 - Estado al 31/12/2026 (madrugada): la **v3.48.1** corrige seis detalles de la v3.46 y la v3.48 que salieron en la revisión del código: el más importante, que lo que la dueña cuenta con montos nunca lo ve la asistente (C-93, D-76). 1.014 pruebas (31 más corren con PostgreSQL en GitHub).
 - Estado al 31/12/2026 (madrugada): con la **v3.48**, el panel del administrador también es una app, «Empresas», para iPhone y Android: negro y grises, con su ícono, menú abajo y entrada con Face ID o huella (BOT-RF-141 y 142, C-91 y C-92, D-72 a D-75). La guía está en [docs/app-panel.md](docs/app-panel.md). Los paneles de los negocios no cambian. 997 pruebas (31 más corren con PostgreSQL en GitHub). Falta probarla en el iPhone de Hugo.

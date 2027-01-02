@@ -402,7 +402,7 @@ class Servicios:
         automaticas = []  # v3.36: lo que WhatsApp contestó solo a este mensaje va aparte, para que la charla termine en la persona
         while historial and historial[-1]["role"] == "assistant" and historial[-1]["content"].startswith(retomar.PREFIJO):
             automaticas.insert(0, historial.pop()["content"][len(retomar.PREFIJO):])
-        if rafaga.get("retomado") and historial and historial[-1]["role"] == "assistant":
+        if historial and historial[-1]["role"] == "assistant":  # v3.49.2: también al volver del descanso, si un aviso salió después de su mensaje
             historial = [*historial, {"role": "user", "content": retomar.NADIE_SIGUIO}]  # v3.40: Claude contesta a la persona, no a lo que ya se le dijo
         anterior = next((m["content"] for m in reversed(historial) if m["role"] == "assistant"), "")
         imagenes = self._fotos_para_claude(empresa, whatsapp, msg.numero, rafaga["fotos"][-MAX_FOTOS_CLAUDE:], ahora) if rafaga["fotos"] else []
