@@ -1277,6 +1277,8 @@ class Servicios:
             dia = agenda_negocio.dia_pedido(p, reglas.dia_local(ahora, self._zona))
             if dia and reglas.cerrado_siempre(dia, empresa.get("agenda") or {}):
                 return {"ok": False, "motivo": "ese_dia_no_se_atiende", "que_decir": "Ese día no se atiende: pide que elija otro."}
+            if dia and (problema := agenda_negocio.fuera_de_sus_dias(empresa, dia, p["sede"])):  # v3.50
+                return {"ok": False, "motivo": "ese_consultorio_no_atiende_ese_dia", "que_decir": f"{problema} No se anotó: ofrécele uno de esos días u otro consultorio."}
             tarjeta = self._almacen.anotar_contacto(eid, numero, ahora)
             con = ventas.texto_acompanantes(p)
             texto = " · ".join(x for x in (p["motivo"], p["sede"], p["preferencia"], p["notas"], con) if x)

@@ -112,7 +112,7 @@ Cuatro tablas, todas con `empresa_id` y borrado en cascada con la empresa:
 
 Los avisos del negocio van en `empresas.datos.bandeja` (hasta 200; los leídos se borran a los 30 días) y el chat «Mi bot» en `empresas.datos.chat_app` (los últimos 40 mensajes).
 
-El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día, sede, desde y hasta).
+El horario semanal va en `empresas.datos.agenda` (`duracion` y `turnos` con día, sede, desde y hasta). Desde la v3.50 puede llevar `a_pedido` ({sede: días}): esos días no dan turnos libres, y con ese campo `agenda.fuera_de_sus_dias` no deja guardar una cita en un consultorio que ese día no atiende.
 
 - **Estados de una cita:** pendiente de pago y pago por revisar (para la etapa 2), confirmada, atendida, no asistió y cancelada. Todas ocupan el horario menos la cancelada (`reglas.ESTADOS_QUE_OCUPAN`).
 - **Turnos libres:** `reglas.agenda_del_dia` corta el horario del día en turnos de la duración elegida y descarta los que se superponen con una cita. Es la misma función que usará el bot en la etapa 2 para ofrecer horarios.

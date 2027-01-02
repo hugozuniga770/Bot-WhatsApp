@@ -177,7 +177,7 @@ def test_RF123_los_dias_que_dijo_hugo_se_agregan_una_sola_vez(almacen, empresa, 
     encender(almacen, ahora)
     a = almacen.empresa(1)["agenda"]
     dias = lambda sede: [(t["dia"], t["desde"], t["hasta"]) for t in a["turnos"] if t["sede"] == sede]  # noqa: E731
-    assert dias("TOP CENTER") == [(d, "18:30", "22:00") for d in range(6)] and dias("INCOR") == [(d, "10:30", "12:00") for d in (0, 2, 4)]
+    assert dias("TOP CENTER") == [(d, "18:30", "22:00") for d in range(5)] and dias("INCOR") == [(d, "10:30", "12:00") for d in (0, 2, 4)]
     assert dias("CIES") == [(d, "08:00", "10:00") for d in (0, 2, 4)] and a["cupos"] and "06-25" in a["cerrados"]
     # Si después los cambian en el panel, manda el panel
     almacen.actualizar_empresa(1, {"agenda": {**a, "turnos": turnos}}, ahora)
@@ -186,11 +186,11 @@ def test_RF123_los_dias_que_dijo_hugo_se_agregan_una_sola_vez(almacen, empresa, 
 
 
 def test_RF123_los_domingos_solo_a_pedido_y_sin_borrar_lo_que_ya_decia(almacen, empresa, ahora):
-    from bot.encendido import DOMINGOS, INSTRUCCION_13C
+    from bot.encendido import FINES_DE_SEMANA, INSTRUCCION_13C  # v3.50: el texto de los domingos pasó a ser el del fin de semana
     almacen.actualizar_empresa(1, {"whatsapp_redes": SENTIRSE_UNICA, "instrucciones_extra": "Sé amable."}, ahora)
     encender(almacen, ahora)
     encender(almacen, ahora)
-    assert almacen.empresa(1)["instrucciones_extra"] == f"Sé amable.\n\n{DOMINGOS}\n\n{INSTRUCCION_13C}"
+    assert almacen.empresa(1)["instrucciones_extra"] == f"Sé amable.\n\n{INSTRUCCION_13C}\n\n{FINES_DE_SEMANA}"
 
 
 # ------------------------------------------------------------------ el pago de quien reservó en la página

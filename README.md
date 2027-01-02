@@ -1,9 +1,10 @@
 # Bots de WhatsApp con Claude — multiempresa
 
 - Responsable: Hugo Zúñiga
-- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.49.2
+- Repositorio: [hugozuniga770/Bot-WhatsApp](https://github.com/hugozuniga770/Bot-WhatsApp) · Versión: v3.50
 - Tecnología: Python 3.13, Flask, API de Claude (Anthropic), WhatsApp Cloud API (Meta), PostgreSQL (Neon), Render y GitHub Actions
-- Estado al 02/01/2027: con la **v3.49.2**, al volver del descanso el bot también contesta a quien recibió un aviso después de su último mensaje; antes le llegaba solo una disculpa (BOT-RF-116, C-96). 1.024 pruebas (31 más corren con PostgreSQL en GitHub).
+- Estado al 02/01/2027: con la **v3.50**, sábado y domingo se atiende solo a pedido y con la reserva pagada, e INCOR y CIES no aceptan a nadie fuera de lunes, miércoles y viernes: ni el bot, ni la página, ni el panel, ni «Mi bot» (BOT-RF-144, C-97, D-78 y D-79). 1.041 pruebas (31 más corren con PostgreSQL en GitHub).
+- Antes, con la **v3.49.2**, al volver del descanso el bot también contesta a quien recibió un aviso después de su último mensaje; antes le llegaba solo una disculpa (BOT-RF-116, C-96). 1.024 pruebas (31 más corren con PostgreSQL en GitHub).
 - Estado al 31/12/2026 (tarde): con la **v3.49**, cada sede puede llevar un aviso que va siempre con su ubicación, el resumen de la reserva, la confirmación y los recordatorios. En Sentirse Única dice que el 13 C de Top Center no es de ellas (BOT-RF-143, C-94, D-77). Publicada a las 16:22 con el texto que aprobó Hugo. La **v3.49.1** cambia el enlace de Top Center por el de su ficha de Google Maps (C-95).
 - Estado al 31/12/2026 (madrugada): la **v3.48.1** corrige seis detalles de la v3.46 y la v3.48 que salieron en la revisión del código: el más importante, que lo que la dueña cuenta con montos nunca lo ve la asistente (C-93, D-76). 1.014 pruebas (31 más corren con PostgreSQL en GitHub).
 - Estado al 31/12/2026 (madrugada): con la **v3.48**, el panel del administrador también es una app, «Empresas», para iPhone y Android: negro y grises, con su ícono, menú abajo y entrada con Face ID o huella (BOT-RF-141 y 142, C-91 y C-92, D-72 a D-75). La guía está en [docs/app-panel.md](docs/app-panel.md). Los paneles de los negocios no cambian. 997 pruebas (31 más corren con PostgreSQL en GitHub). Falta probarla en el iPhone de Hugo.
@@ -181,6 +182,7 @@ Todo se maneja desde un **panel** pensado para el celular:
 | BOT-RF-141 | **La app del administrador, «Empresas»**: el panel donde se manejan todas las empresas, en negro y grises, con su ícono y menú abajo. Arriba, cuántas están activas, las respuestas de hoy y las solicitudes; después, cada empresa con su ícono, su estado y sus días de crédito. Se instala desde `/app/panel`: en Android con un APK firmado y en iPhone desde Safari. Los paneles de los negocios y las páginas públicas no cambian |
 | BOT-RF-142 | **El administrador entra con Face ID o huella**, después de la primera vez con la contraseña. Se vuelve a pedir tras 12 horas sin uso. La de un negocio no abre este panel, ni al revés. «Quitarla de todos» borra las huellas y cierra la sesión en los otros aparatos donde se activó |
 | BOT-RF-143 | **Aviso de una sede**, opcional: la sexta parte de su línea en «Cómo llegar» del panel. Va siempre que se manda esa sede: la ubicación, el resumen de la reserva, la confirmación, el recordatorio del día y el de una hora antes. En Sentirse Única avisa que el 13 C de Top Center es otro consultorio; el bot también lo aclara si le preguntan, sin opinar de ese lugar |
+| BOT-RF-144 | **Días a pedido y cada consultorio en sus días**, por negocio (`agenda.a_pedido`): en los días a pedido el bot y la página no ofrecen horas; si la persona lo pide, el bot anota su pedido como «Por confirmar», le manda el QR y guarda su comprobante en esa cita, y la dueña confirma. Además, no se puede anotar ni mover una cita a un consultorio en un día que no atiende, desde ningún lado. Si la persona no dijo el día, el bot pone uno de ese consultorio. En Sentirse Única: sábado y domingo en Top Center; INCOR y CIES, lunes, miércoles y viernes |
 
 ## 2. Cómo funciona
 
